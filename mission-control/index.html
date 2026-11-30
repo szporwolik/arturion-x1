@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a0f">
+<title>ARTURION-X1 · Mission Control</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="17" r="10" fill="#b85d36"/>
+      <ellipse cx="24" cy="17" rx="19" ry="5" transform="rotate(-22 24 17)" fill="none" stroke="#ded9c8" stroke-width="1.2"/>
+      <rect x="14" y="26" width="20" height="6" rx="1.5" fill="#e1e6eb" stroke="#101820" stroke-width="1"/>
+      <circle cx="17" cy="35" r="3.2" fill="#e1e6eb" stroke="#101820" stroke-width="1"/>
+      <circle cx="31" cy="35" r="3.2" fill="#e1e6eb" stroke="#101820" stroke-width="1"/>
+      <path d="M21 26V20h5v2h-3v4Z" fill="#e1e6eb"/>
+      <path d="M31 26l5-6 4 3" fill="none" stroke="#e1e6eb" stroke-width="1.8"/>
+    </svg>
+    <div class="brand-text">
+      <h1>ARTURION<span>-X1</span></h1>
+      <p>mission control · experimental exploration rover</p>
+    </div>
+  </div>
+
+  <div class="pills" role="status" aria-live="polite">
+    <span class="pill" id="pill-link" data-state="off"><i></i>LINK <b>OFFLINE</b></span>
+    <span class="pill" id="pill-mode" data-state="off"><i></i>MODE <b>—</b></span>
+    <span class="pill" id="pill-signal" data-state="off"><i></i>SIGNAL <b>—</b></span>
+    <span class="pill" id="pill-uptime" data-state="off"><i></i>UPTIME <b>—</b></span>
+    <span class="pill" id="pill-pad" data-state="off"><i></i>PAD <b>none</b></span>
+    <span class="pill warn" id="pill-arm" data-state="off"><i></i>ARMED <b>NO</b></span>
+  </div>
+
+  <button class="ghost" id="btn-connect" type="button">Rover link</button>
+</header>
+
+<main class="grid">
+  <!-- DRIVE ------------------------------------------------------------ -->
+  <section class="card drive" aria-labelledby="h-drive">
+    <header class="card-head">
+      <h2 id="h-drive">Drive</h2>
+      <span class="tag" id="drive-source">input: none</span>
+    </header>
+
+    <div class="duty">
+      <div class="duty-row">
+        <span class="duty-label">PORT</span>
+        <div class="bar"><span id="bar-left"></span></div>
+        <output id="val-left">0%</output>
+      </div>
+      <div class="duty-row">
+        <span class="duty-label">STARBOARD</span>
+        <div class="bar"><span id="bar-right"></span></div>
+        <output id="val-right">0%</output>
+      </div>
+      <div class="duty-row soft">
+        <span class="duty-label">THROTTLE</span>
+        <div class="bar"><span id="bar-throttle"></span></div>
+        <output id="val-throttle">0%</output>
+      </div>
+      <div class="duty-row soft">
+        <span class="duty-label">STEERING</span>
+        <div class="bar"><span id="bar-steer"></span></div>
+        <output id="val-steer">0%</output>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="btn-arm" class="primary" type="button">Arm drive</button>
+      <button id="btn-stop" class="danger" type="button">Stop</button>
+    </div>
+
+    <div class="aux">
+      <button class="chip" data-light="front" type="button">Headlights</button>
+      <button class="chip" data-light="rear" type="button">Tail</button>
+      <button class="chip" data-light="beacon" type="button">Beacon</button>
+      <button class="chip" id="btn-clear" type="button">Clear fault</button>
+    </div>
+
+    <p class="hint">WASD / arrows to drive · <kbd>Space</kbd> stop · <kbd>R</kbd> arm · gamepad supported</p>
+  </section>
+
+  <!-- VIDEO ------------------------------------------------------------ -->
+  <section class="card video" aria-labelledby="h-video">
+    <header class="card-head">
+      <h2 id="h-video">Navcam</h2>
+      <span class="tag" id="cam-state">not linked</span>
+    </header>
+
+    <div class="frame" id="cam-frame">
+      <img id="cam" alt="Live camera stream" hidden>
+      <div class="frame-grid" aria-hidden="true"></div>
+      <div class="frame-empty" id="cam-empty">
+        <strong>NO CAMERA FEED</strong>
+        <span>Enter the camera module address below. Everything else keeps working without it.</span>
+      </div>
+      <div class="frame-hud" aria-hidden="true">
+        <span class="hud-corner tl"></span><span class="hud-corner tr"></span>
+        <span class="hud-corner bl"></span><span class="hud-corner br"></span>
+        <span class="hud-label">CAM-01 · MJPEG</span>
+        <span class="hud-reticle"></span>
+      </div>
+    </div>
+
+    <form class="cam-bar" id="cam-form">
+      <input id="cam-addr" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+             placeholder="camera address, e.g. 192.168.1.42:81/stream">
+      <button class="ghost" type="submit">Link</button>
+      <button class="ghost" id="cam-unlink" type="button">Unlink</button>
+    </form>
+    <p class="hint">Optional. The browser pulls the MJPEG stream directly; the rover core never proxies video.</p>
+
+    <div class="servos">
+      <label>Pan <input type="range" id="servo-pan" min="0" max="100" value="50"></label>
+      <label>Tilt <input type="range" id="servo-tilt" min="0" max="100" value="50"></label>
+      <span class="tag">servos not wired yet</span>
+    </div>
+  </section>
+
+  <!-- TELEMETRY -------------------------------------------------------- -->
+  <section class="card status" aria-labelledby="h-status">
+    <header class="card-head">
+      <h2 id="h-status">Telemetry</h2>
+      <span class="tag" id="telemetry-source">simulation</span>
+    </header>
+
+    <dl class="readouts">
+      <div><dt>IP address</dt><dd id="t-ip">—</dd></div>
+      <div><dt>Network</dt><dd id="t-ssid">—</dd></div>
+      <div><dt>Signal</dt><dd id="t-rssi">—</dd></div>
+      <div><dt>Free heap</dt><dd id="t-heap">—</dd></div>
+      <div><dt>Clients</dt><dd id="t-clients">—</dd></div>
+      <div><dt>Controller</dt><dd id="t-control">—</dd></div>
+      <div><dt>Distance</dt><dd id="t-distance">no sensor</dd></div>
+      <div><dt>Bumpers</dt><dd id="t-bump">no sensor</dd></div>
+      <div><dt>Firmware</dt><dd id="t-fw">—</dd></div>
+    </dl>
+
+    <div class="fault" id="fault-banner" hidden>
+      <strong id="fault-text">—</strong>
+      <button class="chip" id="fault-clear" type="button">Clear</button>
+    </div>
+
+    <h3 class="log-title">Link log</h3>
+    <ul class="log" id="log"></ul>
+  </section>
+</main>
+
+<footer class="dock">
+  <div class="pad-wrap">
+    <div class="pad" id="pad" role="application" aria-label="Touch drive pad">
+      <span class="pad-ring"></span>
+      <span class="pad-knob" id="pad-knob"></span>
+    </div>
+    <span class="tag">touch drive</span>
+  </div>
+  <div class="dock-actions">
+    <button class="primary" id="btn-arm-2" type="button">Arm</button>
+    <button class="danger" id="btn-stop-2" type="button">Stop</button>
+  </div>
+</footer>
+
+<dialog id="connect-dialog">
+  <form method="dialog" id="connect-form">
+    <h2>Rover link</h2>
+    <p>Address of the rover core, with or without scheme.</p>
+    <input id="rover-host" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+           placeholder="192.168.1.50 or arturion-x1.local">
+    <div class="dialog-actions">
+      <button class="ghost" value="cancel" type="submit">Cancel</button>
+      <button class="primary" id="connect-go" value="connect" type="submit">Connect</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

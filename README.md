@@ -66,7 +66,7 @@ The main ESP32 hosts the web interface and handles real-time control. The camera
 ```text
 arturion-x1/
 ├── firmware/
-│   ├── core/           # Main ESP32 firmware
+│   ├── core/           # Main ESP32 firmware (PlatformIO, HTTP + WebSocket)
 │   └── navcam/         # Camera firmware
 ├── mission-control/    # HTML, CSS and JavaScript frontend
 ├── hardware/
@@ -78,10 +78,25 @@ arturion-x1/
 │   └── 3mf/
 ├── docs/               # Architecture and build documentation
 ├── missions/           # Experiments and mission logs
+├── assets/             # Logo and shared media
 └── README.md
 ```
 
-This is the intended structure; implementation directories will be added as development progresses.
+The directory layout is in place; only the core firmware and the mission
+control panel contain code so far.
+
+## Mission control and core firmware
+
+The `mission-control/` panel is served directly by the core ESP32: it joins the
+2.4 GHz Wi-Fi network, opens a WebSocket control channel and streams telemetry
+at 10 Hz. The browser links an optional MJPEG camera by address, so a missing
+camera never blocks driving or telemetry, and it drives from a gamepad,
+keyboard or touch pad with a 300 ms command watchdog on the rover.
+
+Build, flash and protocol details, including the local `secrets.h` setup, are
+documented in [docs/firmware-core.md](docs/firmware-core.md). Opening
+`mission-control/index.html` without a rover runs the same panel in a clearly
+labelled simulation mode.
 
 ## Development roadmap
 

@@ -1,0 +1,17 @@
+# --- Secrets (never commit) ---
+secrets.h
+*.secret
+.env
+
+# --- PlatformIO ---
+.pio/
+.pioenvs/
+.piolibdeps/
+.pio/build/
+
+# --- Generated web bundle copied into firmware ---
+firmware/core/data/
+
+# --- OS / editors ---
+Thumbs.db
+.DS_Store
