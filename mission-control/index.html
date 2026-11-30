@@ -117,6 +117,26 @@
       <p class="hint" data-i18n="drive.hint">WSAD / strzałki = jazda · Shift = pozwolenie na jazdę · Spacja = STOP · Q/E kamera</p>
     </section>
 
+    <section class="card cam" aria-labelledby="h-cam">
+      <header class="card-head">
+        <h2 id="h-cam" data-i18n="cam.title">Kamera</h2>
+        <span class="tag" data-i18n="cam.aim">Prawa gałka na padzie albo suwaki</span>
+      </header>
+
+      <div class="sliders">
+        <label class="slider">
+          <span data-i18n="manip.pan">Obrót kamery</span>
+          <input type="range" id="servo-4" min="0" max="100" value="50">
+          <output id="servo-4-val">50</output>
+        </label>
+        <label class="slider">
+          <span data-i18n="manip.tilt">Pochylenie kamery</span>
+          <input type="range" id="servo-5" min="0" max="100" value="50">
+          <output id="servo-5-val">50</output>
+        </label>
+      </div>
+    </section>
+
     <section class="card manip" aria-labelledby="h-manip">
       <header class="card-head">
         <h2 id="h-manip" data-i18n="manip.title">Manipulator</h2>
@@ -149,10 +169,10 @@
     </section>
   </div>
 
-  <!-- CENTER: camera with pan/tilt --------------------------------------- -->
+  <!-- CENTER: video and sound ------------------------------------------- -->
   <section class="card video" aria-labelledby="h-video">
     <header class="card-head">
-      <h2 id="h-video" data-i18n="cam.title">Kamera</h2>
+      <h2 id="h-video" data-i18n="cam.media">Obraz i dźwięk</h2>
       <span class="tag" id="cam-state" data-i18n="cam.notLinked">nie podłączona</span>
     </header>
 
@@ -181,20 +201,6 @@
       <span class="tag" id="audio-state">—</span>
     </div>
     <audio id="cam-audio" preload="none"></audio>
-
-    <div class="cam-aim">
-      <span class="tag" data-i18n="cam.aim">Prawa gałka na padzie albo suwaki</span>
-      <label class="slider">
-        <span data-i18n="manip.pan">Obrót kamery</span>
-        <input type="range" id="servo-4" min="0" max="100" value="50">
-        <output id="servo-4-val">50</output>
-      </label>
-      <label class="slider">
-        <span data-i18n="manip.tilt">Pochylenie kamery</span>
-        <input type="range" id="servo-5" min="0" max="100" value="50">
-        <output id="servo-5-val">50</output>
-      </label>
-    </div>
   </section>
 
   <!-- RIGHT: rover top view + telemetry ----------------------------------- -->

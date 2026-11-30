@@ -1756,7 +1756,6 @@ function setupActions() {
       if (Number.isFinite(id)) setServo(id, Number(slider.value) / 100, { fromSlider: true });
       els.servoVals[id].textContent = slider.value;
       renderRover();
-      renderCameraBars();
     });
     slider.addEventListener('change', () => flushServos(true));
   });

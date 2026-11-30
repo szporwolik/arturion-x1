@@ -50,6 +50,7 @@ const I18N = {
     'drive.input.keyboard': 'klawiatura',
 
     'cam.title': 'Kamera',
+    'cam.media': 'Obraz i dźwięk',
     'cam.notLinked': 'nie podłączona',
     'cam.emptyTitle': 'BRAK OBRAZU',
     'cam.unreachableTitle': 'KAMERA NIE ODPOWIADA',
@@ -260,6 +261,7 @@ const I18N = {
     'drive.input.keyboard': 'keyboard',
 
     'cam.title': 'Camera',
+    'cam.media': 'Video and sound',
     'cam.notLinked': 'not linked',
     'cam.emptyTitle': 'NO VIDEO',
     'cam.unreachableTitle': 'CAMERA UNREACHABLE',
