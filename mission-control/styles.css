@@ -259,7 +259,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  grid-template-columns: minmax(300px, 350px) minmax(0, 1fr) minmax(300px, 350px);
   gap: 16px;
   align-items: start;
   max-width: 1680px;
@@ -269,11 +269,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .col { display: grid; gap: 16px; align-content: start; }
 
-/* Keep controls readable instead of stretching them across a wide column. */
+/* Keep drive controls readable in the narrow left column. */
 .card.drive .duty,
 .card.drive .deadman,
 .card.drive .actions,
-.card.manip .sliders { max-width: 620px; }
+.card.manip .sliders { max-width: none; }
 
 .card {
   background: linear-gradient(180deg, rgba(17, 26, 37, 0.92), rgba(10, 15, 22, 0.95));
@@ -605,6 +605,15 @@ input[type="text"]:focus, select:focus {
 #audio-state[data-state="ok"] { color: var(--ok); }
 #audio-state[data-state="warn"] { color: var(--warn); }
 
+.cam-aim {
+  display: grid;
+  gap: 9px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.cam-aim .slider { grid-template-columns: 150px 1fr 34px; }
+
 /* Rover top view ----------------------------------------------------------- */
 .rover-view {
   display: block;
@@ -897,12 +906,9 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 
 /* Responsive --------------------------------------------------------------- */
 
-@media (max-width: 1080px) {
-  .grid { grid-template-columns: 1fr; }
-  .card.drive .duty,
-  .card.drive .deadman,
-  .card.drive .actions,
-  .card.manip .sliders { max-width: none; }
+@media (max-width: 1240px) {
+  .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .card.video { grid-column: 1 / -1; order: -1; }
 }
 
 @media (max-width: 820px) {
@@ -915,6 +921,7 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
   .pad-monitor { grid-template-columns: 1fr; }
   .legend li { grid-template-columns: 12px 88px 1fr; }
   .brand-motto { display: none; }
+  .cam-aim .slider { grid-template-columns: 118px 1fr 34px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

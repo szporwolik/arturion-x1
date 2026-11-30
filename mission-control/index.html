@@ -64,7 +64,7 @@
 </div>
 
 <main class="grid">
-  <!-- LEFT: drive, manipulator, camera ---------------------------------- -->
+  <!-- LEFT: drive + manipulator ------------------------------------------ -->
   <div class="col">
     <section class="card drive" aria-labelledby="h-drive">
       <header class="card-head">
@@ -141,55 +141,60 @@
           <input type="range" id="servo-3" min="0" max="100" value="50">
           <output id="servo-3-val">50</output>
         </label>
-        <label class="slider">
-          <span data-i18n="manip.pan">Obrót kamery</span>
-          <input type="range" id="servo-4" min="0" max="100" value="50">
-          <output id="servo-4-val">50</output>
-        </label>
-        <label class="slider">
-          <span data-i18n="manip.tilt">Pochylenie kamery</span>
-          <input type="range" id="servo-5" min="0" max="100" value="50">
-          <output id="servo-5-val">50</output>
-        </label>
       </div>
       <p class="hint" data-i18n="manip.note">Suwaki zadają pozycje serw; sterowanie padem działa równolegle.</p>
     </section>
-
-    <section class="card video" aria-labelledby="h-video">
-      <header class="card-head">
-        <h2 id="h-video" data-i18n="cam.title">Kamera</h2>
-        <span class="tag" id="cam-state" data-i18n="cam.notLinked">nie podłączona</span>
-      </header>
-
-      <div class="frame">
-        <img id="cam" alt="Live camera stream" hidden>
-        <div class="frame-grid" aria-hidden="true"></div>
-        <div class="frame-empty" id="cam-empty">
-          <strong id="cam-empty-title" data-i18n="cam.emptyTitle">BRAK OBRAZU</strong>
-          <button class="ghost" id="cam-setup" type="button" data-i18n="cam.openSettings">Ustawienia kamery</button>
-        </div>
-        <div class="frame-hud" aria-hidden="true">
-          <span class="hud-corner tl"></span><span class="hud-corner tr"></span>
-          <span class="hud-corner bl"></span><span class="hud-corner br"></span>
-          <span class="hud-label">CAM-01 · MJPEG</span>
-          <span class="hud-reticle"></span>
-        </div>
-      </div>
-
-      <div class="cam-tools">
-        <button class="ghost" id="btn-snapshot" type="button" data-i18n="cam.snapshot">Zdjęcie</button>
-        <button class="ghost" id="btn-audio" type="button" data-i18n="cam.audio">Dźwięk</button>
-        <label class="volume">
-          <span data-i18n="cam.volume">Głośność</span>
-          <input type="range" id="audio-volume" min="0" max="100" value="70">
-        </label>
-        <span class="tag" id="audio-state">—</span>
-      </div>
-      <audio id="cam-audio" preload="none"></audio>
-    </section>
   </div>
 
-  <!-- RIGHT: rover top view, telemetry ----------------------------------- -->
+  <!-- CENTER: camera with pan/tilt --------------------------------------- -->
+  <section class="card video" aria-labelledby="h-video">
+    <header class="card-head">
+      <h2 id="h-video" data-i18n="cam.title">Kamera</h2>
+      <span class="tag" id="cam-state" data-i18n="cam.notLinked">nie podłączona</span>
+    </header>
+
+    <div class="frame">
+      <img id="cam" alt="Live camera stream" hidden>
+      <div class="frame-grid" aria-hidden="true"></div>
+      <div class="frame-empty" id="cam-empty">
+        <strong id="cam-empty-title" data-i18n="cam.emptyTitle">BRAK OBRAZU</strong>
+        <button class="ghost" id="cam-setup" type="button" data-i18n="cam.openSettings">Ustawienia kamery</button>
+      </div>
+      <div class="frame-hud" aria-hidden="true">
+        <span class="hud-corner tl"></span><span class="hud-corner tr"></span>
+        <span class="hud-corner bl"></span><span class="hud-corner br"></span>
+        <span class="hud-label">CAM-01 · MJPEG</span>
+        <span class="hud-reticle"></span>
+      </div>
+    </div>
+
+    <div class="cam-tools">
+      <button class="ghost" id="btn-snapshot" type="button" data-i18n="cam.snapshot">Zdjęcie</button>
+      <button class="ghost" id="btn-audio" type="button" data-i18n="cam.audio">Dźwięk</button>
+      <label class="volume">
+        <span data-i18n="cam.volume">Głośność</span>
+        <input type="range" id="audio-volume" min="0" max="100" value="70">
+      </label>
+      <span class="tag" id="audio-state">—</span>
+    </div>
+    <audio id="cam-audio" preload="none"></audio>
+
+    <div class="cam-aim">
+      <span class="tag" data-i18n="cam.aim">Prawa gałka na padzie albo suwaki</span>
+      <label class="slider">
+        <span data-i18n="manip.pan">Obrót kamery</span>
+        <input type="range" id="servo-4" min="0" max="100" value="50">
+        <output id="servo-4-val">50</output>
+      </label>
+      <label class="slider">
+        <span data-i18n="manip.tilt">Pochylenie kamery</span>
+        <input type="range" id="servo-5" min="0" max="100" value="50">
+        <output id="servo-5-val">50</output>
+      </label>
+    </div>
+  </section>
+
+  <!-- RIGHT: rover top view + telemetry ----------------------------------- -->
   <div class="col">
     <section class="card rover" aria-labelledby="h-rover">
       <header class="card-head">
@@ -409,7 +414,7 @@
         <li data-i18n="help.stop">STOP (Start na padzie albo Spacja) zatrzaskuje błąd; trzeba go skasować, żeby znów uzbroić napęd.</li>
         <li data-i18n="help.watchdog">Jeśli panel przestanie wysyłać komendy na 0,3 s, łazik zatrzyma się sam.</li>
         <li data-i18n="help.padscheme">Lewa gałka jedzie, prawa obraca kamerę. RB + lewa gałka porusza ramieniem, D-pad obraca bazę, LT/RT zamyka i otwiera chwytak.</li>
-        <li data-i18n="help.config">Ustawienia pada, adres kamery i język zapisują się w łaziku, więc nowe urządzenie dostaje je automatycznie.</li>
+        <li data-i18n="help.config">Ustawienia pada, adresy kamery i język zapisują się w łaziku, więc nowe urządzenie dostaje je automatycznie.</li>
         <li data-i18n="help.link">ŁĄCZE pokazuje, czy panel gada z łazikiem; SIEĆ — czy łazik jest w domowym Wi-Fi, czy we własnym hotspocie.</li>
       </ul>
     </section>

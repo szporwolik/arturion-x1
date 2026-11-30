@@ -100,6 +100,9 @@ The panel is served by the core and works without any installation:
 - **Camera in settings**: the MJPEG address is entered in the settings dialog,
   not next to the video. A missing camera leaves an empty frame with a single
   button that opens those settings.
+- **Camera pan/tilt** sits directly under the video, so aiming the camera and
+  looking at its image are one block; the manipulator card keeps the four arm
+  channels.
 - **Snapshots**: the camera card has a snapshot button. It first tries to grab
   the frame on screen through a canvas, then downloads the camera's still-image
   endpoint (`/capture` by default, or the address given in settings), and as a
