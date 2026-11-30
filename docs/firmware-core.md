@@ -104,10 +104,17 @@ The panel is served by the core and works without any installation:
   looking at its image are one block; the manipulator card keeps the four arm
   channels.
 - **Snapshots**: the camera card has a snapshot button. It first tries to grab
-  the frame on screen through a canvas, then downloads the camera's still-image
-  endpoint (`/capture` by default, or the address given in settings), and as a
-  last resort opens that image so the operator can save it. The file is named
+  the frame on screen through a canvas, then asks the rover for the still image
+  (`GET /api/snapshot`, which the rover relays from the camera so the browser
+  may read the pixels), then downloads the camera's own still endpoint
+  (`/capture` by default, or the address given in settings), and as a last
+  resort opens that image so the operator can save it. The file is named
   `arturion-YYYYMMDD-HHMMSS.jpg`. Which path worked is reported in the log.
+- **Snapshot overlay**: every snapshot the panel can draw is stamped with the
+  on-screen HUD — corner brackets, centre reticle, `ARTURION-X1` in the top-left
+  and an ISO-8601 timestamp with the local offset (`2026-12-01T00:19:49+01:00`)
+  in the bottom-right. The aiming reticle is only drawn over a live frame, so it
+  never lands on the empty-state button.
 - **Audio**: an optional audio address drives an `<audio>` element with a
   play/pause button and volume. The browser only starts playback on a click, so
   the button doubles as the required user gesture. Without an address the
@@ -209,14 +216,30 @@ Payload written by the panel:
 `cam.snapshot` and `cam.audio` are optional; the panel derives the snapshot
 address from the stream origin plus `/capture` when the field is empty.
 
+## Snapshot relay
+
+`GET /api/snapshot` fetches the still image from the camera named in
+`/config.json` (`cam.snapshot`, or `cam.url` origin + `/capture`) and streams it
+back over the rover's own origin. Browsers may only read pixels from a
+same-origin image, so this relay is what lets the panel stamp snapshots with the
+frame, reticle, title and ISO timestamp — cameras do not send CORS headers.
+
+- Responds `409` when no camera address is stored and `502` when the camera does
+  not answer within the 4 s connect / 6 s read budget.
+- Streams in 512-byte chunks with unknown content length, capped at 900 kB.
+- Blocks the main loop while relaying (0.2–0.6 s on the local network), so the
+  command watchdog is compensated by the blocked time; taking a photo cannot
+  trip the 300 ms drive timeout.
+
 ## Navcam requirements (not implemented yet)
 
 The panel is ready for the camera module, but the XIAO firmware does not exist
 yet. When it does, it should expose:
 
 - `/stream` — MJPEG, embedded directly by the browser.
-- a still endpoint (default `/capture`) that sends `Access-Control-Allow-Origin`
-  so the panel can download a JPEG instead of only opening it in a tab.
+- a still endpoint (default `/capture`) returning a single JPEG. With the relay
+  above no CORS headers are required; sending them still helps when the panel
+  talks to the camera directly.
 - an audio endpoint returning a format the browser can play (for example a WAV
   stream). Raw PCM needs a container; this has not been tested with real
   hardware.

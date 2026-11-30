@@ -59,6 +59,7 @@ const els = {
   stop: el('btn-stop'),
   clear: el('btn-clear'),
   camState: el('cam-state'), cam: el('cam'), camEmpty: el('cam-empty'),
+  camFrame: document.querySelector('.frame'),
   camEmptyTitle: el('cam-empty-title'), camSetup: el('cam-setup'),
   camAddr: el('cam-addr'), camConnect: el('cam-connect'), camUnlink: el('cam-unlink'),
   camSnapshot: el('cam-snapshot'), camAudioUrl: el('cam-audio-url'),
@@ -1104,7 +1105,7 @@ function normalizeCamera(raw) {
   return normalizeUrl(raw, '/stream');
 }
 
-function snapshotUrl() {
+function directStillUrl() {
   if (state.snapshotUrl) return state.snapshotUrl;
   if (!state.camUrl) return '';
   try {
@@ -1114,11 +1115,157 @@ function snapshotUrl() {
   }
 }
 
+// The rover relays the camera still over its own origin, so the panel can read
+// the pixels and stamp the frame; a camera still is usually unreadable because
+// cameras rarely send CORS headers.
+function snapshotSources() {
+  const direct = directStillUrl();
+  if (!direct) return [];
+  const sources = [];
+  if (state.status === 'online') sources.push('/api/snapshot');
+  sources.push(direct);
+  return sources;
+}
+
+function snapshotUrl() {
+  return snapshotSources()[0] || '';
+}
+
 function snapshotName() {
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   return `arturion-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
     + `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.jpg`;
+}
+
+const SNAP_FONT = '"JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace';
+
+function isoStamp(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const offset = -date.getTimezoneOffset();
+  const abs = Math.abs(offset);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    + `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    + `${offset < 0 ? '-' : '+'}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+
+function decorateSnapshot(ctx, w, h, stamp) {
+  const s = Math.max(0.5, w / 880);
+  const inset = Math.round(11 * s);
+  const arm = Math.round(22 * s);
+  ctx.save();
+  ctx.lineCap = 'square';
+  ctx.lineWidth = Math.max(1, Math.round(2 * s));
+  ctx.strokeStyle = 'rgba(224, 122, 63, 0.62)';
+  for (const [x, y, dx, dy] of [
+    [inset, inset, 1, 1],
+    [w - inset, inset, -1, 1],
+    [inset, h - inset, 1, -1],
+    [w - inset, h - inset, -1, -1],
+  ]) {
+    ctx.beginPath();
+    ctx.moveTo(x + dx * arm, y);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x, y + dy * arm);
+    ctx.stroke();
+  }
+
+  const cx = w / 2;
+  const cy = h / 2;
+  const radius = Math.round(17 * s);
+  const gap = Math.round(10 * s);
+  ctx.lineWidth = Math.max(1, Math.round(s));
+  ctx.strokeStyle = 'rgba(222, 217, 200, 0.42)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - radius - gap);
+  ctx.lineTo(cx, cy + radius + gap);
+  ctx.moveTo(cx - radius - gap, cy);
+  ctx.lineTo(cx + radius + gap, cy);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
+  ctx.shadowBlur = Math.round(10 * s);
+  ctx.shadowOffsetY = Math.max(1, Math.round(s));
+  const tracking = Math.round(1.6 * s);
+  try {
+    ctx.letterSpacing = `${tracking}px`;
+  } catch {
+    /* older engines have no letterSpacing on the 2D context */
+  }
+  ctx.textBaseline = 'top';
+  ctx.font = `700 ${Math.round(17 * s)}px ${SNAP_FONT}`;
+  const titleX = inset + arm + Math.round(10 * s);
+  const titleY = inset + Math.round(2 * s);
+  ctx.fillStyle = 'rgba(230, 225, 212, 0.92)';
+  ctx.fillText('ARTURION', titleX, titleY);
+  ctx.fillStyle = 'rgba(224, 122, 63, 0.95)';
+  // measureText counts the tracking after the last glyph, which would open a
+  // visible gap before the suffix.
+  ctx.fillText('-X1', titleX + ctx.measureText('ARTURION').width - tracking, titleY);
+
+  ctx.font = `${Math.round(13 * s)}px ${SNAP_FONT}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = 'rgba(222, 217, 200, 0.85)';
+  ctx.fillText(stamp, w - inset - arm - Math.round(8 * s), h - inset - Math.round(4 * s));
+  ctx.restore();
+}
+
+function snapshotFrom(source, w, h, name) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return Promise.resolve(false);
+  ctx.drawImage(source, 0, 0, w, h);
+  decorateSnapshot(ctx, w, h, isoStamp());
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          resolve(false);
+          return;
+        }
+        saveBlob(blob, name);
+        resolve(true);
+      }, 'image/jpeg', 0.92);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function loadFrame(blob) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(blob);
+      return { source: bitmap, width: bitmap.width, height: bitmap.height };
+    } catch {
+      /* fall through to the <img> path */
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
+  const img = new Image();
+  const loaded = new Promise((resolve, reject) => {
+    img.onload = () => resolve(true);
+    img.onerror = () => reject(new Error('decode'));
+    img.src = url;
+  });
+  try {
+    await loaded;
+    return { source: img, width: img.naturalWidth, height: img.naturalHeight };
+  } catch {
+    return null;
+  }
+}
+
+function setCamLive(value) {
+  state.camLive = value;
+  if (els.camFrame) els.camFrame.dataset.live = value ? 'true' : 'false';
 }
 
 function saveBlob(blob, name) {
@@ -1135,50 +1282,46 @@ function saveBlob(blob, name) {
 async function takeSnapshot() {
   const name = snapshotName();
   const img = els.cam;
+  const sources = snapshotSources();
 
-  // 1. The frame on screen, when the browser allows reading its pixels.
-  if (state.camLive && img && img.naturalWidth > 0) {
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
-      canvas.getContext('2d').drawImage(img, 0, 0);
-      const blob = await new Promise((resolve) => {
-        try {
-          canvas.toBlob(resolve, 'image/jpeg', 0.92);
-        } catch {
-          resolve(null);
-        }
-      });
-      if (blob) {
-        saveBlob(blob, name);
-        log(t('log.snapshotFrame', { file: name }));
-        return;
-      }
-    } catch {
-      /* cross-origin stream taints the canvas — try the still endpoint */
-    }
-  }
-
-  const url = snapshotUrl();
-  if (!url) {
+  if (!sources.length) {
     log(t('cam.snapshotOff'), 'warn');
     return;
   }
 
-  // 2. The camera's still-image endpoint, when it allows cross-origin reads.
-  try {
-    const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) throw new Error(String(res.status));
-    saveBlob(await res.blob(), name);
+  // 1. The frame on screen, when the browser allows reading its pixels.
+  if (state.camLive && img && img.naturalWidth > 0) {
+    if (await snapshotFrom(img, img.naturalWidth, img.naturalHeight, name)) {
+      log(t('log.snapshotFrame', { file: name }));
+      return;
+    }
+  }
+
+  // 2. A still served from an origin the browser may read.
+  let raw = null;
+  for (const url of sources) {
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      const frame = await loadFrame(blob);
+      if (frame && (await snapshotFrom(frame.source, frame.width, frame.height, name))) {
+        log(t('log.snapshotFetch', { file: name }));
+        return;
+      }
+      if (!raw) raw = blob;
+    } catch {
+      /* try the next source */
+    }
+  }
+  if (raw) {
+    saveBlob(raw, name);
     log(t('log.snapshotFetch', { file: name }));
     return;
-  } catch {
-    /* no CORS headers: let the browser fetch the file itself */
   }
 
   // 3. Last resort: open the still image so the operator can save it.
-  const tab = window.open(url, '_blank', 'noopener');
+  const tab = window.open(directStillUrl() || sources[0], '_blank', 'noopener');
   if (tab) log(t('log.snapshotTab'), 'warn');
   else log(t('log.snapshotFail'), 'bad');
 }
@@ -1222,7 +1365,7 @@ async function toggleAudio() {
 
 function cameraFailed() {
   clearTimeout(camTimer);
-  state.camLive = false;
+  setCamLive(false);
   els.cam.hidden = true;
   els.camEmpty.hidden = false;
   els.camEmptyTitle.textContent = t('cam.unreachableTitle');
@@ -1240,7 +1383,7 @@ function linkCamera(raw) {
   }
 
   state.camUrl = url;
-  state.camLive = false;
+  setCamLive(false);
   store.set('cam.url', raw.trim());
   pushConfig();
   els.camAddr.value = raw.trim();
@@ -1258,7 +1401,7 @@ function linkCamera(raw) {
 
   const bust = `${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
   els.cam.onload = () => {
-    state.camLive = true;
+    setCamLive(true);
     clearTimeout(camTimer);
     els.camState.textContent = t('cam.live');
     els.camState.removeAttribute('data-i18n');
@@ -1270,7 +1413,7 @@ function linkCamera(raw) {
 
 function unlinkCamera() {
   clearTimeout(camTimer);
-  state.camLive = false;
+  setCamLive(false);
   state.camUrl = '';
   store.set('cam.url', '');
   pushConfig();

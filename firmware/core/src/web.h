@@ -26,6 +26,7 @@ class WebController {
   void handleStatus();
   void handleConfigGet();
   void handleConfigPost();
+  void handleSnapshot();
   void onWsEvent(uint8_t client, WStype_t type, uint8_t* payload, size_t length);
   void handleCommand(uint8_t client, const char* type, JsonVariantConst doc);
   void broadcastTelemetry();
