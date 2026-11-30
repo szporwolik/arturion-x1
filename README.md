@@ -1,2 +1,107 @@
-# arturion-x1
-An experimental ESP32-powered Mars rover built by father and son, featuring wireless mission control, live FPV video, gamepad navigation, environmental sensors and a robotic sampling arm.
+<p align="center">
+  <img src="assets/logo.svg" alt="ARTURION-X1 logo" width="340">
+</p>
+
+# ARTURION-X1
+
+**Small rover. Big curiosity.**
+
+ARTURION-X1 is an experimental Mars-inspired rover built by father and son (Artur). It combines 3D-printed mechanisms, a plywood chassis, ESP32 microcontrollers and a browser-based mission control station into an affordable, modular educational robotics platform.
+
+ARTURION stands for **Advanced Robotic Terrain Unit for Remote Inspection, Observation and Navigation**. X1 denotes the first experimental platform.
+
+## Project status
+
+Early design and hardware procurement. The architecture below describes planned capabilities, not a fully assembled or validated rover.
+
+## Planned capabilities
+
+- Four-wheel chassis with two independently controlled DC gearmotors and differential steering.
+- Browser-based mission control with keyboard, touch and compatible gamepad input.
+- Live FPV video from a dedicated ESP32-S3 camera module.
+- Six servo channels: four for a sampling arm and two for camera pan/tilt.
+- Ultrasonic ranging, contact bump sensors, lighting and audible alerts.
+- Local command watchdog and automatic motor stop on communication loss.
+- Modular printed mounts, replaceable gears and interchangeable wheels.
+- Offline operation over the rover's own Wi-Fi network.
+- Optional simulated mission communication delay and telemetry logging.
+
+## System architecture
+
+```mermaid
+flowchart TD
+  G[Gamepad / keyboard / touch] --> B[Browser: Mission Control]
+  B <-->|WebSocket commands and telemetry| C[ESP32-WROOM-32D Core]
+  V[XIAO ESP32-S3 Sense] -->|HTTP MJPEG via rover Wi-Fi| B
+  C -. Wi-Fi access point .- V
+  C --> D[TB6612FNG motor driver]
+  D --> M[Two N20 gearmotors]
+  C --> P[PCA9685 servo controller]
+  P --> S[Arm and camera servos]
+  C --> I[Sensors and bump switches]
+  C --> L[ULN2803A lighting driver]
+```
+
+The main ESP32 hosts the web interface and handles real-time control. The camera module produces its own JPEG/MJPEG stream; the browser renders it directly. In standalone access-point mode, camera traffic still traverses the main ESP32's Wi-Fi interface, but the core does not decode or re-encode video.
+
+## Hardware overview
+
+| Subsystem | Planned hardware |
+|---|---|
+| Main controller | ESP32-WROOM-32D development board |
+| Camera | Seeed Studio XIAO ESP32-S3 Sense |
+| Drive | 2 × GA12-N20, 3–6 V, nominal 100 RPM |
+| Motor driver | TB6612FNG dual H-bridge |
+| Servos | 6 × Miuzei metal-gear 9 g, nominal 180° |
+| Servo controller | PCA9685, 16 channels |
+| Lighting driver | ULN2803A |
+| Sensors | HC-SR04, lever microswitches; additional modules for experiments |
+| Power | 5 V USB power bank, nominal 10,000 mAh / 3 A target |
+| Chassis | 400 × 300 × 6 mm plywood |
+| Wheels | Four reused SUNLU spools (~200 mm) or plywood discs (150 × 6 mm) |
+| Transmission | Replaceable printed spur gears; initial 4:1 reduction candidate |
+
+## Repository layout
+
+```text
+arturion-x1/
+├── firmware/
+│   ├── core/           # Main ESP32 firmware
+│   └── navcam/         # Camera firmware
+├── mission-control/    # HTML, CSS and JavaScript frontend
+├── hardware/
+│   ├── electronics/    # BOM, pinout and wiring notes
+│   └── schematics/
+├── mechanical/
+│   ├── openscad/        # Parametric source models
+│   ├── stl/
+│   └── 3mf/
+├── docs/               # Architecture and build documentation
+├── missions/           # Experiments and mission logs
+└── README.md
+```
+
+This is the intended structure; implementation directories will be added as development progresses.
+
+## Development roadmap
+
+- [ ] Verify motor stall current, power-bank behavior and actual component masses.
+- [ ] Assemble and test a single wheel, hub, shaft and reduction gearbox.
+- [ ] Build four-wheel rolling chassis and validate steering on a smooth floor.
+- [ ] Bring up motor control, local failsafes and sensors.
+- [ ] Implement web mission control and gamepad compatibility tests.
+- [ ] Integrate camera and measure video latency and control responsiveness.
+- [ ] Build and calibrate the robotic arm and pan/tilt mechanism.
+- [ ] Integrate lighting and telemetry; document the first mission.
+
+## Safety and limitations
+
+This is a low-voltage educational prototype, not a ride-on vehicle or a safety-rated autonomous robot. Keep fingers away from gears and servo linkages. Test with wheels raised, supervise children, limit motor and servo current, and provide a physical means of disconnecting power. Do not rely on video, ultrasonic sensing or a browser connection as the sole safety mechanism.
+
+## First mission
+
+**Mission 001 — First Drive:** demonstrate controlled forward/reverse motion, steering and automatic stop on loss of communication.
+
+## License
+
+Not selected yet. No open-source license is implied until one is added by the project owner.
