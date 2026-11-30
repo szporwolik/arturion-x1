@@ -9,7 +9,7 @@ are copied into `firmware/core/data/` at build time, so edit the sources in
 ## Build and flash
 
 ```powershell
-python -m pip install platformio
+python -m pip install platformio rjsmin rcssmin
 cd firmware/core
 
 # one-time: create the local, gitignored secrets file
@@ -20,6 +20,42 @@ pio run -t uploadfs   # web assets -> LittleFS
 pio run -t upload     # firmware
 pio device monitor -b 115200
 ```
+
+`rjsmin`/`rcssmin` are optional: without them the assets are only gzipped.
+
+### Flash layout
+
+The board uses `partitions_arturion.csv` instead of the stock table because the
+default 1.25 MB application slot was already 84% full:
+
+| Region | Offset | Size | Purpose |
+|---|---|---:|---|
+| nvs | 0x9000 | 20 KB | Wi-Fi calibration and settings |
+| otadata | 0xE000 | 8 KB | OTA selector |
+| app0 | 0x10000 | 1.75 MB | Firmware (60% used) |
+| app1 | 0x1D0000 | 1.75 MB | OTA target, same size as app0 |
+| littlefs | 0x390000 | 384 KB | Web panel, future mission logs |
+| coredump | 0x3F0000 | 64 KB | Crash dump |
+
+Flashing this table once is required; afterwards `pio run -t upload` is enough.
+
+### Web asset pipeline
+
+`scripts/copy_web.py` runs before every build and `uploadfs`:
+
+1. reads `mission-control/index.html`, `styles.css`, `i18n.js` and `app.js`,
+2. minifies CSS/JS and inlines them, plus the favicon as a data URI,
+3. writes a single `data/index.html` and its gzip copy.
+
+One request instead of six matters because the Arduino `WebServer` handles one
+client at a time and closes the connection after every response; parallel asset
+requests occasionally came back truncated. Final size: 63 kB minified, 18 kB
+gzipped. The panel is served with `Content-Encoding: gzip` when the browser
+accepts it and falls back to the plain file otherwise.
+
+Sources stay split in `mission-control/` for local development: open
+`mission-control/index.html` over any static server and it loads the three files
+normally.
 
 Some ESP32-WROOM-32D boards do not wire the USB-serial DTR/RTS lines to
 IO0/EN. If the upload fails with `Wrong boot mode detected`, hold **BOOT**,
@@ -42,6 +78,31 @@ Never commit `include/secrets.h`; it is listed in the repository `.gitignore`.
 
 The ESP32 cannot see 5 GHz networks. An SSID that only exists on the 5 GHz
 radio never appears in the scan and is skipped.
+
+## Mission control panel
+
+The panel is served by the core and works without any installation:
+
+- **Language switch (PL / EN)** in the top bar. Polish is the default; the
+  choice is remembered per browser.
+- **Status pills**: LINK (is the panel talking to the rover, tooltip shows the
+  address), NETWORK (home Wi-Fi vs. rover hotspot), SIGNAL, UPTIME, PAD and
+  DRIVE (armed / safe). Every label is plain language, not a radio mode code.
+- **Friendly status strip** with a mascot line that reacts to state: simulation,
+  link lost, ready, armed, moving, or stopped with a fault and its reason.
+- **Settings dialog** (⚙): rover address with auto-detection, gamepad setup,
+  and a short help page explaining each indicator.
+- **Gamepad selection and mapping**: pick which connected pad drives the rover,
+  choose the steering and throttle axes, invert either axis, set the dead zone,
+  and rebind arm / stop / lights / clear by pressing a physical button. The
+  default profile matches Xbox-style controllers, including the GameSir T4n Lite
+  (left stick drives, A lights, Y arm, Start stop, View clear).
+- **Input fallbacks**: keyboard (WASD/arrows, Space stop, R arm, L lights) and a
+  touch pad in the dock, so the rover is drivable without any gamepad.
+- **Optional camera**: type the MJPEG address; a missing camera never blocks
+  driving or telemetry, and an unreachable one is reported after 7 s.
+- **Simulation mode** when no rover is reachable, clearly labelled so nobody
+  mistakes it for a live link.
 
 ## Control protocol
 

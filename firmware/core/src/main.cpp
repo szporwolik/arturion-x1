@@ -14,7 +14,11 @@ uint32_t g_lastStatMs = 0;
 uint32_t g_lastWifiMs = 0;
 
 void mountFilesystem() {
-  if (LittleFS.begin(true)) {
+  // The custom partition table names the data partition "littlefs", so the
+  // label has to be passed explicitly; "spiffs" stays as a fallback.
+  bool mounted = LittleFS.begin(true, "/littlefs", 10, "littlefs");
+  if (!mounted) mounted = LittleFS.begin(true);
+  if (mounted) {
     Serial.printf("[fs] littlefs ok: %u of %u bytes used\n",
                   static_cast<unsigned>(LittleFS.usedBytes()),
                   static_cast<unsigned>(LittleFS.totalBytes()));

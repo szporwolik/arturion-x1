@@ -93,6 +93,13 @@ at 10 Hz. The browser links an optional MJPEG camera by address, so a missing
 camera never blocks driving or telemetry, and it drives from a gamepad,
 keyboard or touch pad with a 300 ms command watchdog on the rover.
 
+The panel speaks Polish and English (switch in the top bar), and its settings
+dialog covers the rover address plus gamepad selection, axis mapping, dead zone
+and button rebinding — the default profile fits Xbox-style pads such as the
+GameSir T4n Lite. Web assets are minified and gzipped during the build, and the
+firmware uses a custom partition table so the application slot is 1.75 MB
+instead of 1.25 MB.
+
 Build, flash and protocol details, including the local `secrets.h` setup, are
 documented in [docs/firmware-core.md](docs/firmware-core.md). Opening
 `mission-control/index.html` without a rover runs the same panel in a clearly

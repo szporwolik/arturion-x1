@@ -15,6 +15,11 @@ const char* modeName() { return wifiStatus().sta ? "sta" : "ap"; }
 WebController::WebController(Drive& drive) : drive_(drive) {}
 
 void WebController::begin() {
+  // WebServer in Arduino-ESP32 3.x only collects the headers it is told about,
+  // so Accept-Encoding has to be requested explicitly before we can honour it.
+  static const char* kCollectedHeaders[] = {"Accept-Encoding"};
+  http_.collectHeaders(kCollectedHeaders, 1);
+
   http_.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
   http_.onNotFound([this]() { handleStatic(); });
   http_.begin();
@@ -105,13 +110,24 @@ void WebController::handleStatic() {
   String path = http_.uri();
   if (path.endsWith("/")) path += "index.html";
 
-  if (path.indexOf("..") >= 0 || !LittleFS.exists(path)) {
+  if (path.indexOf("..") >= 0) {
+    http_.sendHeader("Cache-Control", "no-store");
+    http_.send(400, "text/plain", "bad path");
+    return;
+  }
+
+  // Prefer the pre-compressed asset when the client accepts it.
+  const bool acceptsGzip = http_.header("Accept-Encoding").indexOf("gzip") >= 0;
+  String servePath = path;
+  if (acceptsGzip && LittleFS.exists(path + ".gz")) servePath = path + ".gz";
+
+  if (!LittleFS.exists(servePath)) {
     http_.sendHeader("Cache-Control", "no-store");
     http_.send(404, "text/plain", "not found");
     return;
   }
 
-  File file = LittleFS.open(path, "r");
+  File file = LittleFS.open(servePath, "r");
   if (!file) {
     http_.send(500, "text/plain", "read error");
     return;
@@ -119,6 +135,10 @@ void WebController::handleStatic() {
 
   const bool isHtml = path.endsWith(".html");
   http_.sendHeader("Cache-Control", isHtml ? "no-cache" : "public, max-age=300");
+  http_.sendHeader("Vary", "Accept-Encoding");
+  // Note: WebServer::_streamFileCore adds Content-Encoding: gzip itself when the
+  // streamed file name ends with .gz. Adding it here as well would emit the
+  // header twice and browsers reject that with ERR_CONTENT_DECODING_FAILED.
   http_.streamFile(file, mimeFor(path));
   file.close();
 }

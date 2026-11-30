@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="pl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -24,81 +24,91 @@
     </svg>
     <div class="brand-text">
       <h1>ARTURION<span>-X1</span></h1>
-      <p>mission control · experimental exploration rover</p>
+      <p data-i18n="brand.tagline">mission control · łazik eksperymentalny</p>
     </div>
   </div>
 
   <div class="pills" role="status" aria-live="polite">
-    <span class="pill" id="pill-link" data-state="off"><i></i>LINK <b>OFFLINE</b></span>
-    <span class="pill" id="pill-mode" data-state="off"><i></i>MODE <b>—</b></span>
-    <span class="pill" id="pill-signal" data-state="off"><i></i>SIGNAL <b>—</b></span>
-    <span class="pill" id="pill-uptime" data-state="off"><i></i>UPTIME <b>—</b></span>
-    <span class="pill" id="pill-pad" data-state="off"><i></i>PAD <b>none</b></span>
-    <span class="pill warn" id="pill-arm" data-state="off"><i></i>ARMED <b>NO</b></span>
+    <span class="pill" id="pill-link" data-state="off"></span>
+    <span class="pill" id="pill-net" data-state="off"></span>
+    <span class="pill" id="pill-signal" data-state="off"></span>
+    <span class="pill" id="pill-uptime" data-state="off"></span>
+    <span class="pill" id="pill-pad" data-state="off"></span>
+    <span class="pill warn" id="pill-arm" data-state="off"></span>
   </div>
 
-  <button class="ghost" id="btn-connect" type="button">Rover link</button>
+  <div class="topbar-tools">
+    <div class="lang-switch" role="group" aria-label="Język / Language">
+      <button type="button" class="lang" data-lang="pl">PL</button>
+      <button type="button" class="lang" data-lang="en">EN</button>
+    </div>
+    <button class="icon-btn" id="btn-settings" type="button" data-i18n-title="settings.open" title="Ustawienia">⚙</button>
+  </div>
 </header>
 
+<div class="mission-strip">
+  <span class="mascot" id="mascot" aria-hidden="true">🤖</span>
+  <p class="mission-text" id="mission-text">—</p>
+  <span class="mission-hint" id="mission-hint"></span>
+</div>
+
 <main class="grid">
-  <!-- DRIVE ------------------------------------------------------------ -->
   <section class="card drive" aria-labelledby="h-drive">
     <header class="card-head">
-      <h2 id="h-drive">Drive</h2>
-      <span class="tag" id="drive-source">input: none</span>
+      <h2 id="h-drive" data-i18n="drive.title">Napęd</h2>
+      <span class="tag" id="drive-source">—</span>
     </header>
 
     <div class="duty">
       <div class="duty-row">
-        <span class="duty-label">PORT</span>
+        <span class="duty-label" data-i18n="drive.port">Lewe</span>
         <div class="bar"><span id="bar-left"></span></div>
         <output id="val-left">0%</output>
       </div>
       <div class="duty-row">
-        <span class="duty-label">STARBOARD</span>
+        <span class="duty-label" data-i18n="drive.starboard">Prawe</span>
         <div class="bar"><span id="bar-right"></span></div>
         <output id="val-right">0%</output>
       </div>
       <div class="duty-row soft">
-        <span class="duty-label">THROTTLE</span>
+        <span class="duty-label" data-i18n="drive.throttle">Gaz</span>
         <div class="bar"><span id="bar-throttle"></span></div>
         <output id="val-throttle">0%</output>
       </div>
       <div class="duty-row soft">
-        <span class="duty-label">STEERING</span>
+        <span class="duty-label" data-i18n="drive.steer">Skręt</span>
         <div class="bar"><span id="bar-steer"></span></div>
         <output id="val-steer">0%</output>
       </div>
     </div>
 
     <div class="actions">
-      <button id="btn-arm" class="primary" type="button">Arm drive</button>
-      <button id="btn-stop" class="danger" type="button">Stop</button>
+      <button id="btn-arm" class="primary" type="button" data-i18n="drive.arm">Uzbrój napęd</button>
+      <button id="btn-stop" class="danger" type="button" data-i18n="drive.stop">STOP</button>
     </div>
 
     <div class="aux">
-      <button class="chip" data-light="front" type="button">Headlights</button>
-      <button class="chip" data-light="rear" type="button">Tail</button>
-      <button class="chip" data-light="beacon" type="button">Beacon</button>
-      <button class="chip" id="btn-clear" type="button">Clear fault</button>
+      <button class="chip" data-light="front" type="button" data-i18n="drive.lights">Reflektory</button>
+      <button class="chip" data-light="rear" type="button" data-i18n="drive.tail">Tylne</button>
+      <button class="chip" data-light="beacon" type="button" data-i18n="drive.beacon">Kogut</button>
+      <button class="chip" id="btn-clear" type="button" data-i18n="drive.clear">Skasuj błąd</button>
     </div>
 
-    <p class="hint">WASD / arrows to drive · <kbd>Space</kbd> stop · <kbd>R</kbd> arm · gamepad supported</p>
+    <p class="hint" data-i18n="drive.hint">WSAD / strzałki = jazda · Spacja = STOP · R = uzbrój · pad też działa</p>
   </section>
 
-  <!-- VIDEO ------------------------------------------------------------ -->
   <section class="card video" aria-labelledby="h-video">
     <header class="card-head">
-      <h2 id="h-video">Navcam</h2>
-      <span class="tag" id="cam-state">not linked</span>
+      <h2 id="h-video" data-i18n="cam.title">Kamerka</h2>
+      <span class="tag" id="cam-state" data-i18n="cam.notLinked">nie podłączona</span>
     </header>
 
-    <div class="frame" id="cam-frame">
+    <div class="frame">
       <img id="cam" alt="Live camera stream" hidden>
       <div class="frame-grid" aria-hidden="true"></div>
       <div class="frame-empty" id="cam-empty">
-        <strong>NO CAMERA FEED</strong>
-        <span>Enter the camera module address below. Everything else keeps working without it.</span>
+        <strong data-i18n="cam.emptyTitle">BRAK OBRAZU</strong>
+        <span data-i18n="cam.emptyBody">Wpisz adres kamerki poniżej. Bez kamerki i tak można jeździć.</span>
       </div>
       <div class="frame-hud" aria-hidden="true">
         <span class="hud-corner tl"></span><span class="hud-corner tr"></span>
@@ -110,44 +120,43 @@
 
     <form class="cam-bar" id="cam-form">
       <input id="cam-addr" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-             placeholder="camera address, e.g. 192.168.1.42:81/stream">
-      <button class="ghost" type="submit">Link</button>
-      <button class="ghost" id="cam-unlink" type="button">Unlink</button>
+             data-i18n-ph="cam.placeholder" placeholder="adres kamerki, np. 192.168.1.42:81/stream">
+      <button class="ghost" type="submit" data-i18n="cam.link">Podłącz</button>
+      <button class="ghost" id="cam-unlink" type="button" data-i18n="cam.unlink">Odłącz</button>
     </form>
-    <p class="hint">Optional. The browser pulls the MJPEG stream directly; the rover core never proxies video.</p>
+    <p class="hint" data-i18n="cam.hint">Opcjonalnie. Obraz idzie prosto z kamerki do przeglądarki.</p>
 
     <div class="servos">
-      <label>Pan <input type="range" id="servo-pan" min="0" max="100" value="50"></label>
-      <label>Tilt <input type="range" id="servo-tilt" min="0" max="100" value="50"></label>
-      <span class="tag">servos not wired yet</span>
+      <label><span data-i18n="cam.pan">Obrót</span> <input type="range" id="servo-pan" min="0" max="100" value="50"></label>
+      <label><span data-i18n="cam.tilt">Pochylenie</span> <input type="range" id="servo-tilt" min="0" max="100" value="50"></label>
+      <span class="tag" data-i18n="cam.servoWip">serwa jeszcze nie podłączone</span>
     </div>
   </section>
 
-  <!-- TELEMETRY -------------------------------------------------------- -->
   <section class="card status" aria-labelledby="h-status">
     <header class="card-head">
-      <h2 id="h-status">Telemetry</h2>
-      <span class="tag" id="telemetry-source">simulation</span>
+      <h2 id="h-status" data-i18n="tele.title">Telemetria</h2>
+      <span class="tag" id="telemetry-source">—</span>
     </header>
 
     <dl class="readouts">
-      <div><dt>IP address</dt><dd id="t-ip">—</dd></div>
-      <div><dt>Network</dt><dd id="t-ssid">—</dd></div>
-      <div><dt>Signal</dt><dd id="t-rssi">—</dd></div>
-      <div><dt>Free heap</dt><dd id="t-heap">—</dd></div>
-      <div><dt>Clients</dt><dd id="t-clients">—</dd></div>
-      <div><dt>Controller</dt><dd id="t-control">—</dd></div>
-      <div><dt>Distance</dt><dd id="t-distance">no sensor</dd></div>
-      <div><dt>Bumpers</dt><dd id="t-bump">no sensor</dd></div>
-      <div><dt>Firmware</dt><dd id="t-fw">—</dd></div>
+      <div><dt data-i18n="tele.ip">Adres</dt><dd id="t-ip">—</dd></div>
+      <div><dt data-i18n="tele.net">Sieć</dt><dd id="t-ssid">—</dd></div>
+      <div><dt data-i18n="tele.signal">Zasięg</dt><dd id="t-rssi">—</dd></div>
+      <div><dt data-i18n="tele.heap">Pamięć</dt><dd id="t-heap">—</dd></div>
+      <div><dt data-i18n="tele.clients">Podłączone panele</dt><dd id="t-clients">—</dd></div>
+      <div><dt data-i18n="tele.controller">Sterowanie</dt><dd id="t-control">—</dd></div>
+      <div><dt data-i18n="tele.distance">Odległość</dt><dd id="t-distance">—</dd></div>
+      <div><dt data-i18n="tele.bump">Zderzaki</dt><dd id="t-bump">—</dd></div>
+      <div><dt data-i18n="tele.fw">Firmware</dt><dd id="t-fw">—</dd></div>
     </dl>
 
     <div class="fault" id="fault-banner" hidden>
       <strong id="fault-text">—</strong>
-      <button class="chip" id="fault-clear" type="button">Clear</button>
+      <button class="chip" id="fault-clear" type="button" data-i18n="drive.clear">Skasuj błąd</button>
     </div>
 
-    <h3 class="log-title">Link log</h3>
+    <h3 class="log-title" data-i18n="log.title">Dziennik</h3>
     <ul class="log" id="log"></ul>
   </section>
 </main>
@@ -158,27 +167,98 @@
       <span class="pad-ring"></span>
       <span class="pad-knob" id="pad-knob"></span>
     </div>
-    <span class="tag">touch drive</span>
+    <span class="tag" data-i18n="dock.touch">jazda dotykiem</span>
   </div>
   <div class="dock-actions">
-    <button class="primary" id="btn-arm-2" type="button">Arm</button>
-    <button class="danger" id="btn-stop-2" type="button">Stop</button>
+    <button class="primary" id="btn-arm-2" type="button" data-i18n="dock.arm">Uzbrój</button>
+    <button class="danger" id="btn-stop-2" type="button" data-i18n="dock.stop">STOP</button>
   </div>
 </footer>
 
-<dialog id="connect-dialog">
-  <form method="dialog" id="connect-form">
-    <h2>Rover link</h2>
-    <p>Address of the rover core, with or without scheme.</p>
-    <input id="rover-host" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-           placeholder="192.168.1.50 or arturion-x1.local">
-    <div class="dialog-actions">
-      <button class="ghost" value="cancel" type="submit">Cancel</button>
-      <button class="primary" id="connect-go" value="connect" type="submit">Connect</button>
+<dialog id="settings-dialog">
+  <div class="settings">
+    <div class="settings-head">
+      <h2 data-i18n="settings.title">Ustawienia</h2>
+      <button class="icon-btn" id="settings-close" type="button" aria-label="Zamknij">✕</button>
     </div>
-  </form>
+
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab on" data-tab="rover" data-i18n="settings.rover">Łazik</button>
+      <button type="button" class="tab" data-tab="pad" data-i18n="settings.pad">Pad</button>
+      <button type="button" class="tab" data-tab="help" data-i18n="settings.help">Pomoc</button>
+    </div>
+
+    <section class="panel on" data-panel="rover">
+      <p class="field-help" data-i18n="rover.help">Panel otwierasz zwykle prosto z łazika, więc adres wykrywa się sam. Wpisz go tylko wtedy, gdy otwierasz plik z dysku.</p>
+      <label class="field">
+        <span class="field-label" data-i18n="rover.addrLabel">Adres łazika</span>
+        <input id="rover-host" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+               data-i18n-ph="rover.addrPlaceholder" placeholder="192.168.1.50 albo arturion-x1.local">
+      </label>
+      <p class="field-note" id="rover-detected">—</p>
+      <div class="row-actions">
+        <button class="ghost" id="rover-autodetect" type="button" data-i18n="rover.useDetected">Wykryj automatycznie</button>
+        <button class="primary" id="rover-connect" type="button" data-i18n="rover.connect">Połącz</button>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="pad">
+      <label class="field">
+        <span class="field-label" data-i18n="pad.device">Wybierz pada</span>
+        <select id="pad-device"></select>
+      </label>
+      <p class="field-note" id="pad-note" data-i18n="pad.note">GameSir T4n Lite i pady Xbox działają od razu. Podłącz pad i naciśnij dowolny przycisk.</p>
+
+      <div class="map-grid">
+        <label class="field">
+          <span class="field-label" data-i18n="pad.steerAxis">Oś skrętu</span>
+          <select id="pad-steer-axis"></select>
+        </label>
+        <label class="field">
+          <span class="field-label" data-i18n="pad.throttleAxis">Oś gazu</span>
+          <select id="pad-throttle-axis"></select>
+        </label>
+      </div>
+
+      <div class="map-grid">
+        <label class="check"><input type="checkbox" id="pad-invert-steer"> <span data-i18n="pad.invertSteer">Odwróć skręt</span></label>
+        <label class="check"><input type="checkbox" id="pad-invert-throttle"> <span data-i18n="pad.invertThrottle">Odwróć gaz</span></label>
+      </div>
+
+      <label class="field">
+        <span class="field-label"><span data-i18n="pad.deadzone">Martwa strefa</span> · <b id="pad-deadzone-val">14%</b></span>
+        <input type="range" id="pad-deadzone" min="0" max="40" value="14">
+      </label>
+
+      <p class="field-note" id="pad-live">—</p>
+
+      <div class="bind-list">
+        <div class="bind-row"><span data-i18n="pad.bindArm">Uzbrój / rozbrój</span><button class="chip" type="button" data-bind="arm">—</button></div>
+        <div class="bind-row"><span data-i18n="pad.bindStop">STOP</span><button class="chip" type="button" data-bind="stop">—</button></div>
+        <div class="bind-row"><span data-i18n="pad.bindLights">Reflektory</span><button class="chip" type="button" data-bind="lights">—</button></div>
+        <div class="bind-row"><span data-i18n="pad.bindClear">Skasuj błąd</span><button class="chip" type="button" data-bind="clear">—</button></div>
+      </div>
+      <p class="field-note" data-i18n="pad.bindHint">Kliknij przycisk po prawej, potem naciśnij guzik na padzie.</p>
+
+      <div class="row-actions">
+        <button class="ghost" id="pad-reset" type="button" data-i18n="pad.reset">Przywróć Xbox / GameSir</button>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="help">
+      <ul class="help-list">
+        <li data-i18n="help.link">ŁĄCZE pokazuje, czy panel gada z łazikiem, i pod jakim adresem.</li>
+        <li data-i18n="help.net">SIEĆ mówi, gdzie jest łazik: w Twoim Wi-Fi („dom") albo we własnym hotspocie.</li>
+        <li data-i18n="help.armed">NAPĘD „BEZPIECZNY" = silniki odłączone. Uzbrój, żeby ruszyć.</li>
+        <li data-i18n="help.watchdog">Jeśli panel przestanie wysyłać komendy na 0,3 s, łazik sam się zatrzyma.</li>
+        <li data-i18n="help.stop">STOP zawsze działa i trzeba potem uzbroić napęd od nowa.</li>
+        <li data-i18n="help.camera">Kamerka jest opcjonalna — bez niej jazda i telemetria działają normalnie.</li>
+      </ul>
+    </section>
+  </div>
 </dialog>
 
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

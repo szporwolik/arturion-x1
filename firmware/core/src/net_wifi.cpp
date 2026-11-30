@@ -42,8 +42,9 @@ std::vector<Candidate> scanCandidates(Stream& log) {
   seen.reserve(count);
   for (int i = 0; i < count; ++i) {
     const int32_t rssi = WiFi.RSSI(i);
-    log.printf("[wifi] %2d. %-32s ch=%2d rssi=%4d %s\n", i + 1,
-               WiFi.SSID(i).c_str(), WiFi.channel(i), rssi,
+    log.printf("[wifi] %2d. %-32s ch=%2d rssi=%4ld %s\n", i + 1,
+               WiFi.SSID(i).c_str(), static_cast<int>(WiFi.channel(i)),
+               static_cast<long>(rssi),
                WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "open" : "secured");
     seen.push_back({WiFi.SSID(i), rssi});
   }
@@ -81,8 +82,8 @@ std::vector<Candidate> scanCandidates(Stream& log) {
 }
 
 bool tryConnect(const Candidate& candidate, Stream& log) {
-  log.printf("[wifi] connecting to \"%s\" (rssi %d)...\n", candidate.ssid.c_str(),
-             candidate.rssi);
+  log.printf("[wifi] connecting to \"%s\" (rssi %ld)...\n", candidate.ssid.c_str(),
+             static_cast<long>(candidate.rssi));
   WiFi.disconnect(false, false);
   WiFi.begin(candidate.ssid.c_str(), WIFI_PASS);
 
@@ -94,8 +95,8 @@ bool tryConnect(const Candidate& candidate, Stream& log) {
       g_status.ssid = candidate.ssid;
       g_status.ip = WiFi.localIP();
       g_status.rssi = WiFi.RSSI();
-      log.printf("[wifi] connected: ip=%s rssi=%d gw=%s\n",
-                 g_status.ip.toString().c_str(), g_status.rssi,
+      log.printf("[wifi] connected: ip=%s rssi=%ld gw=%s\n",
+                 g_status.ip.toString().c_str(), static_cast<long>(g_status.rssi),
                  WiFi.gatewayIP().toString().c_str());
       return true;
     }
