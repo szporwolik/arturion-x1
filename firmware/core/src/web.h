@@ -24,6 +24,8 @@ class WebController {
  private:
   void handleStatic();
   void handleStatus();
+  void handleConfigGet();
+  void handleConfigPost();
   void onWsEvent(uint8_t client, WStype_t type, uint8_t* payload, size_t length);
   void handleCommand(uint8_t client, const char* type, JsonVariantConst doc);
   void broadcastTelemetry();
@@ -44,6 +46,7 @@ class WebController {
   float steer_ = 0.0f;
 
   uint8_t controlOwner_ = 255;  // 255 = nobody
+  uint32_t ownerSeenMs_ = 0;    // last message from the owner, for stale detection
   uint32_t lastDriveMs_ = 0;
   uint32_t lastTelemetryMs_ = 0;
   uint32_t lastDriveUpdateMs_ = 0;

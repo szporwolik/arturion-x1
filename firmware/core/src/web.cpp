@@ -21,6 +21,8 @@ void WebController::begin() {
   http_.collectHeaders(kCollectedHeaders, 1);
 
   http_.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
+  http_.on("/api/config", HTTP_GET, [this]() { handleConfigGet(); });
+  http_.on("/api/config", HTTP_POST, [this]() { handleConfigPost(); });
   http_.onNotFound([this]() { handleStatic(); });
   http_.begin();
 
@@ -92,6 +94,56 @@ void WebController::handleStatus() {
   serializeJson(doc, out);
   http_.sendHeader("Cache-Control", "no-store");
   http_.send(200, "application/json", out);
+}
+
+// Panel configuration lives in LittleFS so a new browser gets the gamepad
+// mapping, camera address and language without any manual setup.
+static const char* const kConfigPath = "/config.json";
+static const size_t kConfigMaxBytes = 2048;
+
+void WebController::handleConfigGet() {
+  http_.sendHeader("Cache-Control", "no-store");
+  if (!LittleFS.exists(kConfigPath)) {
+    http_.send(200, "application/json", "{}");
+    return;
+  }
+  File file = LittleFS.open(kConfigPath, "r");
+  if (!file) {
+    http_.send(500, "application/json", "{\"error\":\"read\"}");
+    return;
+  }
+  http_.streamFile(file, "application/json");
+  file.close();
+}
+
+void WebController::handleConfigPost() {
+  const String body = http_.arg("plain");
+  if (body.length() == 0) {
+    http_.send(400, "application/json", "{\"error\":\"empty\"}");
+    return;
+  }
+  if (body.length() > kConfigMaxBytes) {
+    http_.send(413, "application/json", "{\"error\":\"too large\"}");
+    return;
+  }
+
+  JsonDocument doc;
+  if (deserializeJson(doc, body) != DeserializationError::Ok) {
+    http_.send(400, "application/json", "{\"error\":\"invalid json\"}");
+    return;
+  }
+
+  File file = LittleFS.open(kConfigPath, "w");
+  if (!file) {
+    http_.send(500, "application/json", "{\"error\":\"write\"}");
+    return;
+  }
+  serializeJson(doc, file);
+  file.close();
+
+  Serial.printf("[cfg] stored %u bytes\n", static_cast<unsigned>(body.length()));
+  http_.sendHeader("Cache-Control", "no-store");
+  http_.send(200, "application/json", "{\"ok\":true}");
 }
 
 String WebController::mimeFor(const String& path) const {
@@ -190,6 +242,7 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
 void WebController::handleCommand(uint8_t client, const char* type,
                                   JsonVariantConst doc) {
   const bool isOwner = (client == controlOwner_);
+  if (isOwner) ownerSeenMs_ = millis();
 
   if (strcmp(type, "ping") == 0) {
     JsonDocument reply;
@@ -216,8 +269,21 @@ void WebController::handleCommand(uint8_t client, const char* type,
   }
 
   if (strcmp(type, "claim") == 0) {
-    if (controlOwner_ == 255 || controlOwner_ == client) {
+    // A panel that vanished without closing its socket (Wi-Fi drop, closed tab,
+    // sleeping laptop) must not lock out the next one. Owners send a heartbeat,
+    // so silence for a few seconds means the claim can be taken over.
+    const bool stale = controlOwner_ != 255
+        && (millis() - ownerSeenMs_ > CONTROL_OWNER_TIMEOUT_MS);
+    if (controlOwner_ == 255 || controlOwner_ == client || stale) {
+      if (stale) {
+        Serial.printf("[ctrl] client %u took over from silent client %u\n", client,
+                      controlOwner_);
+        controlOwner_ = client;
+        ownerSeenMs_ = millis();
+        if (armed_) stopAll("control link lost");
+      }
       controlOwner_ = client;
+      ownerSeenMs_ = millis();
       JsonDocument reply;
       reply["type"] = "claimed";
       reply["client"] = client;

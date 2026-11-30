@@ -97,10 +97,17 @@ The panel is served by the core and works without any installation:
   camera and arm show their commanded positions with numeric readouts.
 - **Manipulator**: six sliders for arm base, shoulder, elbow, gripper and
   camera pan/tilt; they feed the same channels as the gamepad.
-- **Settings dialog**: rover address with auto-detection, gamepad choice,
-  a live monitor of every axis and button, axis assignment (steer, throttle,
-  camera pan/tilt), per-axis inversion, dead zone, and button rebinding for
-  deadman, STOP, arm mode, lights, beacon and clear.
+- **Camera in settings**: the MJPEG address is entered in the settings dialog,
+  not next to the video. A missing camera leaves an empty frame with a single
+  button that opens those settings.
+- **Settings stored on the rover**: gamepad mapping, camera address and
+  language are written to `/config.json` in LittleFS through `POST /api/config`
+  and read back with `GET /api/config` on connect, so a new phone or laptop on
+  the same network starts fully configured.
+- **Settings dialog**: rover address with auto-detection, camera tab, gamepad
+  choice, a live monitor of every axis and button, axis assignment (steer,
+  throttle, camera pan/tilt), per-axis inversion, dead zone, and button
+  rebinding for deadman, STOP, arm mode, lights, beacon and clear.
 - **Default gamepad profile** (Xbox / GameSir T4n Lite): left stick drives,
   right stick moves the camera, RB + left stick moves the arm, the D-pad
   rotates the base, LT/RT close and open the gripper, A lights, B beacon,
@@ -129,7 +136,13 @@ Client to core:
 | `clear` | – | clear a latched fault without arming |
 | `servo` | `id` (0–5), `value` (0–1) | servo target, stored only for now |
 | `light` | `id` (`front`/`rear`/`beacon`), `on` | light state, stored only for now |
-| `ping` | `t` | round-trip probe |
+| `ping` | `t` | heartbeat and round-trip probe |
+
+The control owner has to send something at least every 8 s (the panel pings
+every 2 s). A panel that disappears without closing its socket — Wi-Fi drop,
+closed tab, sleeping laptop — therefore cannot lock the next one out: once the
+owner has been silent for 8 s, another client's `claim` takes over and any
+armed drive is stopped first.
 
 Core to client:
 
@@ -157,6 +170,25 @@ Telemetry fields: `ms`, `uptime`, `armed`, `fault`, `throttle`, `steer`,
 - Every stop latches a fault that requires an explicit `arm` (or `clear`).
 - The browser stops sending when the tab is hidden or loses focus; the rover
   stops on the command timeout regardless.
+
+## Panel configuration API
+
+`GET /api/config` returns the stored JSON (or `{}` when nothing is stored) and
+`POST /api/config` replaces it. The body must be JSON and is limited to 2 KB;
+the file lives at `/config.json` on LittleFS. There is no authentication — the
+endpoint is reachable from the same local network as the control socket, which
+is already unauthenticated by design. Do not expose the rover to untrusted
+networks.
+
+Payload written by the panel:
+
+```json
+{
+  "cam": { "url": "http://192.168.1.42:81/stream" },
+  "pad": { "id": "", "mapping": { "deadzone": 0.14, "axes": {}, "invert": {}, "buttons": {} } },
+  "ui": { "lang": "pl" }
+}
+```
 
 ## Current limitations
 

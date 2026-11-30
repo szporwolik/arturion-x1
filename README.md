@@ -95,13 +95,12 @@ keyboard or touch pad with a 300 ms command watchdog on the rover.
 
 The panel speaks Polish and English (switch in the top bar). The drive is armed
 only while a deadman input is held — LB on the gamepad or Shift on the keyboard
-— and STOP latches a fault. Telemetry sits under the drive card, the right
-column shows a top view of the rover (wheel output, camera and arm positions)
-with six manipulator sliders, and the settings dialog offers the rover address,
-a live gamepad axis/button monitor with full remapping (Xbox/GameSir default
-profile). Web assets are minified and gzipped during the build, and the firmware
-uses a custom partition table so the application slot is 1.75 MB instead of
-1.25 MB.
+— and STOP latches a fault. The left column holds the drive, the manipulator and
+the camera; the right column shows a top view of the rover (wheel output, camera
+and arm positions) with telemetry under it. Gamepad mapping, camera address and
+language are stored on the rover, so a new device starts fully configured. Web
+assets are minified and gzipped during the build, and the firmware uses a custom
+partition table so the application slot is 1.75 MB instead of 1.25 MB.
 
 Build, flash and protocol details, including the local `secrets.h` setup, are
 documented in [docs/firmware-core.md](docs/firmware-core.md). Opening

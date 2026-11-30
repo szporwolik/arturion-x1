@@ -15,6 +15,7 @@
 #define TELEMETRY_PERIOD_MS 100UL   // 10 Hz telemetry
 #define DRIVE_UPDATE_PERIOD_MS 20UL // 50 Hz drive ramp
 #define COMMAND_TIMEOUT_MS 300UL    // stop drive when commands go stale
+#define CONTROL_OWNER_TIMEOUT_MS 8000UL  // owner heartbeat tolerance
 
 // Drive: TB6612FNG, proposed pin map (engineering notes section 6, not yet validated)
 #define PIN_PWMA 25

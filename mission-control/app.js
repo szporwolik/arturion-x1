@@ -59,9 +59,9 @@ const els = {
   stop: el('btn-stop'),
   clear: el('btn-clear'),
   camState: el('cam-state'), cam: el('cam'), camEmpty: el('cam-empty'),
-  camForm: el('cam-form'), camAddr: el('cam-addr'), camUnlink: el('cam-unlink'),
-  camPanBar: el('cam-pan-bar'), camPanVal: el('cam-pan-val'),
-  camTiltBar: el('cam-tilt-bar'), camTiltVal: el('cam-tilt-val'),
+  camEmptyTitle: el('cam-empty-title'), camSetup: el('cam-setup'),
+  camAddr: el('cam-addr'), camConnect: el('cam-connect'), camUnlink: el('cam-unlink'),
+  configState: el('config-state'),
   telemSource: el('telemetry-source'),
   tIp: el('t-ip'), tSsid: el('t-ssid'), tRssi: el('t-rssi'), tHeap: el('t-heap'),
   tClients: el('t-clients'), tControl: el('t-control'), tDistance: el('t-distance'),
@@ -117,15 +117,18 @@ function autoHost() {
   return '';
 }
 
-function loadMapping() {
-  const saved = store.get('pad.mapping', null);
-  if (!saved || typeof saved !== 'object') return JSON.parse(JSON.stringify(DEFAULT_MAPPING));
+function loadMappingFrom(raw) {
+  if (!raw || typeof raw !== 'object') return JSON.parse(JSON.stringify(DEFAULT_MAPPING));
   return {
-    deadzone: Number.isFinite(saved.deadzone) ? saved.deadzone : DEFAULT_MAPPING.deadzone,
-    axes: { ...DEFAULT_MAPPING.axes, ...(saved.axes || {}) },
-    invert: { ...DEFAULT_MAPPING.invert, ...(saved.invert || {}) },
-    buttons: { ...DEFAULT_MAPPING.buttons, ...(saved.buttons || {}) },
+    deadzone: Number.isFinite(raw.deadzone) ? raw.deadzone : DEFAULT_MAPPING.deadzone,
+    axes: { ...DEFAULT_MAPPING.axes, ...(raw.axes || {}) },
+    invert: { ...DEFAULT_MAPPING.invert, ...(raw.invert || {}) },
+    buttons: { ...DEFAULT_MAPPING.buttons, ...(raw.buttons || {}) },
   };
+}
+
+function loadMapping() {
+  return loadMappingFrom(store.get('pad.mapping', null));
 }
 
 const state = {
@@ -133,6 +136,8 @@ const state = {
   host: store.get('rover.host', '') || autoHost(),
   status: 'offline',
   claimed: false,
+  claimRetryMs: 0,
+  lastHeartbeatMs: 0,
   armed: false,
   fault: '',
   telemetry: null,
@@ -204,6 +209,98 @@ function normalizeHost(raw) {
   return v.replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
 }
 
+/* ------------------------------------------------------------- rover config
+ * The panel keeps its settings on the rover (LittleFS, /api/config) so a new
+ * device on the same network starts fully configured: gamepad mapping, camera
+ * address and language come from the rover instead of a manual setup.
+ */
+
+const CONFIG_PATH = '/api/config';
+
+function configUrl() {
+  return state.host ? `http://${state.host}${CONFIG_PATH}` : '';
+}
+
+async function fetchConfig() {
+  const url = configUrl();
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const text = (await res.text()).trim();
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+function applyServerConfig(cfg) {
+  if (!cfg || typeof cfg !== 'object') return false;
+  let changed = false;
+
+  if (cfg.pad && cfg.pad.mapping) {
+    state.mapping = loadMappingFrom(cfg.pad.mapping);
+    store.set('pad.mapping', state.mapping);
+    changed = true;
+  }
+  if (cfg.pad && typeof cfg.pad.id === 'string') {
+    state.padId = cfg.pad.id;
+    store.set('pad.id', state.padId);
+    changed = true;
+  }
+  if (cfg.cam && typeof cfg.cam.url === 'string') {
+    state.camUrl = cfg.cam.url;
+    store.set('cam.url', cfg.cam.url);
+    els.camAddr.value = cfg.cam.url;
+    changed = true;
+  }
+  if (cfg.ui && (cfg.ui.lang === 'pl' || cfg.ui.lang === 'en') && cfg.ui.lang !== currentLang) {
+    setLang(cfg.ui.lang, { persist: false, push: false });
+    changed = true;
+  }
+  return changed;
+}
+
+let configTimer = null;
+
+function pushConfig(delay = 900) {
+  if (!state.host) return;
+  clearTimeout(configTimer);
+  configTimer = setTimeout(async () => {
+    const payload = {
+      cam: { url: state.camUrl },
+      pad: { id: state.padId, mapping: state.mapping },
+      ui: { lang: currentLang },
+    };
+    try {
+      const res = await fetch(configUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      els.configState.textContent = res.ok ? t('config.stored') : t('config.local');
+    } catch {
+      els.configState.textContent = t('config.local');
+    }
+  }, delay);
+}
+
+async function syncConfig() {
+  const cfg = await fetchConfig();
+  if (!cfg || Object.keys(cfg).length === 0) {
+    // Nothing stored yet: seed the rover with what this browser already has.
+    pushConfig(200);
+    els.configState.textContent = t('config.local');
+    return;
+  }
+
+  if (applyServerConfig(cfg)) {
+    refreshPadUi();
+    if (state.camUrl && !state.camLive) linkCamera(state.camUrl);
+  }
+  els.configState.textContent = t('config.stored');
+}
+
 function scheduleReconnect() {
   if (reconnectTimer || !state.host) return;
   if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
@@ -263,6 +360,7 @@ function connect(host) {
     send({ type: 'claim' });
     log(t('log.linkOk'));
     renderAll();
+    syncConfig();
   };
 
   socket.onmessage = (event) => handleMessage(event.data);
@@ -315,6 +413,7 @@ function handleMessage(raw) {
       break;
     case 'claimed':
       state.claimed = true;
+      state.claimRetryMs = 0;
       log(t('log.claimed'));
       break;
     case 'ack':
@@ -330,6 +429,10 @@ function handleMessage(raw) {
       break;
     case 'error':
       log(t('log.roverSays', { message: msg.message }), 'warn');
+      if (msg.message === 'another client owns control') {
+        state.claimed = false;
+        state.claimRetryMs = Date.now() + 4000;
+      }
       break;
     default:
       break;
@@ -506,8 +609,9 @@ function wheelText(duty, armed) {
 function renderRover() {
   const tm = state.telemetry;
   const armed = state.armed;
-  const left = armed && tm ? tm.left || 0 : 0;
-  const right = armed && tm ? tm.right || 0 : 0;
+  const online = state.status === 'online';
+  const left = armed ? (online && tm ? tm.left || 0 : state.simDuty.left) : 0;
+  const right = armed ? (online && tm ? tm.right || 0 : state.simDuty.right) : 0;
 
   setWheelFill(els.wheelRlFill, els.dotRl, left);
   setWheelFill(els.wheelRrFill, els.dotRr, right);
@@ -550,22 +654,12 @@ function renderRover() {
   els.roverState.textContent = armed ? t('value.armed.armed') : t('value.armed.safe');
 }
 
-function renderCameraBars() {
-  const pan = state.servos[SERVO_PAN];
-  const tilt = state.servos[SERVO_TILT];
-  els.camPanBar.style.width = `${pan * 100}%`;
-  els.camTiltBar.style.width = `${tilt * 100}%`;
-  els.camPanVal.textContent = pct(pan);
-  els.camTiltVal.textContent = pct(tilt);
-}
-
 function renderAll() {
   renderPills();
   renderFault();
   renderLights();
   renderStatus();
   renderRover();
-  renderCameraBars();
 }
 
 /* --------------------------------------------------------------- deadman */
@@ -757,7 +851,6 @@ function setServo(id, value, { fromSlider = false } = {}) {
   state.servos[id] = v;
   if (!fromSlider) syncSlider(id);
   renderRover();
-  renderCameraBars();
   flushServos();
 }
 
@@ -918,6 +1011,7 @@ function bindButton(action, index) {
   store.set('pad.mapping', state.mapping);
   refreshPadUi();
   log(t('log.bound', { action: t(BIND_LABELS[action] || action), button: index }));
+  pushConfig();
 }
 
 function startCapture(action) {
@@ -989,7 +1083,7 @@ function cameraFailed() {
   state.camLive = false;
   els.cam.hidden = true;
   els.camEmpty.hidden = false;
-  els.camEmpty.innerHTML = `<strong>${t('cam.unreachableTitle')}</strong><span>${t('cam.unreachableBody')}</span>`;
+  els.camEmptyTitle.textContent = t('cam.unreachableTitle');
   els.camState.textContent = t('cam.offline');
   els.camState.removeAttribute('data-i18n');
   log(t('log.cameraFail'), 'warn');
@@ -1005,6 +1099,7 @@ function linkCamera(raw) {
   state.camUrl = url;
   state.camLive = false;
   store.set('cam.url', raw.trim());
+  pushConfig();
   els.camAddr.value = raw.trim();
   els.camState.textContent = t('cam.linking');
   els.camState.removeAttribute('data-i18n');
@@ -1031,12 +1126,15 @@ function linkCamera(raw) {
 function unlinkCamera() {
   clearTimeout(camTimer);
   state.camLive = false;
+  state.camUrl = '';
+  store.set('cam.url', '');
+  pushConfig();
   els.cam.onload = null;
   els.cam.onerror = null;
   els.cam.removeAttribute('src');
   els.cam.hidden = true;
   els.camEmpty.hidden = false;
-  els.camEmpty.innerHTML = `<strong>${t('cam.emptyTitle')}</strong><span>${t('cam.emptyBody')}</span>`;
+  els.camEmptyTitle.textContent = t('cam.emptyTitle');
   els.camState.textContent = t('cam.notLinked');
   els.camState.removeAttribute('data-i18n');
   log(t('log.cameraUnlinked'));
@@ -1098,6 +1196,7 @@ function tickUi() {
       clamp(state.input.t + state.input.s, -1, 1),
       clamp(state.input.s, -1, 1),
     );
+    renderRover();
     els.tIp.textContent = '—';
     els.tSsid.textContent = '—';
     els.tRssi.textContent = '—';
@@ -1117,25 +1216,36 @@ function tickUi() {
     }
     updateMonitor(state.pad);
   }
+
+  // Keep the control ownership alive (the rover expires silent owners) and take
+  // control back when a stale panel is still holding it.
+  if (state.status === 'online') {
+    if (now - state.lastHeartbeatMs > 2000) {
+      state.lastHeartbeatMs = now;
+      send({ type: 'ping', t: now });
+    }
+    if (!state.claimed && now > state.claimRetryMs) {
+      send({ type: 'claim' });
+      state.claimRetryMs = now + 4000;
+    }
+  } else {
+    state.lastHeartbeatMs = now;
+  }
 }
 
 /* ------------------------------------------------------------------- setup */
 
-function setLang(lang) {
+function setLang(lang, { persist = true, push = true } = {}) {
   currentLang = lang === 'en' ? 'en' : 'pl';
-  store.set('ui.lang', currentLang);
+  if (persist) store.set('ui.lang', currentLang);
   applyTranslations();
   monitorCache.axes = -1;
   monitorCache.buttons = -1;
   renderAll();
   refreshPadUi();
   updateMonitor(state.pad);
-  if (!state.camLive) {
-    const unreachable = els.camState.textContent === t('cam.offline');
-    els.camEmpty.innerHTML = unreachable
-      ? `<strong>${t('cam.unreachableTitle')}</strong><span>${t('cam.unreachableBody')}</span>`
-      : `<strong>${t('cam.emptyTitle')}</strong><span>${t('cam.emptyBody')}</span>`;
-  }
+  if (!state.camLive) els.camEmptyTitle.textContent = t('cam.emptyTitle');
+  if (push && persist) pushConfig();
 }
 
 function setupKeyboard() {
@@ -1190,21 +1300,30 @@ function setupKeyboard() {
   });
 }
 
-function openSettings() {
+function activateTab(name) {
+  document.querySelectorAll('.tab').forEach((tab) => tab.classList.toggle('on', tab.dataset.tab === name));
+  document.querySelectorAll('.panel').forEach((panel) => panel.classList.toggle('on', panel.dataset.panel === name));
+}
+
+function openSettings(tabName = 'rover') {
   els.roverHost.value = state.host || autoHost();
   const detected = autoHost();
   els.roverDetected.textContent = detected
     ? t('rover.detected', { host: detected })
     : t('rover.notDetected');
+  if (!els.configState.textContent || els.configState.textContent === '—') {
+    els.configState.textContent = t('config.local');
+  }
   monitorCache.axes = -1;
   monitorCache.buttons = -1;
   refreshPadUi();
   buildMonitor(state.pad);
+  activateTab(tabName);
   els.settingsDialog.showModal();
 }
 
 function setupSettings() {
-  els.settingsBtn.addEventListener('click', openSettings);
+  els.settingsBtn.addEventListener('click', () => openSettings('rover'));
   els.settingsClose.addEventListener('click', () => els.settingsDialog.close());
   els.settingsDialog.addEventListener('close', () => {
     state.capture = null;
@@ -1212,12 +1331,7 @@ function setupSettings() {
   });
 
   document.querySelectorAll('.tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((other) => other.classList.toggle('on', other === tab));
-      document.querySelectorAll('.panel').forEach((panel) => {
-        panel.classList.toggle('on', panel.dataset.panel === tab.dataset.tab);
-      });
-    });
+    tab.addEventListener('click', () => activateTab(tab.dataset.tab));
   });
 
   els.roverConnect.addEventListener('click', () => {
@@ -1243,6 +1357,7 @@ function setupSettings() {
     store.set('pad.id', state.padId);
     state.padIndex = -1;
     padsDirty = true;
+    pushConfig();
   });
 
   const axisBindings = [
@@ -1255,6 +1370,7 @@ function setupSettings() {
     select.addEventListener('change', () => {
       state.mapping.axes[key] = Number(select.value);
       store.set('pad.mapping', state.mapping);
+      pushConfig();
     });
   }
 
@@ -1268,6 +1384,7 @@ function setupSettings() {
     checkbox.addEventListener('change', () => {
       state.mapping.invert[key] = checkbox.checked;
       store.set('pad.mapping', state.mapping);
+      pushConfig();
     });
   }
 
@@ -1276,12 +1393,14 @@ function setupSettings() {
     els.padDeadzoneVal.textContent = `${Math.round(state.mapping.deadzone * 100)}%`;
     store.set('pad.mapping', state.mapping);
   });
+  els.padDeadzone.addEventListener('change', () => pushConfig());
 
   els.padReset.addEventListener('click', () => {
     state.mapping = JSON.parse(JSON.stringify(DEFAULT_MAPPING));
     store.set('pad.mapping', state.mapping);
     log(t('log.reset'));
     refreshPadUi();
+    pushConfig();
   });
 
   for (const chip of els.bindChips) {
@@ -1298,11 +1417,16 @@ function setupActions() {
     chip.addEventListener('click', () => toggleLight(chip.dataset.light));
   }
 
-  els.camForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    linkCamera(els.camAddr.value);
+  els.camConnect.addEventListener('click', () => {
+    const value = els.camAddr.value;
+    els.settingsDialog.close();
+    linkCamera(value);
   });
-  els.camUnlink.addEventListener('click', unlinkCamera);
+  els.camUnlink.addEventListener('click', () => {
+    els.settingsDialog.close();
+    unlinkCamera();
+  });
+  els.camSetup.addEventListener('click', () => openSettings('camera'));
 
   els.servos.forEach((slider, id) => {
     slider.addEventListener('input', () => {
