@@ -1396,6 +1396,7 @@ function setLang(lang, { persist = true, push = true } = {}) {
   renderAll();
   refreshPadUi();
   updateMonitor(state.pad);
+  updateAudioState();
   if (!state.camLive) els.camEmptyTitle.textContent = t('cam.emptyTitle');
   if (push && persist) pushConfig();
 }

@@ -8,6 +8,7 @@
 const I18N = {
   pl: {
     'page.title': 'ARTURION-X1 · Panel misji',
+    'brand.motto': 'Mały łazik. Wielka ciekawość.',
     'brand.tagline': 'panel misji · łazik eksperymentalny',
 
     'pill.link': 'ŁĄCZE',
@@ -159,6 +160,7 @@ const I18N = {
 
     'settings.title': 'Ustawienia',
     'settings.open': 'Ustawienia',
+    'settings.close': 'Zamknij',
     'settings.rover': 'Łazik',
     'settings.camera': 'Kamera',
     'settings.pad': 'Pad',
@@ -216,6 +218,7 @@ const I18N = {
 
   en: {
     'page.title': 'ARTURION-X1 · Mission Control',
+    'brand.motto': 'Small rover. Big curiosity.',
     'brand.tagline': 'mission control · experimental rover',
 
     'pill.link': 'LINK',
@@ -367,6 +370,7 @@ const I18N = {
 
     'settings.title': 'Settings',
     'settings.open': 'Settings',
+    'settings.close': 'Close',
     'settings.rover': 'Rover',
     'settings.camera': 'Camera',
     'settings.pad': 'Gamepad',
@@ -457,6 +461,9 @@ function applyTranslations() {
   }
   for (const node of document.querySelectorAll('[data-i18n-title]')) {
     node.title = t(node.dataset.i18nTitle);
+  }
+  for (const node of document.querySelectorAll('[data-i18n-aria]')) {
+    node.setAttribute('aria-label', t(node.dataset.i18nAria));
   }
   for (const node of document.querySelectorAll('.lang')) {
     node.classList.toggle('on', node.dataset.lang === currentLang);

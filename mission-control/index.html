@@ -24,9 +24,12 @@
     </svg>
     <div class="brand-text">
       <h1>ARTURION<span>-X1</span></h1>
-      <p class="brand-motto">Small rover. Big curiosity.</p>
-      <p class="brand-tagline" data-i18n="brand.tagline">panel misji · łazik eksperymentalny</p>
+      <p class="brand-motto" data-i18n="brand.motto">Mały łazik. Wielka ciekawość.</p>
     </div>
+  </div>
+
+  <div class="topbar-center">
+    <p class="deck" data-i18n="brand.tagline">panel misji · łazik eksperymentalny</p>
   </div>
 
   <div class="pills" role="status" aria-live="polite">
@@ -43,7 +46,7 @@
       <button type="button" class="lang" data-lang="pl">PL</button>
       <button type="button" class="lang" data-lang="en">EN</button>
     </div>
-    <button class="icon-btn" id="btn-settings" type="button" data-i18n-title="settings.open" title="Ustawienia" aria-label="Ustawienia">
+    <button class="icon-btn" id="btn-settings" type="button" data-i18n-title="settings.open" data-i18n-aria="settings.open" title="Ustawienia" aria-label="Ustawienia">
       <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
         <line x1="3.5" y1="6.5" x2="20.5" y2="6.5"/>
@@ -203,7 +206,7 @@
       </header>
 
       <svg class="rover-view" id="rover-svg" viewBox="60 72 200 234" role="img"
-           aria-label="Widok łazika z góry">
+           data-i18n-aria="rover.title" aria-label="Widok łazika z góry">
         <defs>
           <linearGradient id="chassisFill" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stop-color="#16212e"/>
@@ -295,7 +298,7 @@
   <div class="settings">
     <div class="settings-head">
       <h2 data-i18n="settings.title">Ustawienia</h2>
-      <button class="icon-btn" id="settings-close" type="button" aria-label="Zamknij">&times;</button>
+      <button class="icon-btn" id="settings-close" type="button" data-i18n-aria="settings.close" aria-label="Zamknij">&times;</button>
     </div>
 
     <div class="tabs" role="tablist">
