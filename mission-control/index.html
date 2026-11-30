@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#070a0f">
-<title>ARTURION-X1 · Mission Control</title>
+<title>ARTURION-X1 · Panel misji</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -24,7 +24,7 @@
     </svg>
     <div class="brand-text">
       <h1>ARTURION<span>-X1</span></h1>
-      <p data-i18n="brand.tagline">mission control · łazik eksperymentalny</p>
+      <p data-i18n="brand.tagline">panel misji · łazik eksperymentalny</p>
     </div>
   </div>
 
@@ -42,64 +42,105 @@
       <button type="button" class="lang" data-lang="pl">PL</button>
       <button type="button" class="lang" data-lang="en">EN</button>
     </div>
-    <button class="icon-btn" id="btn-settings" type="button" data-i18n-title="settings.open" title="Ustawienia">⚙</button>
+    <button class="icon-btn" id="btn-settings" type="button" data-i18n-title="settings.open" title="Ustawienia" aria-label="Ustawienia">
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+        <circle cx="12" cy="12" r="3.2"/>
+        <path d="M12 3.2v2.1M12 18.7v2.1M4.8 12H2.7M21.3 12h-2.1M6.9 6.9 5.4 5.4M18.6 18.6l-1.5-1.5M17.1 6.9l1.5-1.5M5.4 18.6l1.5-1.5"/>
+      </svg>
+    </button>
   </div>
 </header>
 
-<div class="mission-strip">
-  <span class="mascot" id="mascot" aria-hidden="true">🤖</span>
-  <p class="mission-text" id="mission-text">—</p>
-  <span class="mission-hint" id="mission-hint"></span>
+<div class="statusline" id="statusline" data-kind="">
+  <span class="status-dot" aria-hidden="true"></span>
+  <p class="status-text" id="status-text">—</p>
+  <span class="status-hint" id="status-hint"></span>
 </div>
 
 <main class="grid">
-  <section class="card drive" aria-labelledby="h-drive">
-    <header class="card-head">
-      <h2 id="h-drive" data-i18n="drive.title">Napęd</h2>
-      <span class="tag" id="drive-source">—</span>
-    </header>
+  <!-- LEFT: drive + telemetry ------------------------------------------- -->
+  <div class="col">
+    <section class="card drive" aria-labelledby="h-drive">
+      <header class="card-head">
+        <h2 id="h-drive" data-i18n="drive.title">Napęd</h2>
+        <span class="tag" id="drive-source">—</span>
+      </header>
 
-    <div class="duty">
-      <div class="duty-row">
-        <span class="duty-label" data-i18n="drive.port">Lewe</span>
-        <div class="bar"><span id="bar-left"></span></div>
-        <output id="val-left">0%</output>
+      <div class="duty">
+        <div class="duty-row">
+          <span class="duty-label" data-i18n="drive.port">Lewe</span>
+          <div class="bar"><span id="bar-left"></span></div>
+          <output id="val-left">0%</output>
+        </div>
+        <div class="duty-row">
+          <span class="duty-label" data-i18n="drive.starboard">Prawe</span>
+          <div class="bar"><span id="bar-right"></span></div>
+          <output id="val-right">0%</output>
+        </div>
+        <div class="duty-row soft">
+          <span class="duty-label" data-i18n="drive.throttle">Gaz</span>
+          <div class="bar"><span id="bar-throttle"></span></div>
+          <output id="val-throttle">0%</output>
+        </div>
+        <div class="duty-row soft">
+          <span class="duty-label" data-i18n="drive.steer">Skręt</span>
+          <div class="bar"><span id="bar-steer"></span></div>
+          <output id="val-steer">0%</output>
+        </div>
       </div>
-      <div class="duty-row">
-        <span class="duty-label" data-i18n="drive.starboard">Prawe</span>
-        <div class="bar"><span id="bar-right"></span></div>
-        <output id="val-right">0%</output>
+
+      <div class="deadman" id="deadman-box" data-state="off">
+        <span class="deadman-led" aria-hidden="true"></span>
+        <span class="deadman-text" data-i18n="drive.deadman">Przytrzymaj LB (pad) lub Shift (klawiatura), żeby jechać</span>
       </div>
-      <div class="duty-row soft">
-        <span class="duty-label" data-i18n="drive.throttle">Gaz</span>
-        <div class="bar"><span id="bar-throttle"></span></div>
-        <output id="val-throttle">0%</output>
+
+      <div class="actions">
+        <button id="btn-stop" class="danger" type="button" data-i18n="drive.stop">STOP</button>
       </div>
-      <div class="duty-row soft">
-        <span class="duty-label" data-i18n="drive.steer">Skręt</span>
-        <div class="bar"><span id="bar-steer"></span></div>
-        <output id="val-steer">0%</output>
+
+      <div class="aux">
+        <button class="chip" data-light="front" type="button" data-i18n="drive.lights">Reflektory</button>
+        <button class="chip" data-light="rear" type="button" data-i18n="drive.tail">Tylne</button>
+        <button class="chip" data-light="beacon" type="button" data-i18n="drive.beacon">Kogut</button>
+        <button class="chip" id="btn-clear" type="button" data-i18n="drive.clear">Skasuj błąd</button>
       </div>
-    </div>
 
-    <div class="actions">
-      <button id="btn-arm" class="primary" type="button" data-i18n="drive.arm">Uzbrój napęd</button>
-      <button id="btn-stop" class="danger" type="button" data-i18n="drive.stop">STOP</button>
-    </div>
+      <p class="hint" data-i18n="drive.hint">WSAD / strzałki = jazda · Shift = pozwolenie na jazdę · Spacja = STOP · Q/E kamera</p>
+    </section>
 
-    <div class="aux">
-      <button class="chip" data-light="front" type="button" data-i18n="drive.lights">Reflektory</button>
-      <button class="chip" data-light="rear" type="button" data-i18n="drive.tail">Tylne</button>
-      <button class="chip" data-light="beacon" type="button" data-i18n="drive.beacon">Kogut</button>
-      <button class="chip" id="btn-clear" type="button" data-i18n="drive.clear">Skasuj błąd</button>
-    </div>
+    <section class="card status" aria-labelledby="h-status">
+      <header class="card-head">
+        <h2 id="h-status" data-i18n="tele.title">Telemetria</h2>
+        <span class="tag" id="telemetry-source">—</span>
+      </header>
 
-    <p class="hint" data-i18n="drive.hint">WSAD / strzałki = jazda · Spacja = STOP · R = uzbrój · pad też działa</p>
-  </section>
+      <dl class="readouts">
+        <div><dt data-i18n="tele.ip">Adres</dt><dd id="t-ip">—</dd></div>
+        <div><dt data-i18n="tele.net">Sieć</dt><dd id="t-ssid">—</dd></div>
+        <div><dt data-i18n="tele.signal">Zasięg</dt><dd id="t-rssi">—</dd></div>
+        <div><dt data-i18n="tele.heap">Pamięć</dt><dd id="t-heap">—</dd></div>
+        <div><dt data-i18n="tele.clients">Podłączone panele</dt><dd id="t-clients">—</dd></div>
+        <div><dt data-i18n="tele.controller">Sterowanie</dt><dd id="t-control">—</dd></div>
+        <div><dt data-i18n="tele.distance">Odległość</dt><dd id="t-distance">—</dd></div>
+        <div><dt data-i18n="tele.bump">Zderzaki</dt><dd id="t-bump">—</dd></div>
+        <div><dt data-i18n="tele.fw">Firmware</dt><dd id="t-fw">—</dd></div>
+      </dl>
 
+      <div class="fault" id="fault-banner" hidden>
+        <strong id="fault-text">—</strong>
+        <button class="chip" id="fault-clear" type="button" data-i18n="drive.clear">Skasuj błąd</button>
+      </div>
+
+      <h3 class="log-title" data-i18n="log.title">Dziennik</h3>
+      <ul class="log" id="log"></ul>
+    </section>
+  </div>
+
+  <!-- CENTER: camera ------------------------------------------------------ -->
   <section class="card video" aria-labelledby="h-video">
     <header class="card-head">
-      <h2 id="h-video" data-i18n="cam.title">Kamerka</h2>
+      <h2 id="h-video" data-i18n="cam.title">Kamera</h2>
       <span class="tag" id="cam-state" data-i18n="cam.notLinked">nie podłączona</span>
     </header>
 
@@ -108,7 +149,7 @@
       <div class="frame-grid" aria-hidden="true"></div>
       <div class="frame-empty" id="cam-empty">
         <strong data-i18n="cam.emptyTitle">BRAK OBRAZU</strong>
-        <span data-i18n="cam.emptyBody">Wpisz adres kamerki poniżej. Bez kamerki i tak można jeździć.</span>
+        <span data-i18n="cam.emptyBody">Wpisz adres kamery poniżej. Bez kamery jazda i telemetria działają normalnie.</span>
       </div>
       <div class="frame-hud" aria-hidden="true">
         <span class="hud-corner tl"></span><span class="hud-corner tr"></span>
@@ -120,66 +161,149 @@
 
     <form class="cam-bar" id="cam-form">
       <input id="cam-addr" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-             data-i18n-ph="cam.placeholder" placeholder="adres kamerki, np. 192.168.1.42:81/stream">
+             data-i18n-ph="cam.placeholder" placeholder="adres kamery, np. 192.168.1.42:81/stream">
       <button class="ghost" type="submit" data-i18n="cam.link">Podłącz</button>
       <button class="ghost" id="cam-unlink" type="button" data-i18n="cam.unlink">Odłącz</button>
     </form>
-    <p class="hint" data-i18n="cam.hint">Opcjonalnie. Obraz idzie prosto z kamerki do przeglądarki.</p>
+    <p class="hint" data-i18n="cam.hint">Obraz idzie prosto z kamery do przeglądarki; rdzeń łazika go nie pośredniczy.</p>
 
-    <div class="servos">
-      <label><span data-i18n="cam.pan">Obrót</span> <input type="range" id="servo-pan" min="0" max="100" value="50"></label>
-      <label><span data-i18n="cam.tilt">Pochylenie</span> <input type="range" id="servo-tilt" min="0" max="100" value="50"></label>
-      <span class="tag" data-i18n="cam.servoWip">serwa jeszcze nie podłączone</span>
+    <div class="cam-pos">
+      <div class="cam-pos-row">
+        <span class="tag" data-i18n="manip.pan">Obrót</span>
+        <div class="mini-bar"><span id="cam-pan-bar"></span></div>
+        <output id="cam-pan-val">50%</output>
+      </div>
+      <div class="cam-pos-row">
+        <span class="tag" data-i18n="manip.tilt">Pochylenie</span>
+        <div class="mini-bar"><span id="cam-tilt-bar"></span></div>
+        <output id="cam-tilt-val">50%</output>
+      </div>
+      <span class="tag" data-i18n="cam.servoWip">serwa niepodłączone — to wartości zadane</span>
     </div>
   </section>
 
-  <section class="card status" aria-labelledby="h-status">
-    <header class="card-head">
-      <h2 id="h-status" data-i18n="tele.title">Telemetria</h2>
-      <span class="tag" id="telemetry-source">—</span>
-    </header>
+  <!-- RIGHT: rover view + manipulator ------------------------------------ -->
+  <div class="col">
+    <section class="card rover" aria-labelledby="h-rover">
+      <header class="card-head">
+        <h2 id="h-rover" data-i18n="rover.title">Łazik z góry</h2>
+        <span class="tag" id="rover-state">—</span>
+      </header>
 
-    <dl class="readouts">
-      <div><dt data-i18n="tele.ip">Adres</dt><dd id="t-ip">—</dd></div>
-      <div><dt data-i18n="tele.net">Sieć</dt><dd id="t-ssid">—</dd></div>
-      <div><dt data-i18n="tele.signal">Zasięg</dt><dd id="t-rssi">—</dd></div>
-      <div><dt data-i18n="tele.heap">Pamięć</dt><dd id="t-heap">—</dd></div>
-      <div><dt data-i18n="tele.clients">Podłączone panele</dt><dd id="t-clients">—</dd></div>
-      <div><dt data-i18n="tele.controller">Sterowanie</dt><dd id="t-control">—</dd></div>
-      <div><dt data-i18n="tele.distance">Odległość</dt><dd id="t-distance">—</dd></div>
-      <div><dt data-i18n="tele.bump">Zderzaki</dt><dd id="t-bump">—</dd></div>
-      <div><dt data-i18n="tele.fw">Firmware</dt><dd id="t-fw">—</dd></div>
-    </dl>
+      <svg class="rover-view" id="rover-svg" viewBox="0 0 320 320" role="img"
+           aria-label="Widok łazika z góry">
+        <defs>
+          <linearGradient id="chassisFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#16212e"/>
+            <stop offset="1" stop-color="#0c141d"/>
+          </linearGradient>
+        </defs>
 
-    <div class="fault" id="fault-banner" hidden>
-      <strong id="fault-text">—</strong>
-      <button class="chip" id="fault-clear" type="button" data-i18n="drive.clear">Skasuj błąd</button>
-    </div>
+        <!-- chassis -->
+        <rect x="103" y="92" width="114" height="156" rx="14" fill="url(#chassisFill)"
+              stroke="#243244" stroke-width="2"/>
+        <rect x="118" y="106" width="84" height="30" rx="6" fill="#101b26" stroke="#1d2a3a"/>
 
-    <h3 class="log-title" data-i18n="log.title">Dziennik</h3>
-    <ul class="log" id="log"></ul>
-  </section>
+        <!-- fixed axles -->
+        <line x1="94" y1="112" x2="226" y2="112" stroke="#1d2a3a" stroke-width="3"/>
+        <line x1="94" y1="232" x2="226" y2="232" stroke="#1d2a3a" stroke-width="3"/>
+
+        <!-- front wheels (free) -->
+        <g class="wheel free" id="wheel-fl">
+          <rect class="wheel-body" x="78" y="96" width="16" height="32" rx="6"/>
+        </g>
+        <g class="wheel free" id="wheel-fr">
+          <rect class="wheel-body" x="226" y="96" width="16" height="32" rx="6"/>
+        </g>
+
+        <!-- rear wheels (driven) -->
+        <g class="wheel driven" id="wheel-rl">
+          <rect class="wheel-body" x="78" y="214" width="16" height="36" rx="6"/>
+          <rect class="wheel-fill" id="wheel-rl-fill" x="79" y="233" width="14" height="0.5" rx="5"/>
+        </g>
+        <g class="wheel driven" id="wheel-rr">
+          <rect class="wheel-body" x="226" y="214" width="16" height="36" rx="6"/>
+          <rect class="wheel-fill" id="wheel-rr-fill" x="227" y="233" width="14" height="0.5" rx="5"/>
+        </g>
+
+        <!-- camera -->
+        <g id="camera-marker">
+          <circle cx="160" cy="112" r="7" fill="#0c141d" stroke="#ded9c8" stroke-width="2"/>
+          <line id="camera-dir" x1="160" y1="112" x2="160" y2="84" stroke="#ded9c8" stroke-width="2"/>
+        </g>
+
+        <!-- arm, drawn above the chassis so the pose is always readable -->
+        <g class="arm">
+          <polyline id="arm-line" points="160,204 160,204 160,204" fill="none"
+                    stroke="#e07a3f" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+          <g id="gripper">
+            <rect x="-6" y="-7" width="12" height="4" rx="1" fill="#e07a3f"/>
+            <rect id="gripper-jaw" x="-6" y="-1" width="12" height="4" rx="1" fill="#e07a3f"/>
+          </g>
+          <circle cx="160" cy="204" r="5" fill="#0c141d" stroke="#e07a3f" stroke-width="2"/>
+        </g>
+
+        <text class="axis-label" x="160" y="300" text-anchor="middle" id="rover-heading" data-i18n="rover.front">PRZÓD</text>
+      </svg>
+
+      <ul class="legend">
+        <li><span class="dot" id="dot-rl"></span><span data-i18n="rover.rearLeft">Lewe tylne</span><b id="leg-rl">—</b></li>
+        <li><span class="dot" id="dot-rr"></span><span data-i18n="rover.rearRight">Prawe tylne</span><b id="leg-rr">—</b></li>
+        <li><span class="dot passive"></span><span data-i18n="rover.frontAxle">Przednia oś</span><b data-i18n="rover.passive">wolne</b></li>
+        <li><span class="dot cam"></span><span data-i18n="rover.camera">Kamera</span><b id="leg-cam">—</b></li>
+        <li><span class="dot arm"></span><span data-i18n="rover.arm">Ramię</span><b id="leg-arm">—</b></li>
+      </ul>
+      <p class="hint" data-i18n="rover.note">Widok poglądowy: koła pokazują rzeczywiste wyjście napędu, kamera i ramię — wartości zadane.</p>
+    </section>
+
+    <section class="card manip" aria-labelledby="h-manip">
+      <header class="card-head">
+        <h2 id="h-manip" data-i18n="manip.title">Manipulator</h2>
+        <span class="tag" data-i18n="manip.pad">RB + lewa gałka</span>
+      </header>
+
+      <div class="sliders">
+        <label class="slider">
+          <span data-i18n="manip.base">Baza</span>
+          <input type="range" id="servo-0" min="0" max="100" value="50">
+          <output id="servo-0-val">50</output>
+        </label>
+        <label class="slider">
+          <span data-i18n="manip.shoulder">Bark</span>
+          <input type="range" id="servo-1" min="0" max="100" value="50">
+          <output id="servo-1-val">50</output>
+        </label>
+        <label class="slider">
+          <span data-i18n="manip.elbow">Łokieć</span>
+          <input type="range" id="servo-2" min="0" max="100" value="50">
+          <output id="servo-2-val">50</output>
+        </label>
+        <label class="slider">
+          <span data-i18n="manip.gripper">Chwytak</span>
+          <input type="range" id="servo-3" min="0" max="100" value="50">
+          <output id="servo-3-val">50</output>
+        </label>
+        <label class="slider">
+          <span data-i18n="manip.pan">Obrót kamery</span>
+          <input type="range" id="servo-4" min="0" max="100" value="50">
+          <output id="servo-4-val">50</output>
+        </label>
+        <label class="slider">
+          <span data-i18n="manip.tilt">Pochylenie kamery</span>
+          <input type="range" id="servo-5" min="0" max="100" value="50">
+          <output id="servo-5-val">50</output>
+        </label>
+      </div>
+      <p class="hint" data-i18n="manip.note">Suwaki zadają pozycje serw; sterowanie padem działa równolegle.</p>
+    </section>
+  </div>
 </main>
-
-<footer class="dock">
-  <div class="pad-wrap">
-    <div class="pad" id="pad" role="application" aria-label="Touch drive pad">
-      <span class="pad-ring"></span>
-      <span class="pad-knob" id="pad-knob"></span>
-    </div>
-    <span class="tag" data-i18n="dock.touch">jazda dotykiem</span>
-  </div>
-  <div class="dock-actions">
-    <button class="primary" id="btn-arm-2" type="button" data-i18n="dock.arm">Uzbrój</button>
-    <button class="danger" id="btn-stop-2" type="button" data-i18n="dock.stop">STOP</button>
-  </div>
-</footer>
 
 <dialog id="settings-dialog">
   <div class="settings">
     <div class="settings-head">
       <h2 data-i18n="settings.title">Ustawienia</h2>
-      <button class="icon-btn" id="settings-close" type="button" aria-label="Zamknij">✕</button>
+      <button class="icon-btn" id="settings-close" type="button" aria-label="Zamknij">&times;</button>
     </div>
 
     <div class="tabs" role="tablist">
@@ -209,6 +333,17 @@
       </label>
       <p class="field-note" id="pad-note" data-i18n="pad.note">GameSir T4n Lite i pady Xbox działają od razu. Podłącz pad i naciśnij dowolny przycisk.</p>
 
+      <div class="pad-monitor">
+        <div class="monitor-block">
+          <span class="field-label" data-i18n="pad.axes">Osie</span>
+          <ul class="monitor" id="pad-axes"><li class="monitor-empty" data-i18n="pad.waiting">Podłącz pad.</li></ul>
+        </div>
+        <div class="monitor-block">
+          <span class="field-label" data-i18n="pad.buttons">Przyciski</span>
+          <ul class="monitor buttons" id="pad-buttons"><li class="monitor-empty" data-i18n="pad.waiting">Podłącz pad.</li></ul>
+        </div>
+      </div>
+
       <div class="map-grid">
         <label class="field">
           <span class="field-label" data-i18n="pad.steerAxis">Oś skrętu</span>
@@ -218,11 +353,21 @@
           <span class="field-label" data-i18n="pad.throttleAxis">Oś gazu</span>
           <select id="pad-throttle-axis"></select>
         </label>
+        <label class="field">
+          <span class="field-label" data-i18n="pad.panAxis">Oś obrotu kamery</span>
+          <select id="pad-pan-axis"></select>
+        </label>
+        <label class="field">
+          <span class="field-label" data-i18n="pad.tiltAxis">Oś pochylenia kamery</span>
+          <select id="pad-tilt-axis"></select>
+        </label>
       </div>
 
       <div class="map-grid">
         <label class="check"><input type="checkbox" id="pad-invert-steer"> <span data-i18n="pad.invertSteer">Odwróć skręt</span></label>
         <label class="check"><input type="checkbox" id="pad-invert-throttle"> <span data-i18n="pad.invertThrottle">Odwróć gaz</span></label>
+        <label class="check"><input type="checkbox" id="pad-invert-pan"> <span data-i18n="pad.invertPan">Odwróć obrót kamery</span></label>
+        <label class="check"><input type="checkbox" id="pad-invert-tilt"> <span data-i18n="pad.invertTilt">Odwróć pochylenie</span></label>
       </div>
 
       <label class="field">
@@ -230,12 +375,12 @@
         <input type="range" id="pad-deadzone" min="0" max="40" value="14">
       </label>
 
-      <p class="field-note" id="pad-live">—</p>
-
       <div class="bind-list">
-        <div class="bind-row"><span data-i18n="pad.bindArm">Uzbrój / rozbrój</span><button class="chip" type="button" data-bind="arm">—</button></div>
+        <div class="bind-row"><span data-i18n="pad.bindDeadman">Pozwolenie na jazdę (przytrzymaj)</span><button class="chip" type="button" data-bind="deadman">—</button></div>
         <div class="bind-row"><span data-i18n="pad.bindStop">STOP</span><button class="chip" type="button" data-bind="stop">—</button></div>
+        <div class="bind-row"><span data-i18n="pad.bindArmMode">Tryb ramienia (przytrzymaj)</span><button class="chip" type="button" data-bind="armMode">—</button></div>
         <div class="bind-row"><span data-i18n="pad.bindLights">Reflektory</span><button class="chip" type="button" data-bind="lights">—</button></div>
+        <div class="bind-row"><span data-i18n="pad.bindBeacon">Kogut</span><button class="chip" type="button" data-bind="beacon">—</button></div>
         <div class="bind-row"><span data-i18n="pad.bindClear">Skasuj błąd</span><button class="chip" type="button" data-bind="clear">—</button></div>
       </div>
       <p class="field-note" data-i18n="pad.bindHint">Kliknij przycisk po prawej, potem naciśnij guzik na padzie.</p>
@@ -247,12 +392,12 @@
 
     <section class="panel" data-panel="help">
       <ul class="help-list">
-        <li data-i18n="help.link">ŁĄCZE pokazuje, czy panel gada z łazikiem, i pod jakim adresem.</li>
-        <li data-i18n="help.net">SIEĆ mówi, gdzie jest łazik: w Twoim Wi-Fi („dom") albo we własnym hotspocie.</li>
-        <li data-i18n="help.armed">NAPĘD „BEZPIECZNY" = silniki odłączone. Uzbrój, żeby ruszyć.</li>
-        <li data-i18n="help.watchdog">Jeśli panel przestanie wysyłać komendy na 0,3 s, łazik sam się zatrzyma.</li>
-        <li data-i18n="help.stop">STOP zawsze działa i trzeba potem uzbroić napęd od nowa.</li>
-        <li data-i18n="help.camera">Kamerka jest opcjonalna — bez niej jazda i telemetria działają normalnie.</li>
+        <li data-i18n="help.deadman">Jazda z pada wymaga trzymania LB, z klawiatury — Shift. Puszczenie natychmiast zatrzymuje napęd.</li>
+        <li data-i18n="help.stop">STOP (Start na padzie albo Spacja) zatrzaskuje błąd; trzeba go skasować, żeby znów uzbroić napęd.</li>
+        <li data-i18n="help.watchdog">Jeśli panele przestaną wysyłać komendy na 0,3 s, łazik zatrzyma się sam.</li>
+        <li data-i18n="help.padscheme">Lewa gałka jedzie, prawa obraca kamerę. RB + lewa gałka porusza ramieniem, D-pad obraca bazę, LT/RT zamyka i otwiera chwytak.</li>
+        <li data-i18n="help.link">ŁĄCZE pokazuje, czy panel gada z łazikiem; SIEĆ — czy łazik jest w domowym Wi-Fi, czy we własnym hotspocie.</li>
+        <li data-i18n="help.camera">Kamera jest opcjonalna — bez niej jazda i telemetria działają normalnie.</li>
       </ul>
     </section>
   </div>
@@ -262,3 +407,4 @@
 <script src="app.js"></script>
 </body>
 </html>
+

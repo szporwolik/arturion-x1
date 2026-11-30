@@ -87,18 +87,26 @@ The panel is served by the core and works without any installation:
   choice is remembered per browser.
 - **Status pills**: LINK (is the panel talking to the rover, tooltip shows the
   address), NETWORK (home Wi-Fi vs. rover hotspot), SIGNAL, UPTIME, PAD and
-  DRIVE (armed / safe). Every label is plain language, not a radio mode code.
-- **Friendly status strip** with a mascot line that reacts to state: simulation,
-  link lost, ready, armed, moving, or stopped with a fault and its reason.
-- **Settings dialog** (⚙): rover address with auto-detection, gamepad setup,
-  and a short help page explaining each indicator.
-- **Gamepad selection and mapping**: pick which connected pad drives the rover,
-  choose the steering and throttle axes, invert either axis, set the dead zone,
-  and rebind arm / stop / lights / clear by pressing a physical button. The
-  default profile matches Xbox-style controllers, including the GameSir T4n Lite
-  (left stick drives, A lights, Y arm, Start stop, View clear).
-- **Input fallbacks**: keyboard (WASD/arrows, Space stop, R arm, L lights) and a
-  touch pad in the dock, so the rover is drivable without any gamepad.
+  DRIVE (armed / safe), plus a one-line status strip with the current state.
+- **Drive with a deadman input**: the drive is only armed while LB on the
+  gamepad or Shift on the keyboard is held. Releasing it disarms immediately.
+  There is no separate arm button; STOP latches a fault that must be cleared
+  before the drive can be armed again.
+- **Rover top view**: rear-left and rear-right wheels show the real drive
+  output (direction and magnitude), the front axle is drawn as free, and the
+  camera and arm show their commanded positions with numeric readouts.
+- **Manipulator**: six sliders for arm base, shoulder, elbow, gripper and
+  camera pan/tilt; they feed the same channels as the gamepad.
+- **Settings dialog**: rover address with auto-detection, gamepad choice,
+  a live monitor of every axis and button, axis assignment (steer, throttle,
+  camera pan/tilt), per-axis inversion, dead zone, and button rebinding for
+  deadman, STOP, arm mode, lights, beacon and clear.
+- **Default gamepad profile** (Xbox / GameSir T4n Lite): left stick drives,
+  right stick moves the camera, RB + left stick moves the arm, the D-pad
+  rotates the base, LT/RT close and open the gripper, A lights, B beacon,
+  Y clears a fault, Start stops, LB is the deadman.
+- **Keyboard**: WASD/arrows drive, Shift enables driving, Space stops, L lights,
+  C clears a fault, Q/E pan the camera.
 - **Optional camera**: type the MJPEG address; a missing camera never blocks
   driving or telemetry, and an unreachable one is reported after 7 s.
 - **Simulation mode** when no rover is reachable, clearly labelled so nobody

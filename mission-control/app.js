@@ -1,9 +1,13 @@
 'use strict';
 
 /* ARTURION-X1 mission control
- * Rover link (JSON over WebSocket), telemetry, drive input from gamepad /
- * keyboard / touch, optional MJPEG camera. Runs in a labelled simulation mode
- * when no rover is reachable so the panel can be developed offline.
+ * Rover link (JSON over WebSocket), telemetry, drive and manipulator input from
+ * gamepad / keyboard, optional MJPEG camera and a schematic top view of the
+ * rover. Runs in a labelled simulation mode when no rover is reachable.
+ *
+ * Control contract: the drive is only armed while the deadman input is held
+ * (LB on a gamepad, Shift on the keyboard). Releasing it disarms immediately;
+ * STOP latches a fault that has to be cleared before arming again.
  */
 
 const WS_PORT = 81;
@@ -12,13 +16,25 @@ const UI_PERIOD_MS = 100;
 const TELEMETRY_STALE_MS = 3000;
 const MAX_RECONNECT_ATTEMPTS = 4;
 
+const SERVO_COUNT = 6;
+const SERVO_BASE = 0;
+const SERVO_SHOULDER = 1;
+const SERVO_ELBOW = 2;
+const SERVO_GRIPPER = 3;
+const SERVO_PAN = 4;
+const SERVO_TILT = 5;
+
+const JOINT_RATE = 0.55;      // units per second for arm joints
+const CAMERA_RATE = 0.7;      // units per second for camera pan/tilt
+const GRIPPER_RATE = 0.9;     // units per second for the gripper
+const SERVO_SEND_MS = 60;
+const SERVO_EPSILON = 0.004;
+
 const DEFAULT_MAPPING = {
-  steerAxis: 0,
-  throttleAxis: 1,
-  invertSteer: false,
-  invertThrottle: true,
   deadzone: 0.14,
-  buttons: { arm: 3, stop: 9, lights: 0, clear: 8 },
+  axes: { steer: 0, throttle: 1, pan: 2, tilt: 3 },
+  invert: { steer: false, throttle: true, pan: false, tilt: true },
+  buttons: { deadman: 4, stop: 9, armMode: 5, lights: 0, beacon: 1, clear: 3 },
 };
 
 const el = (id) => document.getElementById(id);
@@ -30,38 +46,51 @@ const els = {
   uptime: el('pill-uptime'),
   padPill: el('pill-pad'),
   armPill: el('pill-arm'),
-  mascot: el('mascot'),
-  missionText: el('mission-text'),
-  missionHint: el('mission-hint'),
+  statusline: el('statusline'),
+  statusText: el('status-text'),
+  statusHint: el('status-hint'),
   driveSource: el('drive-source'),
+  deadmanBox: el('deadman-box'),
+  deadmanText: document.querySelector('.deadman-text'),
   barLeft: el('bar-left'), valLeft: el('val-left'),
   barRight: el('bar-right'), valRight: el('val-right'),
   barThrottle: el('bar-throttle'), valThrottle: el('val-throttle'),
   barSteer: el('bar-steer'), valSteer: el('val-steer'),
-  arm: el('btn-arm'), arm2: el('btn-arm-2'),
-  stop: el('btn-stop'), stop2: el('btn-stop-2'),
+  stop: el('btn-stop'),
   clear: el('btn-clear'),
   camState: el('cam-state'), cam: el('cam'), camEmpty: el('cam-empty'),
   camForm: el('cam-form'), camAddr: el('cam-addr'), camUnlink: el('cam-unlink'),
-  servoPan: el('servo-pan'), servoTilt: el('servo-tilt'),
+  camPanBar: el('cam-pan-bar'), camPanVal: el('cam-pan-val'),
+  camTiltBar: el('cam-tilt-bar'), camTiltVal: el('cam-tilt-val'),
   telemSource: el('telemetry-source'),
   tIp: el('t-ip'), tSsid: el('t-ssid'), tRssi: el('t-rssi'), tHeap: el('t-heap'),
   tClients: el('t-clients'), tControl: el('t-control'), tDistance: el('t-distance'),
   tBump: el('t-bump'), tFw: el('t-fw'),
   faultBanner: el('fault-banner'), faultText: el('fault-text'), faultClear: el('fault-clear'),
   log: el('log'),
-  pad: el('pad'), padKnob: el('pad-knob'),
+  roverState: el('rover-state'),
+  armLine: el('arm-line'), gripper: el('gripper'), gripperJaw: el('gripper-jaw'),
+  cameraMarker: el('camera-marker'),
+  wheelRlFill: el('wheel-rl-fill'), wheelRrFill: el('wheel-rr-fill'),
+  dotRl: el('dot-rl'), dotRr: el('dot-rr'),
+  legRl: el('leg-rl'), legRr: el('leg-rr'),
+  legCam: el('leg-cam'), legArm: el('leg-arm'),
   settingsBtn: el('btn-settings'), settingsDialog: el('settings-dialog'),
   settingsClose: el('settings-close'),
   roverHost: el('rover-host'), roverDetected: el('rover-detected'),
   roverConnect: el('rover-connect'), roverAutodetect: el('rover-autodetect'),
-  padDevice: el('pad-device'), padNote: el('pad-note'), padLive: el('pad-live'),
+  padDevice: el('pad-device'), padNote: el('pad-note'),
+  padAxes: el('pad-axes'), padButtons: el('pad-buttons'),
   padSteerAxis: el('pad-steer-axis'), padThrottleAxis: el('pad-throttle-axis'),
+  padPanAxis: el('pad-pan-axis'), padTiltAxis: el('pad-tilt-axis'),
   padInvertSteer: el('pad-invert-steer'), padInvertThrottle: el('pad-invert-throttle'),
+  padInvertPan: el('pad-invert-pan'), padInvertTilt: el('pad-invert-tilt'),
   padDeadzone: el('pad-deadzone'), padDeadzoneVal: el('pad-deadzone-val'),
   padReset: el('pad-reset'),
   lightChips: Array.from(document.querySelectorAll('[data-light]')),
   bindChips: Array.from(document.querySelectorAll('[data-bind]')),
+  servos: Array.from({ length: SERVO_COUNT }, (_, i) => el(`servo-${i}`)),
+  servoVals: Array.from({ length: SERVO_COUNT }, (_, i) => el(`servo-${i}-val`)),
 };
 
 const store = {
@@ -77,7 +106,7 @@ const store = {
     try {
       localStorage.setItem(key, JSON.stringify(value));
     } catch {
-      /* storage may be blocked; the panel then simply forgets settings */
+      /* storage can be blocked; the panel then forgets settings */
     }
   },
 };
@@ -92,8 +121,9 @@ function loadMapping() {
   const saved = store.get('pad.mapping', null);
   if (!saved || typeof saved !== 'object') return JSON.parse(JSON.stringify(DEFAULT_MAPPING));
   return {
-    ...DEFAULT_MAPPING,
-    ...saved,
+    deadzone: Number.isFinite(saved.deadzone) ? saved.deadzone : DEFAULT_MAPPING.deadzone,
+    axes: { ...DEFAULT_MAPPING.axes, ...(saved.axes || {}) },
+    invert: { ...DEFAULT_MAPPING.invert, ...(saved.invert || {}) },
     buttons: { ...DEFAULT_MAPPING.buttons, ...(saved.buttons || {}) },
   };
 }
@@ -112,12 +142,16 @@ const state = {
   padIndex: -1,
   padId: store.get('pad.id', '') || '',
   padName: '',
-  padVector: { t: 0, s: 0 },
   mapping: loadMapping(),
   capture: null,
+  deadman: { pad: false, key: false },
+  padVector: { t: 0, s: 0 },
   lights: { front: false, rear: false, beacon: false },
   input: { t: 0, s: 0, source: 'none' },
   simDuty: { left: 0, right: 0 },
+  servos: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+  servoSent: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+  lastServoSendMs: 0,
   camUrl: store.get('cam.url', '') || '',
   camLive: false,
   seq: 0,
@@ -143,8 +177,6 @@ function log(message, kind = '') {
   els.log.prepend(li);
   while (els.log.children.length > 40) els.log.lastElementChild.remove();
 }
-
-/* ------------------------------------------------------------- badge helpers */
 
 function setPill(pill, labelKey, value, kind, title) {
   pill.dataset.state = kind;
@@ -228,7 +260,6 @@ function connect(host) {
     reconnectAttempt = 0;
     state.status = 'online';
     state.lastTelemetryMs = Date.now();
-    // The core sends its own hello on connect; only claim control here.
     send({ type: 'claim' });
     log(t('log.linkOk'));
     renderAll();
@@ -243,6 +274,8 @@ function connect(host) {
     state.ws = null;
     state.claimed = false;
     state.armed = false;
+    state.deadman.pad = false;
+    state.deadman.key = false;
     if (state.status !== 'offline') log(t('log.linkLost'), 'bad');
     state.status = 'offline';
     renderAll();
@@ -306,10 +339,18 @@ function handleMessage(raw) {
 /* ---------------------------------------------------------------- telemetry */
 
 function applyTelemetry(tm) {
+  const first = state.telemetry === null;
   state.telemetry = tm;
   state.armed = !!tm.armed;
   state.fault = tm.fault || '';
   state.lights = tm.lights || state.lights;
+
+  if (first && Array.isArray(tm.servos) && tm.servos.length === SERVO_COUNT) {
+    // Adopt the rover's positions once so a reload does not reset the arm.
+    state.servos = tm.servos.map((v) => clamp(Number(v) || 0, 0, 1));
+    state.servoSent = state.servos.slice();
+    syncSliders();
+  }
 
   setBar(els.barLeft, els.valLeft, tm.left || 0);
   setBar(els.barRight, els.valRight, tm.right || 0);
@@ -390,11 +431,6 @@ function renderPills() {
     state.armed ? 'warn' : 'off', '');
 }
 
-function renderArmed() {
-  els.arm.textContent = t(state.armed ? 'drive.disarm' : 'drive.arm');
-  els.arm2.textContent = t(state.armed ? 'dock.disarm' : 'dock.arm');
-}
-
 function renderFault() {
   els.faultBanner.hidden = !state.fault;
   els.faultText.textContent = state.fault ? faultReason(state.fault) : '—';
@@ -404,54 +440,163 @@ function renderLights() {
   for (const chip of els.lightChips) chip.classList.toggle('on', !!state.lights[chip.dataset.light]);
 }
 
-function renderMission() {
-  const input = state.input;
-  const moving = Math.abs(input.t) > 0.02 || Math.abs(input.s) > 0.02;
-  let text;
-  let mood;
+function renderStatus() {
+  let key;
+  let kind = '';
+  let vars;
 
   if (state.fault) {
-    text = t('mission.fault', { reason: faultReason(state.fault) });
-    mood = '🛑';
-  } else if (state.status === 'online' && state.armed && moving) {
-    text = t('mission.moving');
-    mood = '🚀';
-  } else if (state.status === 'online' && state.armed) {
-    text = t('mission.armed');
-    mood = '🚙';
-  } else if (state.status === 'online') {
-    text = t('mission.safe');
-    mood = '🛰️';
-  } else if (state.host) {
-    text = t('mission.offline');
-    mood = '📡';
+    key = 'status.fault';
+    kind = 'bad';
+    vars = { reason: faultReason(state.fault) };
+  } else if (state.status === 'connecting') {
+    key = 'status.linking';
+    kind = 'warn';
+  } else if (state.status !== 'online') {
+    key = state.host ? 'status.offline' : 'status.sim';
+    kind = 'warn';
+  } else if (state.armed && (Math.abs(state.input.t) > 0.02 || Math.abs(state.input.s) > 0.02)) {
+    key = 'status.moving';
+    kind = 'active';
+  } else if (state.armed) {
+    key = 'status.armed';
+    kind = 'active';
   } else {
-    text = t('mission.sim');
-    mood = '🤖';
+    key = 'status.safe';
+    kind = '';
   }
 
-  if (els.mascot.textContent !== mood) els.mascot.textContent = mood;
-  if (els.missionText.textContent !== text) els.missionText.textContent = text;
-  els.missionText.dataset.kind = state.fault ? 'bad' : state.armed ? 'armed' : '';
+  els.statusline.dataset.kind = kind;
+  const text = t(key, vars);
+  if (els.statusText.textContent !== text) els.statusText.textContent = text;
 
-  els.driveSource.textContent = t(`drive.input.${state.armed ? input.source : 'idle'}`);
-  els.missionHint.textContent = state.armed && input.source !== 'none'
-    ? `${t(`drive.input.${input.source}`)}${state.padName ? ` · ${state.padName}` : ''}`
-    : '';
+  let hint = '';
+  if (state.status === 'online' && state.padName) hint = t('status.hint.pad', { name: state.padName });
+  else if (state.status === 'online' && state.input.source === 'keyboard') hint = t('status.hint.keys');
+  els.statusHint.textContent = hint;
+
+  els.driveSource.textContent = t(`drive.input.${state.armed ? state.input.source : 'idle'}`);
+  els.deadmanBox.dataset.state = activeDeadman() ? 'on' : 'off';
+  const deadmanText = t(activeDeadman() ? 'drive.deadmanHeld' : 'drive.deadman');
+  if (els.deadmanText.textContent !== deadmanText) els.deadmanText.textContent = deadmanText;
+}
+
+function setWheelFill(fillEl, dotEl, duty) {
+  const magnitude = Math.abs(clamp(duty, -1, 1));
+  const height = Math.max(0.5, magnitude * 17);
+  if (duty >= 0) {
+    fillEl.setAttribute('y', String(233 - height));
+    fillEl.setAttribute('height', String(height));
+    fillEl.setAttribute('fill', '#e07a3f');
+  } else {
+    fillEl.setAttribute('y', '233');
+    fillEl.setAttribute('height', String(height));
+    fillEl.setAttribute('fill', '#78b0d6');
+  }
+  fillEl.style.opacity = magnitude > 0.01 ? '0.95' : '0.25';
+  if (dotEl) dotEl.dataset.state = magnitude > 0.01 ? (duty >= 0 ? 'ok' : 'back') : 'off';
+}
+
+function wheelText(duty, armed) {
+  if (!armed) return t('rover.disarmed');
+  if (Math.abs(duty) < 0.02) return t('rover.holding');
+  return t(duty > 0 ? 'rover.driving' : 'rover.reverse', { value: pct(Math.abs(duty)) });
+}
+
+function renderRover() {
+  const tm = state.telemetry;
+  const armed = state.armed;
+  const left = armed && tm ? tm.left || 0 : 0;
+  const right = armed && tm ? tm.right || 0 : 0;
+
+  setWheelFill(els.wheelRlFill, els.dotRl, left);
+  setWheelFill(els.wheelRrFill, els.dotRr, right);
+  els.legRl.textContent = wheelText(left, armed);
+  els.legRr.textContent = wheelText(right, armed);
+
+  const pan = state.servos[SERVO_PAN];
+  const tilt = state.servos[SERVO_TILT];
+  const panDeg = (pan - 0.5) * 120;                 // -60..60 deg, front is up
+  els.cameraMarker.setAttribute('transform', `rotate(${panDeg.toFixed(1)} 160 118)`);
+  els.legCam.textContent = `${t('manip.pan')} ${pct(pan)} · ${t('manip.tilt')} ${pct(tilt)}`;
+
+  const base = state.servos[SERVO_BASE];
+  const shoulder = state.servos[SERVO_SHOULDER];
+  const elbow = state.servos[SERVO_ELBOW];
+  const grip = state.servos[SERVO_GRIPPER];
+
+  const a0 = (base - 0.5) * 180;
+  const a1 = a0 + 20 + (shoulder - 0.5) * 70;
+  const a2 = a1 + (elbow - 0.5) * 100;
+  const rad = (deg) => (deg * Math.PI) / 180;
+  const p0 = { x: 160, y: 204 };
+  const step = (point, angle, length) => ({
+    x: point.x + Math.sin(rad(angle)) * length,
+    y: point.y - Math.cos(rad(angle)) * length,
+  });
+  const p1 = step(p0, a0, 34);
+  const p2 = step(p1, a1, 28);
+  const p3 = step(p2, a2, 18);
+
+  els.armLine.setAttribute('points',
+    `${p0.x.toFixed(1)},${p0.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)} `
+    + `${p2.x.toFixed(1)},${p2.y.toFixed(1)} ${p3.x.toFixed(1)},${p3.y.toFixed(1)}`);
+  els.gripper.setAttribute('transform', `translate(${p3.x.toFixed(1)} ${p3.y.toFixed(1)}) rotate(${a2.toFixed(1)})`);
+  els.gripperJaw.setAttribute('y', String(-1 - (1 - grip) * 5));
+
+  els.legArm.textContent = `${t('manip.base')} ${pct(base)} · ${t('manip.shoulder')} ${pct(shoulder)} · `
+    + `${t('manip.elbow')} ${pct(elbow)} · ${t('manip.gripper')} ${pct(grip)}`;
+
+  els.roverState.textContent = armed ? t('value.armed.armed') : t('value.armed.safe');
+}
+
+function renderCameraBars() {
+  const pan = state.servos[SERVO_PAN];
+  const tilt = state.servos[SERVO_TILT];
+  els.camPanBar.style.width = `${pan * 100}%`;
+  els.camTiltBar.style.width = `${tilt * 100}%`;
+  els.camPanVal.textContent = pct(pan);
+  els.camTiltVal.textContent = pct(tilt);
 }
 
 function renderAll() {
   renderPills();
-  renderArmed();
   renderFault();
   renderLights();
-  renderMission();
+  renderStatus();
+  renderRover();
+  renderCameraBars();
+}
+
+/* --------------------------------------------------------------- deadman */
+
+function activeDeadman() {
+  return state.deadman.pad || state.deadman.key;
+}
+
+function setDeadman(source, held) {
+  if (state.deadman[source] === held) return;
+  state.deadman[source] = held;
+  const active = activeDeadman();
+
+  if (active) {
+    if (state.status === 'online') send({ type: 'arm', armed: true });
+    else log(t('log.simArmed'), 'warn');
+    state.armed = true;
+  } else {
+    if (state.status === 'online') send({ type: 'arm', armed: false });
+    state.armed = false;
+    state.padVector = { t: 0, s: 0 };
+    state.input = { t: 0, s: 0, source: 'none' };
+    state.simDuty = { left: 0, right: 0 };
+    renderDuty(0, 0, 0, 0);
+  }
+  renderAll();
 }
 
 /* --------------------------------------------------------------- input state */
 
 const keys = new Set();
-const touch = { active: false, x: 0, y: 0 };
 
 function keyboardVector() {
   const up = keys.has('ArrowUp') || keys.has('KeyW');
@@ -461,12 +606,10 @@ function keyboardVector() {
   return { t: (up ? 1 : 0) - (down ? 1 : 0), s: (right ? 1 : 0) - (left ? 1 : 0) };
 }
 
-function computeInput() {
+function computeInput(armModeHeld) {
+  if (armModeHeld) return { t: 0, s: 0, source: 'none' };
   if (Math.hypot(state.padVector.t, state.padVector.s) > 0) {
     return { t: state.padVector.t, s: state.padVector.s, source: 'pad' };
-  }
-  if (touch.active && Math.hypot(touch.x, touch.y) > 0.12) {
-    return { t: -touch.y, s: touch.x, source: 'touch' };
   }
   const kb = keyboardVector();
   if (kb.t || kb.s) return { ...kb, source: 'keyboard' };
@@ -477,6 +620,8 @@ function computeInput() {
 
 const btnPrev = [];
 let padsDirty = true;
+let lastPadTickMs = 0;
+const monitorCache = { axes: -1, buttons: -1 };
 
 function listPads() {
   const raw = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -487,6 +632,36 @@ function listPads() {
 
 function shortPadName(id) {
   return (id || 'gamepad').replace(/\s*\(.*?\)\s*/g, ' ').trim().slice(0, 20);
+}
+
+function axisValue(pad, index) {
+  const v = pad.axes[index];
+  return typeof v === 'number' ? v : 0;
+}
+
+function buttonValue(pad, index) {
+  const b = pad.buttons[index];
+  if (!b) return 0;
+  return b.pressed ? 1 : b.value || 0;
+}
+
+function triggers(pad) {
+  // Standard mapping exposes analog triggers as buttons 6/7 (0..1) and, on some
+  // pads, as axes 4/5 (-1 released .. 1 pressed). Take whichever reports more.
+  let lt = buttonValue(pad, 6);
+  let rt = buttonValue(pad, 7);
+  if (pad.axes.length > 4) lt = Math.max(lt, (axisValue(pad, 4) + 1) / 2);
+  if (pad.axes.length > 5) rt = Math.max(rt, (axisValue(pad, 5) + 1) / 2);
+  return { lt: clamp(lt, 0, 1), rt: clamp(rt, 0, 1) };
+}
+
+function dpad(pad) {
+  return {
+    up: buttonValue(pad, 12) > 0.5,
+    down: buttonValue(pad, 13) > 0.5,
+    left: buttonValue(pad, 14) > 0.5,
+    right: buttonValue(pad, 15) > 0.5,
+  };
 }
 
 function pollPad() {
@@ -503,43 +678,239 @@ function pollPad() {
     state.padName = pad ? shortPadName(pad.id) : '';
     btnPrev.length = 0;
     state.padVector = { t: 0, s: 0 };
+    if (!pad && activeDeadman()) setDeadman('pad', false);
     if (pad) log(t('log.padConnected', { name: state.padName }));
     padsDirty = true;
     renderPills();
   }
   state.pad = pad;
 
-  if (pad) {
-    const map = state.mapping;
-    const axis = (i) => (typeof pad.axes[i] === 'number' ? pad.axes[i] : 0);
-    const rawSteer = axis(map.steerAxis) * (map.invertSteer ? -1 : 1);
-    const rawThrottle = axis(map.throttleAxis) * (map.invertThrottle ? -1 : 1);
-    state.padVector = {
-      s: applyDeadzone(rawSteer, map.deadzone),
-      t: applyDeadzone(rawThrottle, map.deadzone),
-    };
+  const now = performance.now();
+  const dt = lastPadTickMs ? Math.min(0.1, (now - lastPadTickMs) / 1000) : 0;
+  lastPadTickMs = now;
 
-    const presses = [];
-    for (let i = 0; i < pad.buttons.length; i += 1) {
-      const b = pad.buttons[i];
-      const on = b.pressed || b.value > 0.6;
-      if (on && !btnPrev[i]) presses.push(i);
-      btnPrev[i] = on;
-    }
+  if (!pad) return;
 
-    if (state.capture) {
-      if (presses.length) bindButton(state.capture, presses[0]);
-    } else if (presses.length) {
-      const bound = state.mapping.buttons;
-      if (presses.includes(bound.arm)) toggleArm();
-      if (presses.includes(bound.stop)) toggleStop();
-      if (presses.includes(bound.lights)) toggleLight('front');
-      if (presses.includes(bound.clear)) clearFault();
-    }
+  const map = state.mapping;
+  const steerRaw = axisValue(pad, map.axes.steer) * (map.invert.steer ? -1 : 1);
+  const throttleRaw = axisValue(pad, map.axes.throttle) * (map.invert.throttle ? -1 : 1);
+  state.padVector = {
+    s: applyDeadzone(steerRaw, map.deadzone),
+    t: applyDeadzone(throttleRaw, map.deadzone),
+  };
+
+  const presses = [];
+  for (let i = 0; i < pad.buttons.length; i += 1) {
+    const on = buttonValue(pad, i) > 0.5;
+    if (on && !btnPrev[i]) presses.push(i);
+    btnPrev[i] = on;
+  }
+
+  if (state.capture) {
+    if (presses.length) bindButton(state.capture, presses[0]);
+    return;
+  }
+
+  const bound = map.buttons;
+  const held = (index_) => Number.isFinite(index_) && buttonValue(pad, index_) > 0.5;
+
+  setDeadman('pad', held(bound.deadman));
+
+  if (presses.includes(bound.stop)) toggleStop();
+  if (presses.includes(bound.clear)) clearFault();
+  if (presses.includes(bound.lights)) toggleLight('front');
+  if (presses.includes(bound.beacon)) toggleLight('beacon');
+
+  const armMode = held(bound.armMode);
+  if (!state.armed || !activeDeadman()) return;
+
+  const rx = applyDeadzone(axisValue(pad, map.axes.pan) * (map.invert.pan ? -1 : 1), map.deadzone);
+  const ry = applyDeadzone(axisValue(pad, map.axes.tilt) * (map.invert.tilt ? -1 : 1), map.deadzone);
+
+  if (Math.abs(rx) > 0) adjustServo(SERVO_PAN, rx * CAMERA_RATE * dt);
+  if (Math.abs(ry) > 0) adjustServo(SERVO_TILT, -ry * CAMERA_RATE * dt);
+
+  if (armMode && dt > 0) {
+    const lx = applyDeadzone(axisValue(pad, map.axes.steer), map.deadzone);
+    const ly = applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
+    if (Math.abs(ly) > 0) adjustServo(SERVO_SHOULDER, -ly * JOINT_RATE * dt);
+    if (Math.abs(lx) > 0) adjustServo(SERVO_ELBOW, lx * JOINT_RATE * dt);
+    const d = dpad(pad);
+    if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
+    if (d.right) adjustServo(SERVO_BASE, JOINT_RATE * dt);
+    const { lt, rt } = triggers(pad);
+    const grip = rt - lt;
+    if (Math.abs(grip) > 0.05) adjustServo(SERVO_GRIPPER, grip * GRIPPER_RATE * dt);
   }
 }
 
-const BIND_LABELS = { arm: 'pad.bindArm', stop: 'pad.bindStop', lights: 'pad.bindLights', clear: 'pad.bindClear' };
+/* ------------------------------------------------------------------ servos */
+
+function adjustServo(id, delta) {
+  if (!Number.isFinite(delta) || delta === 0) return;
+  setServo(id, clamp(state.servos[id] + delta, 0, 1));
+}
+
+function setServo(id, value, { fromSlider = false } = {}) {
+  const v = clamp(value, 0, 1);
+  if (Math.abs(v - state.servos[id]) < 0.0005) return;
+  state.servos[id] = v;
+  if (!fromSlider) syncSlider(id);
+  renderRover();
+  renderCameraBars();
+  flushServos();
+}
+
+function flushServos(force = false) {
+  if (state.status !== 'online') {
+    state.servoSent = state.servos.slice();
+    return;
+  }
+  const now = performance.now();
+  if (!force && now - state.lastServoSendMs < SERVO_SEND_MS) return;
+  for (let id = 0; id < SERVO_COUNT; id += 1) {
+    if (Math.abs(state.servos[id] - state.servoSent[id]) < SERVO_EPSILON) continue;
+    send({ type: 'servo', id, value: Number(state.servos[id].toFixed(3)) });
+    state.servoSent[id] = state.servos[id];
+  }
+  state.lastServoSendMs = now;
+}
+
+function syncSlider(id) {
+  const slider = els.servos[id];
+  const out = els.servoVals[id];
+  if (!slider || !out) return;
+  if (document.activeElement !== slider) slider.value = String(Math.round(state.servos[id] * 100));
+  out.textContent = String(Math.round(state.servos[id] * 100));
+}
+
+function syncSliders() {
+  for (let id = 0; id < SERVO_COUNT; id += 1) syncSlider(id);
+}
+
+/* --------------------------------------------------------- settings: pad UI */
+
+function refreshPadUi() {
+  const map = state.mapping;
+
+  els.padDevice.textContent = '';
+  const auto = document.createElement('option');
+  auto.value = '';
+  auto.textContent = state.pads.length ? t('pad.pickFirst') : t('pad.none');
+  els.padDevice.append(auto);
+  for (const p of state.pads) {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = shortPadName(p.id);
+    els.padDevice.append(opt);
+  }
+  els.padDevice.value = state.padId;
+
+  const axisCount = state.pad ? state.pad.axes.length : 4;
+  const axisSelects = [
+    [els.padSteerAxis, map.axes.steer],
+    [els.padThrottleAxis, map.axes.throttle],
+    [els.padPanAxis, map.axes.pan],
+    [els.padTiltAxis, map.axes.tilt],
+  ];
+  for (const [select, current] of axisSelects) {
+    if (select.options.length !== axisCount) {
+      select.textContent = '';
+      for (let i = 0; i < axisCount; i += 1) {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = t('pad.axis', { n: i });
+        select.append(opt);
+      }
+    }
+    select.value = String(current);
+  }
+
+  els.padInvertSteer.checked = !!map.invert.steer;
+  els.padInvertThrottle.checked = !!map.invert.throttle;
+  els.padInvertPan.checked = !!map.invert.pan;
+  els.padInvertTilt.checked = !!map.invert.tilt;
+  els.padDeadzone.value = String(Math.round(map.deadzone * 100));
+  els.padDeadzoneVal.textContent = `${Math.round(map.deadzone * 100)}%`;
+
+  for (const chip of els.bindChips) {
+    const action = chip.dataset.bind;
+    const value = map.buttons[action];
+    if (state.capture === action) {
+      chip.textContent = t('pad.press');
+      chip.classList.add('on');
+    } else {
+      chip.textContent = Number.isFinite(value) ? t('pad.button', { n: value }) : '—';
+      chip.classList.remove('on');
+    }
+  }
+
+  els.padNote.textContent = state.pad ? t('pad.note') : t('pad.waiting');
+}
+
+function buildMonitor(pad) {
+  if (!pad) {
+    if (monitorCache.axes !== 0) {
+      els.padAxes.innerHTML = `<li class="monitor-empty">${t('pad.waiting')}</li>`;
+      els.padButtons.innerHTML = `<li class="monitor-empty">${t('pad.waiting')}</li>`;
+      monitorCache.axes = 0;
+      monitorCache.buttons = 0;
+    }
+    return;
+  }
+
+  if (monitorCache.axes !== pad.axes.length) {
+    els.padAxes.textContent = '';
+    for (let i = 0; i < pad.axes.length; i += 1) {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="mono-label">${t('pad.axis', { n: i })}</span>`
+        + '<span class="mono-bar"><span></span></span><em>0</em>';
+      els.padAxes.append(li);
+    }
+    monitorCache.axes = pad.axes.length;
+  }
+
+  if (monitorCache.buttons !== pad.buttons.length) {
+    els.padButtons.textContent = '';
+    for (let i = 0; i < pad.buttons.length; i += 1) {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="mono-label">${t('pad.button', { n: i })}</span><span class="mono-led"></span>`;
+      els.padButtons.append(li);
+    }
+    monitorCache.buttons = pad.buttons.length;
+  }
+}
+
+function updateMonitor(pad) {
+  if (!els.settingsDialog.open) return;
+  buildMonitor(pad);
+  if (!pad) return;
+
+  const axisRows = els.padAxes.children;
+  for (let i = 0; i < pad.axes.length && i < axisRows.length; i += 1) {
+    const row = axisRows[i];
+    const bar = row.querySelector('.mono-bar > span');
+    const em = row.querySelector('em');
+    const v = axisValue(pad, i);
+    bar.style.left = `${50 + Math.min(0, v) * 50}%`;
+    bar.style.width = `${Math.abs(v) * 50}%`;
+    em.textContent = v.toFixed(2);
+  }
+
+  const buttonRows = els.padButtons.children;
+  for (let i = 0; i < pad.buttons.length && i < buttonRows.length; i += 1) {
+    buttonRows[i].classList.toggle('on', buttonValue(pad, i) > 0.5);
+  }
+}
+
+const BIND_LABELS = {
+  deadman: 'pad.bindDeadman',
+  stop: 'pad.bindStop',
+  armMode: 'pad.bindArmMode',
+  lights: 'pad.bindLights',
+  beacon: 'pad.bindBeacon',
+  clear: 'pad.bindClear',
+};
 
 function bindButton(action, index) {
   state.mapping.buttons[action] = index;
@@ -562,89 +933,15 @@ function startCapture(action) {
   refreshPadUi();
 }
 
-/* --------------------------------------------------------- settings: pad UI */
-
-function refreshPadUi() {
-  const map = state.mapping;
-  const pad = state.pad;
-
-  els.padDevice.textContent = '';
-  const auto = document.createElement('option');
-  auto.value = '';
-  auto.textContent = state.pads.length ? t('pad.pickFirst') : t('pad.none');
-  els.padDevice.append(auto);
-  for (const p of state.pads) {
-    const opt = document.createElement('option');
-    opt.value = p.id;
-    opt.textContent = shortPadName(p.id);
-    els.padDevice.append(opt);
-  }
-  els.padDevice.value = state.padId;
-
-  const axisCount = pad ? pad.axes.length : 4;
-  for (const [select, current] of [[els.padSteerAxis, map.steerAxis], [els.padThrottleAxis, map.throttleAxis]]) {
-    if (select.options.length !== axisCount) {
-      select.textContent = '';
-      for (let i = 0; i < axisCount; i += 1) {
-        const opt = document.createElement('option');
-        opt.value = String(i);
-        opt.textContent = t('pad.axis', { n: i });
-        select.append(opt);
-      }
-    }
-    select.value = String(current);
-  }
-
-  els.padInvertSteer.checked = !!map.invertSteer;
-  els.padInvertThrottle.checked = !!map.invertThrottle;
-  els.padDeadzone.value = String(Math.round(map.deadzone * 100));
-  els.padDeadzoneVal.textContent = `${Math.round(map.deadzone * 100)}%`;
-
-  for (const chip of els.bindChips) {
-    const action = chip.dataset.bind;
-    const value = map.buttons[action];
-    if (state.capture === action) {
-      chip.textContent = t('pad.press');
-      chip.classList.add('on');
-    } else {
-      chip.textContent = Number.isFinite(value) ? t('pad.button', { n: value }) : '—';
-      chip.classList.remove('on');
-    }
-  }
-
-  els.padNote.textContent = pad ? t('pad.note') : t('pad.waiting');
-}
-
-function updatePadLive() {
-  const v = state.padVector;
-  els.padLive.textContent = state.pad
-    ? t('pad.live', { steer: signed(v.s), throttle: signed(v.t) })
-    : t('pad.waiting');
-}
-
 /* ------------------------------------------------------------------ actions */
-
-function toggleArm() {
-  const want = !state.armed;
-
-  if (state.status === 'online') {
-    if (!state.claimed) send({ type: 'claim' });
-    send({ type: 'arm', armed: want });
-  } else {
-    state.armed = want;
-    if (want) state.fault = '';
-    state.simDuty = { left: 0, right: 0 };
-    log(t(want ? 'log.simArmed' : 'log.simDisarmed'), want ? 'warn' : '');
-  }
-  renderAll();
-}
 
 function toggleStop() {
   if (state.status === 'online') send({ type: 'stop' });
   else log(t('log.simStop'), 'bad');
   state.armed = false;
-  state.input = { t: 0, s: 0, source: 'none' };
   state.padVector = { t: 0, s: 0 };
+  state.input = { t: 0, s: 0, source: 'none' };
+  state.simDuty = { left: 0, right: 0 };
   renderDuty(0, 0, 0, 0);
   renderAll();
 }
@@ -653,6 +950,7 @@ function clearFault() {
   if (state.status === 'online') send({ type: 'clear' });
   state.fault = '';
   renderFault();
+  renderStatus();
   log(t('log.faultCleared'));
 }
 
@@ -746,12 +1044,20 @@ function unlinkCamera() {
 
 /* --------------------------------------------------------------- drive loop */
 
+function isArmModeHeld() {
+  const index = state.mapping.buttons.armMode;
+  return Number.isFinite(index) && state.pad ? buttonValue(state.pad, index) > 0.5 : false;
+}
+
 function sendDriveLoop() {
-  const input = computeInput();
+  const armMode = isArmModeHeld();
+  const input = computeInput(armMode);
   state.input = input;
 
+  const live = state.armed && activeDeadman();
+
   if (state.status === 'online') {
-    if (state.armed) {
+    if (live) {
       const now = Date.now();
       if (now - state.lastDriveMs >= 100 || input.t !== 0 || input.s !== 0) {
         state.seq += 1;
@@ -759,7 +1065,7 @@ function sendDriveLoop() {
         state.lastDriveMs = now;
       }
     }
-  } else if (state.armed) {
+  } else if (live) {
     const dt = SEND_PERIOD_MS / 1000;
     const ramp = (current, target) => {
       const step = 3 * dt;
@@ -770,7 +1076,8 @@ function sendDriveLoop() {
     state.simDuty.right = ramp(state.simDuty.right, clamp(input.t - input.s, -1, 1));
   }
 
-  renderMission();
+  flushServos();
+  renderStatus();
 }
 
 function tickUi() {
@@ -778,8 +1085,9 @@ function tickUi() {
   const tm = state.telemetry;
 
   if (state.status === 'online') {
-    if (now - state.lastTelemetryMs > TELEMETRY_STALE_MS) {
-      if (els.telemSource.textContent !== t('tele.stale')) els.telemSource.textContent = t('tele.stale');
+    if (now - state.lastTelemetryMs > TELEMETRY_STALE_MS
+      && els.telemSource.textContent !== t('tele.stale')) {
+      els.telemSource.textContent = t('tele.stale');
     }
     if (!state.armed && tm) renderDuty(tm.left || 0, tm.right || 0, 0, 0);
   } else {
@@ -801,13 +1109,13 @@ function tickUi() {
     els.tBump.textContent = t('value.noSensor');
   }
 
-  if (now - state.lastLiveMs > 120) {
+  if (now - state.lastLiveMs > 100) {
     state.lastLiveMs = now;
-    updatePadLive();
     if (padsDirty) {
       padsDirty = false;
       refreshPadUi();
     }
+    updateMonitor(state.pad);
   }
 }
 
@@ -817,79 +1125,69 @@ function setLang(lang) {
   currentLang = lang === 'en' ? 'en' : 'pl';
   store.set('ui.lang', currentLang);
   applyTranslations();
+  monitorCache.axes = -1;
+  monitorCache.buttons = -1;
   renderAll();
   refreshPadUi();
-  updatePadLive();
+  updateMonitor(state.pad);
+  if (!state.camLive) {
+    const unreachable = els.camState.textContent === t('cam.offline');
+    els.camEmpty.innerHTML = unreachable
+      ? `<strong>${t('cam.unreachableTitle')}</strong><span>${t('cam.unreachableBody')}</span>`
+      : `<strong>${t('cam.emptyTitle')}</strong><span>${t('cam.emptyBody')}</span>`;
+  }
 }
 
 function setupKeyboard() {
-  const drivingKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+  const driveKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
 
   window.addEventListener('keydown', (event) => {
     const tag = event.target instanceof Element ? event.target.tagName : '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
+    if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+      setDeadman('key', true);
+      return;
+    }
     if (event.code === 'Space') {
       event.preventDefault();
       toggleStop();
-      return;
-    }
-    if (event.code === 'KeyR') {
-      toggleArm();
       return;
     }
     if (event.code === 'KeyL') {
       toggleLight('front');
       return;
     }
-    if (drivingKeys.has(event.code)) {
+    if (event.code === 'KeyC') {
+      clearFault();
+      return;
+    }
+    if (event.code === 'KeyQ') {
+      adjustServo(SERVO_PAN, -CAMERA_RATE * 0.05);
+      return;
+    }
+    if (event.code === 'KeyE') {
+      adjustServo(SERVO_PAN, CAMERA_RATE * 0.05);
+      return;
+    }
+    if (driveKeys.has(event.code)) {
       event.preventDefault();
       keys.add(event.code);
     }
   });
 
-  window.addEventListener('keyup', (event) => keys.delete(event.code));
-  window.addEventListener('blur', () => keys.clear());
-}
-
-function setupTouchPad() {
-  const pad = els.pad;
-  const knob = els.padKnob;
-  const radius = 38;
-
-  const move = (event) => {
-    const rect = pad.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    let dx = (event.clientX - cx) / (rect.width / 2);
-    let dy = (event.clientY - cy) / (rect.height / 2);
-    const length = Math.hypot(dx, dy);
-    if (length > 1) {
-      dx /= length;
-      dy /= length;
+  window.addEventListener('keyup', (event) => {
+    if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+      setDeadman('key', false);
+      return;
     }
-    touch.x = dx;
-    touch.y = dy;
-    knob.style.transform = `translate(${dx * radius}px, ${dy * radius}px)`;
-  };
-
-  const release = () => {
-    touch.active = false;
-    touch.x = touch.y = 0;
-    knob.style.transform = '';
-  };
-
-  pad.addEventListener('pointerdown', (event) => {
-    touch.active = true;
-    pad.setPointerCapture(event.pointerId);
-    move(event);
+    keys.delete(event.code);
   });
-  pad.addEventListener('pointermove', (event) => {
-    if (touch.active) move(event);
+
+  window.addEventListener('blur', () => {
+    keys.clear();
+    setDeadman('key', false);
   });
-  pad.addEventListener('pointerup', release);
-  pad.addEventListener('pointercancel', release);
-  pad.addEventListener('lostpointercapture', release);
 }
 
 function openSettings() {
@@ -898,7 +1196,10 @@ function openSettings() {
   els.roverDetected.textContent = detected
     ? t('rover.detected', { host: detected })
     : t('rover.notDetected');
+  monitorCache.axes = -1;
+  monitorCache.buttons = -1;
   refreshPadUi();
+  buildMonitor(state.pad);
   els.settingsDialog.showModal();
 }
 
@@ -944,27 +1245,31 @@ function setupSettings() {
     padsDirty = true;
   });
 
-  els.padSteerAxis.addEventListener('change', () => {
-    state.mapping.steerAxis = Number(els.padSteerAxis.value);
-    store.set('pad.mapping', state.mapping);
-    log(t('log.boundAxis', { steer: state.mapping.steerAxis, throttle: state.mapping.throttleAxis }));
-  });
+  const axisBindings = [
+    [els.padSteerAxis, 'steer'],
+    [els.padThrottleAxis, 'throttle'],
+    [els.padPanAxis, 'pan'],
+    [els.padTiltAxis, 'tilt'],
+  ];
+  for (const [select, key] of axisBindings) {
+    select.addEventListener('change', () => {
+      state.mapping.axes[key] = Number(select.value);
+      store.set('pad.mapping', state.mapping);
+    });
+  }
 
-  els.padThrottleAxis.addEventListener('change', () => {
-    state.mapping.throttleAxis = Number(els.padThrottleAxis.value);
-    store.set('pad.mapping', state.mapping);
-    log(t('log.boundAxis', { steer: state.mapping.steerAxis, throttle: state.mapping.throttleAxis }));
-  });
-
-  els.padInvertSteer.addEventListener('change', () => {
-    state.mapping.invertSteer = els.padInvertSteer.checked;
-    store.set('pad.mapping', state.mapping);
-  });
-
-  els.padInvertThrottle.addEventListener('change', () => {
-    state.mapping.invertThrottle = els.padInvertThrottle.checked;
-    store.set('pad.mapping', state.mapping);
-  });
+  const invertBindings = [
+    [els.padInvertSteer, 'steer'],
+    [els.padInvertThrottle, 'throttle'],
+    [els.padInvertPan, 'pan'],
+    [els.padInvertTilt, 'tilt'],
+  ];
+  for (const [checkbox, key] of invertBindings) {
+    checkbox.addEventListener('change', () => {
+      state.mapping.invert[key] = checkbox.checked;
+      store.set('pad.mapping', state.mapping);
+    });
+  }
 
   els.padDeadzone.addEventListener('input', () => {
     state.mapping.deadzone = clamp(Number(els.padDeadzone.value) / 100, 0, 0.4);
@@ -985,10 +1290,7 @@ function setupSettings() {
 }
 
 function setupActions() {
-  els.arm.addEventListener('click', toggleArm);
-  els.arm2.addEventListener('click', toggleArm);
   els.stop.addEventListener('click', toggleStop);
-  els.stop2.addEventListener('click', toggleStop);
   els.clear.addEventListener('click', clearFault);
   els.faultClear.addEventListener('click', clearFault);
 
@@ -1002,15 +1304,15 @@ function setupActions() {
   });
   els.camUnlink.addEventListener('click', unlinkCamera);
 
-  for (const [id, slider] of [[4, els.servoPan], [5, els.servoTilt]]) {
-    let timer = null;
+  els.servos.forEach((slider, id) => {
     slider.addEventListener('input', () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (state.status === 'online') send({ type: 'servo', id, value: Number(slider.value) / 100 });
-      }, 80);
+      if (Number.isFinite(id)) setServo(id, Number(slider.value) / 100, { fromSlider: true });
+      els.servoVals[id].textContent = slider.value;
+      renderRover();
+      renderCameraBars();
     });
-  }
+    slider.addEventListener('change', () => flushServos(true));
+  });
 
   document.querySelectorAll('.lang').forEach((button) => {
     button.addEventListener('click', () => setLang(button.dataset.lang));
@@ -1019,17 +1321,11 @@ function setupActions() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;
     keys.clear();
-    touch.active = false;
-    touch.x = touch.y = 0;
-    els.padKnob.style.transform = '';
-    // Browsers throttle timers in hidden tabs, so the rover would trip its
-    // command watchdog anyway; stop deliberately instead of faulting.
-    if (state.armed) {
-      if (state.status === 'online') send({ type: 'stop' });
+    if (state.deadman.key || state.deadman.pad) {
+      state.deadman.key = false;
+      state.deadman.pad = false;
+      if (state.status === 'online') send({ type: 'arm', armed: false });
       state.armed = false;
-      state.input = { t: 0, s: 0, source: 'none' };
-      state.padVector = { t: 0, s: 0 };
-      renderDuty(0, 0, 0, 0);
       renderAll();
     }
   });
@@ -1040,26 +1336,17 @@ function boot() {
   applyTranslations();
 
   setupKeyboard();
-  setupTouchPad();
   setupSettings();
   setupActions();
   refreshPadUi();
+  syncSliders();
   renderAll();
 
   if (state.camUrl) els.camAddr.value = state.camUrl;
-
   log(t('log.ready'));
-  const mode = new URLSearchParams(location.search).get('mode');
-  if (mode === 'demo') {
-    log(t('log.noAddress'), 'warn');
-  } else if (state.host) {
-    connect(state.host);
-  } else {
-    log(t('log.noAddress'), 'warn');
-  }
+  if (state.host) connect(state.host);
+  else log(t('log.noAddress'), 'warn');
 
-  // A timer rather than requestAnimationFrame: gamepad polling must keep
-  // running in embedded/occluded views where rAF is paused.
   setInterval(pollPad, 16);
   setInterval(sendDriveLoop, SEND_PERIOD_MS);
   setInterval(tickUi, UI_PERIOD_MS);
