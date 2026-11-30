@@ -61,6 +61,9 @@ const els = {
   camState: el('cam-state'), cam: el('cam'), camEmpty: el('cam-empty'),
   camEmptyTitle: el('cam-empty-title'), camSetup: el('cam-setup'),
   camAddr: el('cam-addr'), camConnect: el('cam-connect'), camUnlink: el('cam-unlink'),
+  camSnapshot: el('cam-snapshot'), camAudioUrl: el('cam-audio-url'),
+  snapshotBtn: el('btn-snapshot'), audioBtn: el('btn-audio'),
+  audioVolume: el('audio-volume'), audioState: el('audio-state'), audio: el('cam-audio'),
   configState: el('config-state'),
   telemSource: el('telemetry-source'),
   tIp: el('t-ip'), tSsid: el('t-ssid'), tRssi: el('t-rssi'), tHeap: el('t-heap'),
@@ -158,6 +161,9 @@ const state = {
   servoSent: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
   lastServoSendMs: 0,
   camUrl: store.get('cam.url', '') || '',
+  snapshotUrl: store.get('cam.snapshot', '') || '',
+  audioUrl: store.get('cam.audio', '') || '',
+  audioPlaying: false,
   camLive: false,
   seq: 0,
   lastDriveMs: 0,
@@ -254,6 +260,18 @@ function applyServerConfig(cfg) {
     els.camAddr.value = cfg.cam.url;
     changed = true;
   }
+  if (cfg.cam && typeof cfg.cam.snapshot === 'string') {
+    state.snapshotUrl = cfg.cam.snapshot;
+    store.set('cam.snapshot', cfg.cam.snapshot);
+    els.camSnapshot.value = cfg.cam.snapshot;
+    changed = true;
+  }
+  if (cfg.cam && typeof cfg.cam.audio === 'string') {
+    state.audioUrl = cfg.cam.audio;
+    store.set('cam.audio', cfg.cam.audio);
+    els.camAudioUrl.value = cfg.cam.audio;
+    changed = true;
+  }
   if (cfg.ui && (cfg.ui.lang === 'pl' || cfg.ui.lang === 'en') && cfg.ui.lang !== currentLang) {
     setLang(cfg.ui.lang, { persist: false, push: false });
     changed = true;
@@ -268,7 +286,11 @@ function pushConfig(delay = 900) {
   clearTimeout(configTimer);
   configTimer = setTimeout(async () => {
     const payload = {
-      cam: { url: state.camUrl },
+      cam: {
+        url: state.camUrl,
+        snapshot: state.snapshotUrl,
+        audio: state.audioUrl,
+      },
       pad: { id: state.padId, mapping: state.mapping },
       ui: { lang: currentLang },
     };
@@ -1065,17 +1087,137 @@ function renderDuty(left, right, throttle, steer) {
 
 let camTimer = null;
 
-function normalizeCamera(raw) {
+function normalizeUrl(raw, defaultPath = '') {
   let value = (raw || '').trim();
   if (!value) return '';
   if (!/^[a-z]+:\/\//i.test(value)) value = `http://${value}`;
   try {
     const url = new URL(value);
-    if (!url.pathname || url.pathname === '/') url.pathname = '/stream';
+    if (defaultPath && (!url.pathname || url.pathname === '/')) url.pathname = defaultPath;
     return url.toString();
   } catch {
     return '';
   }
+}
+
+function normalizeCamera(raw) {
+  return normalizeUrl(raw, '/stream');
+}
+
+function snapshotUrl() {
+  if (state.snapshotUrl) return state.snapshotUrl;
+  if (!state.camUrl) return '';
+  try {
+    return `${new URL(state.camUrl).origin}/capture`;
+  } catch {
+    return '';
+  }
+}
+
+function snapshotName() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `arturion-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
+    + `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.jpg`;
+}
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+async function takeSnapshot() {
+  const name = snapshotName();
+  const img = els.cam;
+
+  // 1. The frame on screen, when the browser allows reading its pixels.
+  if (state.camLive && img && img.naturalWidth > 0) {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      const blob = await new Promise((resolve) => {
+        try {
+          canvas.toBlob(resolve, 'image/jpeg', 0.92);
+        } catch {
+          resolve(null);
+        }
+      });
+      if (blob) {
+        saveBlob(blob, name);
+        log(t('log.snapshotFrame', { file: name }));
+        return;
+      }
+    } catch {
+      /* cross-origin stream taints the canvas — try the still endpoint */
+    }
+  }
+
+  const url = snapshotUrl();
+  if (!url) {
+    log(t('cam.snapshotOff'), 'warn');
+    return;
+  }
+
+  // 2. The camera's still-image endpoint, when it allows cross-origin reads.
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error(String(res.status));
+    saveBlob(await res.blob(), name);
+    log(t('log.snapshotFetch', { file: name }));
+    return;
+  } catch {
+    /* no CORS headers: let the browser fetch the file itself */
+  }
+
+  // 3. Last resort: open the still image so the operator can save it.
+  const tab = window.open(url, '_blank', 'noopener');
+  if (tab) log(t('log.snapshotTab'), 'warn');
+  else log(t('log.snapshotFail'), 'bad');
+}
+
+function updateAudioState() {
+  const hasUrl = !!state.audioUrl;
+  els.audioBtn.disabled = !hasUrl;
+  els.audioBtn.classList.toggle('on', state.audioPlaying);
+  els.audioBtn.title = hasUrl ? state.audioUrl : t('cam.audioNone');
+  els.audioState.textContent = !hasUrl
+    ? t('cam.audioNone')
+    : t(state.audioPlaying ? 'cam.audioOn' : 'cam.audioOff');
+  els.audioState.dataset.state = !hasUrl ? 'off' : (state.audioPlaying ? 'ok' : 'warn');
+}
+
+async function toggleAudio() {
+  const audio = els.audio;
+  if (!state.audioUrl) {
+    log(t('cam.audioNone'), 'warn');
+    return;
+  }
+  if (state.audioPlaying) {
+    audio.pause();
+    state.audioPlaying = false;
+    updateAudioState();
+    log(t('log.audioOff'));
+    return;
+  }
+  if (audio.src !== state.audioUrl) audio.src = state.audioUrl;
+  audio.volume = Number(els.audioVolume.value) / 100;
+  try {
+    await audio.play();
+    state.audioPlaying = true;
+    log(t('log.audioOn'));
+  } catch {
+    state.audioPlaying = false;
+    log(t('log.audioFail'), 'warn');
+  }
+  updateAudioState();
 }
 
 function cameraFailed() {
@@ -1086,6 +1228,7 @@ function cameraFailed() {
   els.camEmptyTitle.textContent = t('cam.unreachableTitle');
   els.camState.textContent = t('cam.offline');
   els.camState.removeAttribute('data-i18n');
+  els.snapshotBtn.disabled = !snapshotUrl();
   log(t('log.cameraFail'), 'warn');
 }
 
@@ -1105,6 +1248,8 @@ function linkCamera(raw) {
   els.camState.removeAttribute('data-i18n');
   els.camEmpty.hidden = true;
   els.cam.hidden = false;
+  els.snapshotBtn.disabled = false;
+  updateAudioState();
 
   clearTimeout(camTimer);
   camTimer = setTimeout(() => {
@@ -1137,6 +1282,13 @@ function unlinkCamera() {
   els.camEmptyTitle.textContent = t('cam.emptyTitle');
   els.camState.textContent = t('cam.notLinked');
   els.camState.removeAttribute('data-i18n');
+  els.camAddr.value = '';
+  els.snapshotBtn.disabled = true;
+  if (state.audioPlaying) {
+    els.audio.pause();
+    state.audioPlaying = false;
+  }
+  updateAudioState();
   log(t('log.cameraUnlinked'));
 }
 
@@ -1418,15 +1570,42 @@ function setupActions() {
   }
 
   els.camConnect.addEventListener('click', () => {
-    const value = els.camAddr.value;
+    const stream = els.camAddr.value.trim();
+    const snapshot = els.camSnapshot.value.trim();
+    const audio = els.camAudioUrl.value.trim();
     els.settingsDialog.close();
-    linkCamera(value);
+
+    state.snapshotUrl = normalizeUrl(snapshot);
+    state.audioUrl = normalizeUrl(audio);
+    store.set('cam.snapshot', state.snapshotUrl);
+    store.set('cam.audio', state.audioUrl);
+
+    if (stream) linkCamera(stream);
+    else pushConfig();
+    updateAudioState();
   });
   els.camUnlink.addEventListener('click', () => {
     els.settingsDialog.close();
     unlinkCamera();
   });
   els.camSetup.addEventListener('click', () => openSettings('camera'));
+
+  els.snapshotBtn.addEventListener('click', takeSnapshot);
+  els.audioBtn.addEventListener('click', toggleAudio);
+  els.audioVolume.addEventListener('input', () => {
+    els.audio.volume = Number(els.audioVolume.value) / 100;
+    store.set('cam.volume', Number(els.audioVolume.value));
+  });
+  els.audio.addEventListener('ended', () => {
+    state.audioPlaying = false;
+    updateAudioState();
+  });
+  els.audio.addEventListener('error', () => {
+    if (!state.audioPlaying) return;
+    state.audioPlaying = false;
+    updateAudioState();
+    log(t('log.audioFail'), 'warn');
+  });
 
   els.servos.forEach((slider, id) => {
     slider.addEventListener('input', () => {
@@ -1467,6 +1646,12 @@ function boot() {
   renderAll();
 
   if (state.camUrl) els.camAddr.value = state.camUrl;
+  els.camSnapshot.value = state.snapshotUrl;
+  els.camAudioUrl.value = state.audioUrl;
+  els.audioVolume.value = String(store.get('cam.volume', 70));
+  els.audio.volume = Number(els.audioVolume.value) / 100;
+  els.snapshotBtn.disabled = !state.camUrl;
+  updateAudioState();
   log(t('log.ready'));
   if (state.host) connect(state.host);
   else log(t('log.noAddress'), 'warn');

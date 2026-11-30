@@ -97,7 +97,8 @@ The panel speaks Polish and English (switch in the top bar). The drive is armed
 only while a deadman input is held — LB on the gamepad or Shift on the keyboard
 — and STOP latches a fault. The left column holds the drive, the manipulator and
 the camera; the right column shows a top view of the rover (wheel output, camera
-and arm positions) with telemetry under it. Gamepad mapping, camera address and
+and arm positions) with telemetry under it. The camera card also takes snapshots
+and plays the module's audio stream. Gamepad mapping, camera addresses and
 language are stored on the rover, so a new device starts fully configured. Web
 assets are minified and gzipped during the build, and the firmware uses a custom
 partition table so the application slot is 1.75 MB instead of 1.25 MB.

@@ -175,6 +175,17 @@
           <span class="hud-reticle"></span>
         </div>
       </div>
+
+      <div class="cam-tools">
+        <button class="ghost" id="btn-snapshot" type="button" data-i18n="cam.snapshot">Zdjęcie</button>
+        <button class="ghost" id="btn-audio" type="button" data-i18n="cam.audio">Dźwięk</button>
+        <label class="volume">
+          <span data-i18n="cam.volume">Głośność</span>
+          <input type="range" id="audio-volume" min="0" max="100" value="70">
+        </label>
+        <span class="tag" id="audio-state">—</span>
+      </div>
+      <audio id="cam-audio" preload="none"></audio>
     </section>
   </div>
 
@@ -310,7 +321,18 @@
         <input id="cam-addr" type="text" inputmode="url" autocomplete="off" spellcheck="false"
                data-i18n-ph="cam.placeholder" placeholder="192.168.1.42:81/stream">
       </label>
-      <p class="field-help" data-i18n="cam.settingsHelp">Adres zapisuje się w łaziku, więc każde urządzenie w tej sieci dostanie go samo. Kamera nie jest wymagana do jazdy.</p>
+      <label class="field">
+        <span class="field-label" data-i18n="cam.snapshotLabel">Adres zdjęcia (opcjonalnie)</span>
+        <input id="cam-snapshot" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+               data-i18n-ph="cam.snapshotPlaceholder" placeholder="192.168.1.42:81/capture">
+      </label>
+      <p class="field-help" data-i18n="cam.snapshotHelp">Puste pole = adres powstanie ze strumienia przez dopisanie /capture. Zdjęcie zapisuje się w plikach przeglądarki.</p>
+      <label class="field">
+        <span class="field-label" data-i18n="cam.audioLabel">Adres dźwięku (opcjonalnie)</span>
+        <input id="cam-audio-url" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+               data-i18n-ph="cam.audioPlaceholder" placeholder="192.168.1.42:81/audio.wav">
+      </label>
+      <p class="field-help" data-i18n="cam.settingsHelp">Ustawienia zapisują się w łaziku, więc każde urządzenie w tej sieci dostanie je samo. Kamera nie jest wymagana do jazdy.</p>
       <div class="row-actions">
         <button class="ghost" id="cam-unlink" type="button" data-i18n="cam.unlink">Odłącz</button>
         <button class="primary" id="cam-connect" type="button" data-i18n="cam.link">Podłącz</button>

@@ -100,6 +100,15 @@ The panel is served by the core and works without any installation:
 - **Camera in settings**: the MJPEG address is entered in the settings dialog,
   not next to the video. A missing camera leaves an empty frame with a single
   button that opens those settings.
+- **Snapshots**: the camera card has a snapshot button. It first tries to grab
+  the frame on screen through a canvas, then downloads the camera's still-image
+  endpoint (`/capture` by default, or the address given in settings), and as a
+  last resort opens that image so the operator can save it. The file is named
+  `arturion-YYYYMMDD-HHMMSS.jpg`. Which path worked is reported in the log.
+- **Audio**: an optional audio address drives an `<audio>` element with a
+  play/pause button and volume. The browser only starts playback on a click, so
+  the button doubles as the required user gesture. Without an address the
+  button stays disabled.
 - **Settings stored on the rover**: gamepad mapping, camera address and
   language are written to `/config.json` in LittleFS through `POST /api/config`
   and read back with `GET /api/config` on connect, so a new phone or laptop on
@@ -184,11 +193,30 @@ Payload written by the panel:
 
 ```json
 {
-  "cam": { "url": "http://192.168.1.42:81/stream" },
+  "cam": {
+    "url": "http://192.168.1.42:81/stream",
+    "snapshot": "http://192.168.1.42:81/capture",
+    "audio": "http://192.168.1.42:81/audio.wav"
+  },
   "pad": { "id": "", "mapping": { "deadzone": 0.14, "axes": {}, "invert": {}, "buttons": {} } },
   "ui": { "lang": "pl" }
 }
 ```
+
+`cam.snapshot` and `cam.audio` are optional; the panel derives the snapshot
+address from the stream origin plus `/capture` when the field is empty.
+
+## Navcam requirements (not implemented yet)
+
+The panel is ready for the camera module, but the XIAO firmware does not exist
+yet. When it does, it should expose:
+
+- `/stream` — MJPEG, embedded directly by the browser.
+- a still endpoint (default `/capture`) that sends `Access-Control-Allow-Origin`
+  so the panel can download a JPEG instead of only opening it in a tab.
+- an audio endpoint returning a format the browser can play (for example a WAV
+  stream). Raw PCM needs a container; this has not been tested with real
+  hardware.
 
 ## Current limitations
 

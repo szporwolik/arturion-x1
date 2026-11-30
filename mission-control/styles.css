@@ -572,6 +572,39 @@ input[type="text"]:focus, select:focus {
   box-shadow: 0 0 0 3px rgba(184, 93, 54, 0.16);
 }
 
+/* Camera tools ------------------------------------------------------------- */
+
+.cam-tools {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.cam-tools button { padding: 7px 15px; font-size: 12px; }
+.cam-tools button.on {
+  color: #1a0d06;
+  background: linear-gradient(180deg, #f0a96e, var(--accent));
+  border-color: #8d4a2a;
+  font-weight: 700;
+}
+.cam-tools button[disabled] { opacity: .4; }
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.volume input[type="range"] { width: 110px; }
+#audio-state[data-state="ok"] { color: var(--ok); }
+#audio-state[data-state="warn"] { color: var(--warn); }
+
 /* Rover top view ----------------------------------------------------------- */
 .rover-view {
   display: block;
