@@ -65,6 +65,7 @@ const els = {
   camSnapshot: el('cam-snapshot'), camAudioUrl: el('cam-audio-url'),
   snapshotBtn: el('btn-snapshot'), audioBtn: el('btn-audio'),
   audioVolume: el('audio-volume'), audioState: el('audio-state'), audio: el('cam-audio'),
+  scope: el('cam-scope'), scopeImage: el('scope-image'), scopeFft: el('scope-fft'), scopeOsc: el('scope-osc'),
   configState: el('config-state'),
   telemSource: el('telemetry-source'),
   tIp: el('t-ip'), tSsid: el('t-ssid'), tRssi: el('t-rssi'), tHeap: el('t-heap'),
@@ -1346,11 +1347,16 @@ async function toggleAudio() {
   if (state.audioPlaying) {
     audio.pause();
     state.audioPlaying = false;
+    stopScope();
     updateAudioState();
     log(t('log.audioOff'));
     return;
   }
+  // The analyser needs readable samples, which a cross-origin camera only
+  // provides with CORS; decide before the element starts loading.
+  if (!scope.audio) await prepareScopeSource();
   if (audio.src !== state.audioUrl) audio.src = state.audioUrl;
+  if (audio.ended) audio.currentTime = 0;
   audio.volume = Number(els.audioVolume.value) / 100;
   try {
     await audio.play();
@@ -1361,7 +1367,335 @@ async function toggleAudio() {
     log(t('log.audioFail'), 'warn');
   }
   updateAudioState();
+  if (state.audioPlaying) startScope();
+  else stopScope();
 }
+
+/* --------------------------------------------------------------- audio scope */
+
+const SCOPE_FPS = 30;
+const SCOPE_MIN_HZ = 60;
+const SCOPE_MAX_HZ = 8000;
+
+const scope = {
+  audio: null,
+  source: null,
+  fft: null,
+  wave: null,
+  fftBytes: null,
+  waveBytes: null,
+  imageCtx: null,
+  fftCtx: null,
+  oscCtx: null,
+  column: null,
+  palette: null,
+  timer: null,
+};
+
+function scopePalette() {
+  if (scope.palette) return scope.palette;
+  const stops = [
+    [0, [5, 8, 12]],
+    [0.22, [16, 30, 46]],
+    [0.46, [64, 82, 66]],
+    [0.68, [186, 116, 52]],
+    [0.86, [230, 172, 90]],
+    [1, [246, 233, 200]],
+  ];
+  const lut = new Uint8ClampedArray(256 * 3);
+  for (let i = 0; i < 256; i += 1) {
+    const value = i / 255;
+    let lower = stops[0];
+    let upper = stops[stops.length - 1];
+    for (let k = 0; k < stops.length - 1; k += 1) {
+      if (value >= stops[k][0] && value <= stops[k + 1][0]) {
+        lower = stops[k];
+        upper = stops[k + 1];
+        break;
+      }
+    }
+    const span = upper[0] - lower[0] || 1;
+    const f = (value - lower[0]) / span;
+    for (let channel = 0; channel < 3; channel += 1) {
+      lut[i * 3 + channel] = lower[1][channel] + (upper[1][channel] - lower[1][channel]) * f;
+    }
+  }
+  scope.palette = lut;
+  return lut;
+}
+
+function scopeContext(canvas) {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const width = Math.max(1, Math.round(rect.width * dpr));
+  const height = Math.max(1, Math.round(rect.height * dpr));
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  return canvas.getContext('2d');
+}
+
+function clearScope() {
+  for (const ctx of [scope.imageCtx, scope.fftCtx, scope.oscCtx]) {
+    if (ctx) ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  }
+}
+
+function prepareScope() {
+  scope.imageCtx = scopeContext(els.scopeImage);
+  scope.fftCtx = scopeContext(els.scopeFft);
+  scope.oscCtx = scopeContext(els.scopeOsc);
+  scope.column = null;
+  clearScope();
+}
+
+async function corsReadable(url) {
+  try {
+    if (new URL(url).origin === location.origin) return true;
+  } catch {
+    return false;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch(url, { mode: 'cors', cache: 'no-store', signal: controller.signal });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+// Browsers only hand raw samples of a cross-origin stream to Web Audio when the
+// server allows CORS; without it the graph would be silent, so skip analysis.
+async function prepareScopeSource() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) {
+    log(t('log.scopeUnsupported'), 'warn');
+    return false;
+  }
+  let sameOrigin = false;
+  try {
+    sameOrigin = new URL(state.audioUrl).origin === location.origin;
+  } catch {
+    sameOrigin = false;
+  }
+  if (!sameOrigin) {
+    if (!(await corsReadable(state.audioUrl))) {
+      log(t('log.scopeNoCors'), 'warn');
+      return false;
+    }
+    els.audio.crossOrigin = 'anonymous';
+  }
+  try {
+    scope.audio = new Ctx();
+    scope.source = scope.audio.createMediaElementSource(els.audio);
+    scope.fft = scope.audio.createAnalyser();
+    scope.fft.fftSize = 4096;  // ~85 ms at 48 kHz: enough for speech harmonics
+    scope.fft.smoothingTimeConstant = 0.55;
+    scope.fft.minDecibels = -95;
+    scope.fft.maxDecibels = -15;
+    scope.wave = scope.audio.createAnalyser();
+    scope.wave.fftSize = 2048;  // ~128 ms at 16 kHz: a trace that survives short gaps
+    scope.source.connect(scope.fft);
+    scope.source.connect(scope.wave);
+    scope.source.connect(scope.audio.destination);
+    scope.fftBytes = new Uint8Array(scope.fft.frequencyBinCount);
+    scope.waveBytes = new Uint8Array(scope.wave.fftSize);
+    return true;
+  } catch {
+    scope.audio = null;
+    scope.fft = null;
+    scope.wave = null;
+    return false;
+  }
+}
+
+function drawSpectrogram(peak) {
+  const ctx = scope.imageCtx;
+  const canvas = ctx.canvas;
+  const w = canvas.width;
+  const h = canvas.height;
+  if (w < 2 || h < 2) return;
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(canvas, -1, 0);
+  if (!scope.column || scope.column.height !== h) scope.column = ctx.createImageData(1, h);
+  const column = scope.column;
+  const lut = scopePalette();
+  const bins = scope.fft.frequencyBinCount;
+  const nyquist = scope.audio.sampleRate / 2;
+
+  // Levels relative to the loudest bin of the frame: quiet frames stay dark,
+  // speech fills the palette instead of pinning it to the top.
+  const loudest = Math.max(24, peak);
+  for (let y = 0; y < h; y += 1) {
+    const hz = SCOPE_MIN_HZ * (SCOPE_MAX_HZ / SCOPE_MIN_HZ) ** (1 - y / (h - 1));
+    const bin = Math.min(bins - 1, Math.round((hz / nyquist) * bins));
+    const level = Math.min(1, scope.fftBytes[bin] / loudest);
+    const p = Math.round(255 * Math.max(0, (level - 0.18) / 0.82) ** 0.75) * 3;
+    const i = y * 4;
+    column.data[i] = lut[p];
+    column.data[i + 1] = lut[p + 1];
+    column.data[i + 2] = lut[p + 2];
+    column.data[i + 3] = 255;
+  }
+  ctx.putImageData(column, w - 1, 0);
+}
+
+function drawSpectrum(gain) {
+  const ctx = scope.fftCtx;
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (w < 4 || h < 4) return;
+
+  const bins = scope.fft.frequencyBinCount;
+  const nyquist = scope.audio.sampleRate / 2;
+  ctx.strokeStyle = 'rgba(120, 170, 210, 0.14)';
+  ctx.lineWidth = 1;
+  const marks = [100, 500, 1000, 2000, 4000, 8000];
+  for (const hz of marks) {
+    const t = Math.log(hz / SCOPE_MIN_HZ) / Math.log(SCOPE_MAX_HZ / SCOPE_MIN_HZ);
+    const x = Math.round(t * (w - 1)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
+  }
+
+  const points = [];
+  for (let x = 0; x < w; x += 1) {
+    const f0 = SCOPE_MIN_HZ * (SCOPE_MAX_HZ / SCOPE_MIN_HZ) ** (x / w);
+    const f1 = SCOPE_MIN_HZ * (SCOPE_MAX_HZ / SCOPE_MIN_HZ) ** ((x + 1) / w);
+    const b0 = Math.min(bins - 1, Math.floor((f0 / nyquist) * bins));
+    const b1 = Math.max(b0 + 1, Math.min(bins, Math.ceil((f1 / nyquist) * bins)));
+    let peak = 0;
+    for (let b = b0; b < b1; b += 1) if (scope.fftBytes[b] > peak) peak = scope.fftBytes[b];
+    const level = Math.min(1, (peak * gain) / 255) ** 0.8;
+    points.push(h - 2 - level * (h - 8));
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  for (let x = 0; x < points.length; x += 1) ctx.lineTo(x, points[x]);
+  ctx.lineTo(w, h);
+  ctx.closePath();
+  const fill = ctx.createLinearGradient(0, 0, 0, h);
+  fill.addColorStop(0, 'rgba(224, 122, 63, 0.34)');
+  fill.addColorStop(1, 'rgba(224, 122, 63, 0.03)');
+  ctx.fillStyle = fill;
+  ctx.fill();
+
+  ctx.beginPath();
+  for (let x = 0; x < points.length; x += 1) {
+    if (x === 0) ctx.moveTo(x, points[x]);
+    else ctx.lineTo(x, points[x]);
+  }
+  ctx.strokeStyle = 'rgba(240, 169, 110, 0.92)';
+  ctx.lineWidth = Math.max(1, window.devicePixelRatio > 1 ? 1.5 : 1);
+  ctx.stroke();
+
+  if (w > 150) {
+    ctx.fillStyle = 'rgba(120, 140, 160, 0.75)';
+    ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
+    ctx.textBaseline = 'top';
+    for (const hz of [100, 1000, 4000]) {
+      const t = Math.log(hz / SCOPE_MIN_HZ) / Math.log(SCOPE_MAX_HZ / SCOPE_MIN_HZ);
+      ctx.fillText(hz >= 1000 ? `${hz / 1000}k` : String(hz), Math.min(w - 18, Math.round(t * w) + 3), 2);
+    }
+  }
+}
+
+function drawOscillogram() {
+  const ctx = scope.oscCtx;
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (w < 4 || h < 4) return;
+
+  ctx.strokeStyle = 'rgba(120, 170, 210, 0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, Math.round(h / 2) + 0.5);
+  ctx.lineTo(w, Math.round(h / 2) + 0.5);
+  ctx.stroke();
+
+  const data = scope.waveBytes;
+  const n = data.length;
+  let start = 0;
+  for (let i = 1; i < n >> 1; i += 1) {
+    if (data[i - 1] < 128 && data[i] >= 128) {
+      start = i;
+      break;
+    }
+  }
+
+  // Auto-scale to the frame's peak so a quiet microphone still shows a trace;
+  // the floor keeps silence flat instead of blowing up the noise.
+  let peak = 0;
+  for (let i = start; i < n; i += 1) {
+    const swing = Math.abs(data[i] - 128);
+    if (swing > peak) peak = swing;
+  }
+  const scale = (h / 2 - 4) / Math.max(26, peak);
+
+  ctx.beginPath();
+  const span = n - start;
+  for (let x = 0; x < w; x += 1) {
+    const sample = data[start + Math.floor((x / w) * span)] - 128;
+    const y = h / 2 - sample * scale;
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = 'rgba(240, 169, 110, 0.9)';
+  ctx.lineWidth = Math.max(1, window.devicePixelRatio > 1 ? 1.5 : 1);
+  ctx.stroke();
+}
+
+function drawScope() {
+  if (!scope.fft || !scope.imageCtx || document.hidden) return;
+  scope.fft.getByteFrequencyData(scope.fftBytes);
+  scope.wave.getByteTimeDomainData(scope.waveBytes);
+
+  // Speech is quiet next to the analyser's fixed decibel range, so scale each
+  // frame by its own loudest bin inside the displayed band. Silence still
+  // bottoms out because the floor keeps the gain from exploding.
+  const bins = scope.fft.frequencyBinCount;
+  const nyquist = scope.audio.sampleRate / 2;
+  const topBin = Math.min(bins - 1, Math.round((SCOPE_MAX_HZ / nyquist) * bins));
+  let peak = 0;
+  for (let b = 3; b <= topBin; b += 1) if (scope.fftBytes[b] > peak) peak = scope.fftBytes[b];
+  const gain = 205 / Math.max(110, peak);
+
+  drawSpectrogram(peak);
+  drawSpectrum(gain);
+  drawOscillogram();
+}
+
+function startScope() {
+  if (!els.scope || !scope.audio) return;
+  if (scope.audio.state === 'suspended') scope.audio.resume().catch(() => {});
+  if (scope.timer) return;
+  prepareScope();
+  els.scope.dataset.state = 'live';
+  scope.timer = setInterval(drawScope, Math.round(1000 / SCOPE_FPS));
+  drawScope();
+}
+
+function stopScope() {
+  if (scope.timer) clearInterval(scope.timer);
+  scope.timer = null;
+  if (els.scope) els.scope.dataset.state = 'idle';
+  clearScope();
+}
+
+window.addEventListener('resize', () => {
+  if (scope.timer) prepareScope();
+});
 
 function cameraFailed() {
   clearTimeout(camTimer);
@@ -1431,6 +1765,7 @@ function unlinkCamera() {
     els.audio.pause();
     state.audioPlaying = false;
   }
+  stopScope();
   updateAudioState();
   log(t('log.cameraUnlinked'));
 }
@@ -1720,7 +2055,14 @@ function setupActions() {
     els.settingsDialog.close();
 
     state.snapshotUrl = normalizeUrl(snapshot);
+    const previousAudio = state.audioUrl;
     state.audioUrl = normalizeUrl(audio);
+    if (state.audioUrl !== previousAudio) {
+      els.audio.pause();
+      els.audio.removeAttribute('src');
+      state.audioPlaying = false;
+      stopScope();
+    }
     store.set('cam.snapshot', state.snapshotUrl);
     store.set('cam.audio', state.audioUrl);
 
@@ -1744,9 +2086,15 @@ function setupActions() {
     state.audioPlaying = false;
     updateAudioState();
   });
+  els.audio.addEventListener('ended', () => {
+    state.audioPlaying = false;
+    stopScope();
+    updateAudioState();
+  });
   els.audio.addEventListener('error', () => {
     if (!state.audioPlaying) return;
     state.audioPlaying = false;
+    stopScope();
     updateAudioState();
     log(t('log.audioFail'), 'warn');
   });

@@ -201,6 +201,22 @@
       <span class="tag" id="audio-state">—</span>
     </div>
     <audio id="cam-audio" preload="none"></audio>
+
+    <div class="cam-scope" id="cam-scope" data-state="idle">
+      <figure class="scope">
+        <canvas id="scope-image" role="img" data-i18n-aria="scope.image" aria-label="Obraz dźwięku"></canvas>
+        <figcaption data-i18n="scope.image">Obraz dźwięku</figcaption>
+      </figure>
+      <figure class="scope">
+        <canvas id="scope-fft" role="img" data-i18n-aria="scope.fft" aria-label="Widmo FFT"></canvas>
+        <figcaption data-i18n="scope.fft">Widmo FFT</figcaption>
+      </figure>
+      <figure class="scope">
+        <canvas id="scope-osc" role="img" data-i18n-aria="scope.osc" aria-label="Oscylogram"></canvas>
+        <figcaption data-i18n="scope.osc">Oscylogram</figcaption>
+      </figure>
+      <p class="hint scope-idle" data-i18n="scope.idle">Włącz Dźwięk, żeby zobaczyć przebiegi</p>
+    </div>
   </section>
 
   <!-- RIGHT: rover top view + telemetry ----------------------------------- -->

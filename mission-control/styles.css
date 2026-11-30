@@ -631,6 +631,37 @@ input[type="text"]:focus, select:focus {
 #audio-state[data-state="ok"] { color: var(--ok); }
 #audio-state[data-state="warn"] { color: var(--warn); }
 
+/* Audio scope -------------------------------------------------------------- */
+
+.cam-scope {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.scope { margin: 0; display: grid; gap: 5px; min-width: 0; }
+.scope canvas {
+  display: block;
+  width: 100%;
+  height: 82px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(38, 58, 80, 0.16), transparent 70%),
+    #05080c;
+}
+.scope figcaption {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #4f6072;
+}
+.scope-idle { grid-column: 1 / -1; margin: 0; }
+.cam-scope[data-state="live"] .scope-idle { display: none; }
+
 /* Rover top view ----------------------------------------------------------- */
 .rover-view {
   display: block;
