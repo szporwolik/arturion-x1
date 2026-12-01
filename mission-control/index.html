@@ -12,19 +12,7 @@
 <div class="backdrop" aria-hidden="true"></div>
 
 <div class="top-stack">
-<section class="safety" aria-labelledby="h-safety">
-  <h2 id="h-safety" class="visually-hidden" data-i18n="safety.title">Bezpieczeństwo</h2>
-  <button id="btn-stop" class="stop-main" type="button">
-    <span class="stop-word" data-i18n="drive.stop">STOP</span>
-    <span class="stop-sub" data-i18n="safety.stopSub">napęd i serwa</span>
-  </button>
-  <div class="servo-state" id="servo-box" data-state="released">
-    <span class="servo-label" data-i18n="safety.servo">Serwa</span>
-    <span class="servo-value" id="servo-state">zwolnione</span>
-  </div>
-  <p class="safety-hint" data-i18n="safety.hint">Zatrzymuje napęd, zwalnia serwa i blokuje jazdę do skasowania błędu</p>
-</section>
-
+<div class="sim-badge" id="sim-badge" data-i18n="sim.badge" role="note" hidden>TRYB SYMULACJI</div>
 <header class="topbar">
   <div class="brand">
     <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
@@ -48,11 +36,8 @@
 
   <div class="pills" role="status" aria-live="polite">
     <span class="pill" id="pill-link" data-state="off"></span>
-    <span class="pill" id="pill-net" data-state="off"></span>
     <span class="pill" id="pill-signal" data-state="off"></span>
-    <span class="pill" id="pill-uptime" data-state="off"></span>
     <span class="pill" id="pill-pad" data-state="off"></span>
-    <span class="pill warn" id="pill-arm" data-state="off"></span>
   </div>
 
   <div class="topbar-tools">
@@ -63,11 +48,9 @@
     <button class="icon-btn" id="btn-debug" type="button" data-i18n-title="debug.open" data-i18n-aria="debug.open" title="Debug" aria-label="Debug">
       <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 5h18"/>
-        <path d="M6.5 5 4 9l2.5 4L4 17l2.5 4"/>
-        <path d="M17.5 5 20 9l-2.5 4L20 17l-2.5 4"/>
-        <path d="M12 8v3"/>
-        <circle cx="12" cy="14" r="2.4"/>
+        <rect x="2.8" y="4.2" width="18.4" height="15.6" rx="2.4"/>
+        <path d="M6.4 9.4 9 12l-2.6 2.6"/>
+        <path d="M11.4 15h5.2"/>
       </svg>
     </button>
     <button class="icon-btn" id="btn-settings" type="button" data-i18n-title="settings.open" data-i18n-aria="settings.open" title="Ustawienia" aria-label="Ustawienia">
@@ -86,18 +69,25 @@
 </div>
 
 <div class="statusline" id="statusline" data-kind="">
-  <span class="status-dot" aria-hidden="true"></span>
-  <p class="status-text" id="status-text">—</p>
-  <span class="status-hint" id="status-hint"></span>
+  <div class="status-left">
+    <span class="status-dot" aria-hidden="true"></span>
+    <p class="status-text" id="status-text">—</p>
+  </div>
+  <button class="estop" id="btn-estop" type="button" data-state="stop"
+          data-i18n-title="estop.hint" title="Zatrzymuje napęd, blokuje ramię (serwa trzymają pozycję) i czeka na skasowanie błędu"
+          data-i18n="estop.label">Awaryjne zatrzymanie</button>
+  <div class="status-right">
+    <span class="status-engines" id="status-engines" data-live="false">—</span>
+  </div>
 </div>
 
 <main class="grid">
   <!-- LEFT: drive + manipulator ------------------------------------------ -->
-  <div class="col">
-    <section class="card drive" aria-labelledby="h-drive">
+  <div class="col col-left">
+    <section class="card drive" id="card-drive" aria-labelledby="h-drive" data-live="false">
       <header class="card-head">
+        <span class="live-dot" aria-hidden="true"></span>
         <h2 id="h-drive" data-i18n="drive.title">Napęd</h2>
-        <span class="tag" id="drive-source">—</span>
       </header>
 
       <div class="duty">
@@ -123,21 +113,15 @@
         </div>
       </div>
 
-      <div class="deadman" id="deadman-box" data-state="off">
-        <span class="deadman-led" aria-hidden="true"></span>
-        <span class="deadman-text" data-i18n="drive.deadman">Przytrzymaj LB (pad) lub Shift (klawiatura), żeby jechać</span>
-      </div>
-
       <div class="aux">
         <button class="chip" data-light="front" type="button" data-i18n="drive.lights">Reflektory</button>
-        <button class="chip" data-light="rear" type="button" data-i18n="drive.tail">Tylne</button>
-        <button class="chip" data-light="beacon" type="button" data-i18n="drive.beacon">Kogut</button>
         <button class="chip" id="btn-clear" type="button" data-i18n="drive.clear">Skasuj błąd</button>
       </div>
     </section>
 
-    <section class="card cam" aria-labelledby="h-cam">
+    <section class="card cam" id="card-cam" aria-labelledby="h-cam" data-live="false">
       <header class="card-head">
+        <span class="live-dot" aria-hidden="true"></span>
         <h2 id="h-cam" data-i18n="cam.title">Kamera</h2>
       </header>
 
@@ -155,8 +139,9 @@
       </div>
     </section>
 
-    <section class="card manip" aria-labelledby="h-manip">
+    <section class="card manip" id="card-manip" aria-labelledby="h-manip" data-live="false">
       <header class="card-head">
+        <span class="live-dot" aria-hidden="true"></span>
         <h2 id="h-manip" data-i18n="manip.title">Manipulator</h2>
       </header>
 
@@ -183,6 +168,13 @@
         </label>
       </div>
     </section>
+
+    <section class="card logcard" aria-labelledby="h-log">
+      <header class="card-head">
+        <h2 id="h-log" data-i18n="log.title">Dziennik</h2>
+      </header>
+      <ul class="log" id="log"></ul>
+    </section>
   </div>
 
   <!-- CENTER: video and sound ------------------------------------------- -->
@@ -203,6 +195,7 @@
         <span class="hud-corner tl"></span><span class="hud-corner tr"></span>
         <span class="hud-corner bl"></span><span class="hud-corner br"></span>
         <span class="hud-title"><b>ARTURION</b><i>-X1</i></span>
+        <span class="hud-cam" id="hud-cam">—</span>
         <span class="hud-label">CAM-01 · MJPEG</span>
         <span class="hud-time" id="hud-time">—</span>
         <span class="hud-reticle"></span>
@@ -249,103 +242,140 @@
     </div>
     <audio id="cam-audio" preload="none"></audio>
 
+    <figure class="scope sig-scope">
+      <canvas id="scope-signal" role="img" data-i18n-aria="signal.title" aria-label="Siła sygnału"></canvas>
+      <figcaption id="cap-signal" data-i18n="signal.title">Siła sygnału</figcaption>
+    </figure>
+
     <div class="cam-scope" id="cam-scope" data-state="idle">
       <div class="scope-row">
-        <figure class="scope">
-          <canvas id="scope-image" role="img" data-i18n-aria="scope.image" aria-label="Obraz dźwięku"></canvas>
-          <figcaption data-i18n="scope.image">Obraz dźwięku</figcaption>
+        <figure class="scope" title="Obraz dźwięku w czasie: nisko na dole, wysoko u góry, jaśniej = głośniej. Widać, jak zmienia się głos w kolejnych sekundach." data-i18n-title="scope.imageHelp">
+          <canvas id="scope-image" role="img" data-i18n-aria="scope.image" aria-label="Spektrogram"></canvas>
+          <figcaption data-i18n="scope.image">Spektrogram</figcaption>
         </figure>
-        <figure class="scope">
+        <figure class="scope" title="Jak głośno brzmi każda częstotliwość w tej chwili: nisko po lewej, wysoko po prawej, od 60 Hz do 8 kHz." data-i18n-title="scope.fftHelp">
           <canvas id="scope-fft" role="img" data-i18n-aria="scope.fft" aria-label="Widmo częstotliwości"></canvas>
           <figcaption data-i18n="scope.fft">Widmo częstotliwości</figcaption>
         </figure>
-        <figure class="scope">
+        <figure class="scope" title="Przebieg dźwięku w czasie: widać, czy jest głośny (wysoka fala) i jak szybko drga powietrze." data-i18n-title="scope.oscHelp">
           <canvas id="scope-osc" role="img" data-i18n-aria="scope.osc" aria-label="Oscylogram"></canvas>
           <figcaption data-i18n="scope.osc">Oscylogram</figcaption>
         </figure>
       </div>
-      <p class="hint scope-idle" data-i18n="scope.idle">Włącz Dźwięk, żeby zobaczyć przebiegi</p>
     </div>
   </section>
 
   <!-- RIGHT: rover top view + telemetry ----------------------------------- -->
   <div class="col">
-    <section class="card rover" aria-labelledby="h-rover">
+    <section class="card rover" id="card-rover" aria-labelledby="h-rover" data-live="none">
       <header class="card-head">
-        <h2 id="h-rover" data-i18n="rover.title">Łazik z góry</h2>
-        <span class="tag" id="rover-state">—</span>
+        <h2 id="h-rover" data-i18n="rover.title">Łazik</h2>
       </header>
 
-      <svg class="rover-view" id="rover-svg" viewBox="60 50 200 260" role="img"
-           data-i18n-aria="rover.title" aria-label="Widok łazika z góry">
-        <defs>
-          <linearGradient id="chassisFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#16212e"/>
-            <stop offset="1" stop-color="#0c141d"/>
-          </linearGradient>
-        </defs>
+      <div class="views">
+        <figure class="view">
+          <svg class="rover-view" id="rover-svg" viewBox="58 34 204 228" role="img"
+               data-i18n-aria="rover.topView" aria-label="Widok z góry">
+            <defs>
+              <linearGradient id="chassisFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#16212e"/>
+                <stop offset="1" stop-color="#0c141d"/>
+              </linearGradient>
+            </defs>
 
-        <path class="sonar-cone" id="sonar-cone" d="M149 80 L171 80 L182 54 L138 54 Z" opacity="0"/>
-        <text class="axis-label" x="68" y="78" id="rover-heading" data-i18n="rover.front">PRZÓD</text>
-        <g id="sonar" class="sonar">
-          <rect x="143" y="80" width="34" height="12" rx="3"/>
-          <circle cx="152" cy="86" r="3.2"/>
-          <circle cx="168" cy="86" r="3.2"/>
-        </g>
+            <path class="sonar-cone" id="sonar-cone" d="M149 80 L171 80 L167 54 L153 54 Z" opacity="0"/>
+            <g id="sonar" class="sonar">
+              <rect x="143" y="80" width="34" height="12" rx="3"/>
+              <circle cx="152" cy="86" r="3.2"/>
+              <circle cx="168" cy="86" r="3.2"/>
+            </g>
 
-        <rect class="bump" id="bump-fl" x="104" y="86" width="22" height="6" rx="3"/>
-        <rect class="bump" id="bump-fr" x="194" y="86" width="22" height="6" rx="3"/>
-        <rect class="bump" id="bump-rl" x="104" y="248" width="22" height="6" rx="3"/>
-        <rect class="bump" id="bump-rr" x="194" y="248" width="22" height="6" rx="3"/>
+            <rect class="bump" id="bump-fl" x="104" y="86" width="22" height="6" rx="3"/>
+            <rect class="bump" id="bump-fr" x="194" y="86" width="22" height="6" rx="3"/>
+            <rect class="bump" id="bump-rl" x="104" y="248" width="22" height="6" rx="3"/>
+            <rect class="bump" id="bump-rr" x="194" y="248" width="22" height="6" rx="3"/>
 
-        <rect x="103" y="92" width="114" height="156" rx="14" fill="url(#chassisFill)"
-              stroke="#243244" stroke-width="2"/>
-        <rect x="118" y="106" width="84" height="30" rx="6" fill="#101b26" stroke="#1d2a3a"/>
+            <rect x="103" y="92" width="114" height="156" rx="14" fill="url(#chassisFill)"
+                  stroke="#243244" stroke-width="2"/>
+            <rect x="118" y="106" width="84" height="30" rx="6" fill="#101b26" stroke="#1d2a3a"/>
 
-        <line x1="94" y1="112" x2="226" y2="112" stroke="#1d2a3a" stroke-width="3"/>
-        <line x1="94" y1="232" x2="226" y2="232" stroke="#1d2a3a" stroke-width="3"/>
+            <line x1="94" y1="138" x2="226" y2="138" stroke="#1d2a3a" stroke-width="3"/>
+            <line x1="94" y1="225" x2="226" y2="225" stroke="#1d2a3a" stroke-width="3"/>
 
-        <g class="wheel free" id="wheel-fl">
-          <rect class="wheel-body" x="78" y="96" width="16" height="32" rx="6"/>
-        </g>
-        <g class="wheel free" id="wheel-fr">
-          <rect class="wheel-body" x="226" y="96" width="16" height="32" rx="6"/>
-        </g>
+            <g class="wheel free" id="wheel-fl">
+              <rect class="wheel-body" x="78" y="122" width="16" height="32" rx="6"/>
+            </g>
+            <g class="wheel free" id="wheel-fr">
+              <rect class="wheel-body" x="226" y="122" width="16" height="32" rx="6"/>
+            </g>
 
-        <g class="wheel driven" id="wheel-rl">
-          <rect class="wheel-body" x="78" y="214" width="16" height="36" rx="6"/>
-          <rect class="wheel-fill" id="wheel-rl-fill" x="79" y="233" width="14" height="0.5" rx="5"/>
-        </g>
-        <g class="wheel driven" id="wheel-rr">
-          <rect class="wheel-body" x="226" y="214" width="16" height="36" rx="6"/>
-          <rect class="wheel-fill" id="wheel-rr-fill" x="227" y="233" width="14" height="0.5" rx="5"/>
-        </g>
+            <g class="wheel driven" id="wheel-rl">
+              <rect class="wheel-body" x="78" y="207" width="16" height="36" rx="6"/>
+              <rect class="wheel-fill" id="wheel-rl-fill" x="79" y="224.5" width="14" height="0.5" rx="5"/>
+            </g>
+            <g class="wheel driven" id="wheel-rr">
+              <rect class="wheel-body" x="226" y="207" width="16" height="36" rx="6"/>
+              <rect class="wheel-fill" id="wheel-rr-fill" x="227" y="224.5" width="14" height="0.5" rx="5"/>
+            </g>
 
-        <g id="camera-marker">
-          <circle cx="160" cy="112" r="7" fill="#0c141d" stroke="#ded9c8" stroke-width="2"/>
-          <line id="camera-dir" x1="160" y1="112" x2="160" y2="98" stroke="#ded9c8" stroke-width="2"/>
-        </g>
+            <g class="arm">
+              <polyline id="arm-line" points="160,152 160,152 160,152" fill="none"
+                        stroke="#e07a3f" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+              <g id="gripper">
+                <rect x="-6" y="-7" width="12" height="4" rx="1" fill="#e07a3f"/>
+                <rect id="gripper-jaw" x="-6" y="-1" width="12" height="4" rx="1" fill="#e07a3f"/>
+              </g>
+              <circle cx="160" cy="152" r="5" fill="#0c141d" stroke="#e07a3f" stroke-width="2"/>
+            </g>
 
-        <g class="arm">
-          <polyline id="arm-line" points="160,204 160,204 160,204" fill="none"
-                    stroke="#e07a3f" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-          <g id="gripper">
-            <rect x="-6" y="-7" width="12" height="4" rx="1" fill="#e07a3f"/>
-            <rect id="gripper-jaw" x="-6" y="-1" width="12" height="4" rx="1" fill="#e07a3f"/>
-          </g>
-          <circle cx="160" cy="204" r="5" fill="#0c141d" stroke="#e07a3f" stroke-width="2"/>
-        </g>
+            <!-- Camera on a mast above the rear deck, behind the arm: the boom
+                 footprint, a soft shadow that lifts it off the deck, and the
+                 head itself drawn over the arm because it sits higher. -->
+            <g class="cam-mount">
+              <circle class="cam-mast" cx="160" cy="218" r="12"/>
+              <ellipse class="cam-shadow" cx="163" cy="221" rx="12" ry="9"/>
+            </g>
+            <g id="camera-marker">
+              <rect class="cam-body" x="149" y="211" width="22" height="14" rx="3"/>
+              <circle class="cam-lens" cx="160" cy="210" r="5"/>
+              <circle class="cam-glass" cx="160" cy="210" r="2.2"/>
+            </g>
 
-        <text class="sonar-read" x="160" y="101" text-anchor="middle" id="sonar-label">—</text>
-        <text class="axis-label" x="160" y="306" text-anchor="middle" id="rover-rear" data-i18n="rover.rear">TYŁ</text>
-      </svg>
+            <text class="sonar-read" x="160" y="46" text-anchor="middle" id="sonar-label">—</text>
+          </svg>
+          <figcaption data-i18n="rover.topView">z góry</figcaption>
+        </figure>
 
-      <ul class="legend">
-        <li><span class="dot" id="dot-rl"></span><span data-i18n="rover.rearLeft">Lewe tylne</span><b id="leg-rl">—</b></li>
-        <li><span class="dot" id="dot-rr"></span><span data-i18n="rover.rearRight">Prawe tylne</span><b id="leg-rr">—</b></li>
-        <li><span class="dot cam"></span><span data-i18n="rover.camera">Kamera</span><b id="leg-cam">—</b></li>
-        <li><span class="dot arm"></span><span data-i18n="rover.arm">Ramię</span><b id="leg-arm">—</b></li>
-      </ul>
+        <figure class="view">
+          <svg class="arm-view" id="arm-side" viewBox="0 -18 210 138" role="img"
+               data-i18n-aria="rover.armSide" aria-label="Ramię i kamera z boku">
+            <line class="arm-ground" x1="46" y1="107" x2="200" y2="107"/>
+
+            <rect class="arm-body" x="56" y="80" width="94" height="20" rx="5"/>
+            <circle class="arm-wheel" cx="70" cy="100" r="7"/>
+            <circle class="arm-wheel" cx="122" cy="100" r="7"/>
+            <rect class="arm-turret" x="116" y="56" width="24" height="24" rx="5"/>
+
+            <!-- Camera behind the arm, on a mast: only the side view can show
+                 the tilt, the pan is what the top view shows. -->
+            <line class="cam-mast-line" x1="64" y1="80" x2="64" y2="44"/>
+            <g id="cam-side" transform="rotate(0 64 44)">
+              <rect class="cam-body" x="54" y="37" width="20" height="14" rx="3"/>
+              <rect class="cam-lens" x="74" y="40" width="7" height="8" rx="2"/>
+            </g>
+
+            <line class="arm-ref" x1="128" y1="56" x2="184" y2="56"/>
+            <polyline class="arm-bones" id="arm-side-line" points="128,56 128,56 128,56"/>
+            <circle class="arm-joint" id="arm-elbow-dot" cx="128" cy="56" r="4"/>
+            <circle class="arm-joint" cx="128" cy="56" r="5.5"/>
+            <g class="arm-jaws" id="arm-side-gripper" transform="translate(128 56)">
+              <rect x="0" y="-6" width="9" height="4" rx="1.5"/>
+              <rect id="arm-side-jaw" x="0" y="2" width="9" height="4" rx="1.5"/>
+            </g>
+          </svg>
+          <figcaption data-i18n="rover.armSide">ramię i kamera z boku</figcaption>
+        </figure>
+      </div>
     </section>
 
     <section class="card status" aria-labelledby="h-status">
@@ -358,14 +388,13 @@
         <div><dt data-i18n="tele.ip">Adres</dt><dd id="t-ip">—</dd></div>
         <div><dt data-i18n="tele.net">Sieć</dt><dd id="t-ssid">—</dd></div>
         <div><dt data-i18n="tele.signal">Zasięg</dt><dd id="t-rssi">—</dd></div>
-        <div><dt data-i18n="tele.heap">Pamięć</dt><dd id="t-heap">—</dd></div>
-        <div><dt data-i18n="tele.disk">Dysk</dt><dd id="t-fs">—</dd></div>
-        <div><dt data-i18n="tele.cpu">CPU</dt><dd id="t-cpu">—</dd></div>
-        <div><dt data-i18n="tele.temp">Temperatura</dt><dd id="t-temp">—</dd></div>
+        <div><dt data-i18n="tele.uptime">Czas pracy</dt><dd id="t-uptime">—</dd></div>
+        <div title="Pamięć RAM dostępna dla programu: zajęta / całkowita. W układzie jest 520 kB, resztę rezerwuje system." data-i18n-title="tele.heapHelp"><dt data-i18n="tele.heap">Pamięć RAM</dt><dd id="t-heap">—</dd></div>
+        <div title="Pamięć flash w łaziku — tu leży ten panel, dlatego działa bez internetu." data-i18n-title="tele.diskHelp"><dt data-i18n="tele.disk">Pamięć flash</dt><dd id="t-fs">—</dd></div>
+        <div title="Ile czasu procesor poświęca pętli programu łazika. 0% — nie ma nic do roboty, 100% — nie ma ani chwili przerwy." data-i18n-title="tele.cpuHelp"><dt data-i18n="tele.cpu">Obciążenie CPU</dt><dd id="t-cpu">—</dd></div>
+        <div title="Czujnik temperatury wewnątrz procesora: pokazuje kilka stopni więcej niż powietrze i nie jest kalibrowany." data-i18n-title="tele.tempHelp"><dt data-i18n="tele.temp">Temperatura CPU</dt><dd id="t-temp">—</dd></div>
         <div><dt data-i18n="tele.clients">Podłączone panele</dt><dd id="t-clients">—</dd></div>
-        <div><dt data-i18n="tele.controller">Sterowanie</dt><dd id="t-control">—</dd></div>
-        <div><dt data-i18n="tele.distance">Odległość</dt><dd id="t-distance">—</dd></div>
-        <div><dt data-i18n="tele.bump">Zderzaki</dt><dd id="t-bump">—</dd></div>
+        <div id="row-volt" hidden title="Napięcie zasilania mierzone dzielnikiem na pinie ADC. Pojawia się dopiero wtedy, gdy łazik naprawdę je mierzy." data-i18n-title="tele.voltHelp"><dt data-i18n="tele.volt">Napięcie</dt><dd id="t-volt">—</dd></div>
         <div><dt data-i18n="tele.fw">Firmware</dt><dd id="t-fw">—</dd></div>
       </dl>
 
@@ -373,9 +402,6 @@
         <strong id="fault-text">—</strong>
         <button class="chip" id="fault-clear" type="button" data-i18n="drive.clear">Skasuj błąd</button>
       </div>
-
-      <h3 class="log-title" data-i18n="log.title">Dziennik</h3>
-      <ul class="log" id="log"></ul>
     </section>
   </div>
 </main>
@@ -420,7 +446,7 @@
         <input id="cam-snapshot" type="text" inputmode="url" autocomplete="off" spellcheck="false"
                data-i18n-ph="cam.snapshotPlaceholder" placeholder="192.168.1.42:81/capture">
       </label>
-      <p class="field-help" data-i18n="cam.snapshotHelp">Puste pole = adres powstanie ze strumienia przez dopisanie /capture. Zdjęcie zapisuje się w plikach przeglądarki.</p>
+      <p class="field-help" data-i18n="cam.snapshotHelp">Puste pole = adres powstanie ze strumienia przez dopisanie /capture. Zdjęcie zapisuje się jako plik na tym urządzeniu.</p>
       <label class="field">
         <span class="field-label" data-i18n="cam.audioLabel">Adres dźwięku (opcjonalnie)</span>
         <input id="cam-audio-url" type="text" inputmode="url" autocomplete="off" spellcheck="false"
@@ -499,12 +525,12 @@
 
     <section class="panel" data-panel="help">
       <ul class="help-list">
-        <li data-i18n="help.deadman">Jazda z pada wymaga trzymania LB, z klawiatury — Shift. Puszczenie natychmiast zatrzymuje napęd.</li>
+        <li data-i18n="help.deadman">Jazda z pada wymaga trzymania LB, z klawiatury — Shift. Puszczenie LB albo Shift natychmiast zatrzymuje napęd. Klawiatura: strzałki lub WASD jadą, Q i E obracają kamerę, L to światła, C kasuje błąd, Spacja to STOP.</li>
         <li data-i18n="help.stop">STOP (Start na padzie albo Spacja) zatrzaskuje błąd; trzeba go skasować, żeby znów uzbroić napęd.</li>
         <li data-i18n="help.watchdog">Jeśli panel przestanie wysyłać komendy na 0,3 s, łazik zatrzyma się sam.</li>
-        <li data-i18n="help.padscheme">Lewa gałka jedzie, prawa obraca kamerę. RB + lewa gałka porusza ramieniem, D-pad obraca bazę, LT/RT zamyka i otwiera chwytak.</li>
+        <li data-i18n="help.padscheme">Bez LB i RB gałki nic nie robią. LB: lewa gałka jedzie, prawa obraca kamerę. RB: oba analogi sterują ramieniem — lewa X baza, lewa Y bark, prawa X łokieć, prawa Y chwytak; D-pad też obraca bazę, a LT/RT ruszają chwytakiem. Przyciski (A światła, B kogut, Y kasowanie błędu, Start STOP) działają zawsze.</li>
         <li data-i18n="help.config">Ustawienia pada, adresy kamery i język zapisują się w łaziku, więc nowe urządzenie dostaje je automatycznie.</li>
-        <li data-i18n="help.link">ŁĄCZE pokazuje, czy panel gada z łazikiem; SIEĆ — czy łazik jest w domowym Wi-Fi, czy we własnym hotspocie.</li>
+        <li data-i18n="help.link">ŁĄCZE mówi, czy panel gada z łazikiem. ZASIĘG pokazuje, jak mocno łazik łapie Wi-Fi — liczby są ujemne, więc im bliżej zera, tym lepiej. PAD: czy panel widzi pada.</li>
       </ul>
     </section>
   </div>
@@ -518,6 +544,7 @@
       <button class="ghost" id="debug-pause" type="button" data-i18n="debug.pause">Pauza</button>
       <button class="ghost" id="debug-clear" type="button" data-i18n="debug.clear">Wyczyść</button>
       <button class="ghost" id="debug-copy" type="button" data-i18n="debug.copy">Kopiuj</button>
+      <button class="ghost" id="debug-export" type="button" data-i18n="debug.export">Eksport</button>
       <button class="icon-btn" id="debug-close" type="button" data-i18n-aria="settings.close" aria-label="Zamknij">&times;</button>
     </div>
   </header>
@@ -530,7 +557,6 @@
   </div>
 
   <ol class="debug-log" id="debug-log"></ol>
-  <p class="debug-foot" data-i18n="debug.hint">Kliknij ramkę, żeby rozwinąć JSON. W trybie „tylko zmiany" powtarzalne ramki zwijają się do licznika.</p>
 </dialog>
 
 <script src="i18n.js"></script>

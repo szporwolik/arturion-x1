@@ -95,11 +95,14 @@ keyboard or touch pad with a 300 ms command watchdog on the rover.
 
 The panel speaks Polish and English (switch in the top bar). The drive is armed
 only while a deadman input is held — LB on the gamepad or Shift on the keyboard
-— and STOP latches a fault. The layout is three columns: drive and manipulator on
-the left, the camera in the middle with its pan/tilt controls under the video,
-and the rover top view with telemetry on the right. The camera card also takes
-snapshots and plays the module's audio stream. Gamepad mapping, camera addresses
-and language are stored on the rover, so a new device starts fully configured.
+— and STOP latches a fault. The emergency stop in the status strip cuts the
+drive and blocks the arm whatever the pad is doing, and the fault has to be
+cleared on purpose before anything moves again. The layout is three columns:
+the drive, the camera pan/tilt sliders, the arm sliders and the log on the left,
+the image-and-sound card in the middle, and the rover drawings with telemetry on
+the right. The camera card also takes snapshots and plays the module's audio stream.
+Gamepad mapping, camera addresses and language are stored on the rover, so a new
+device starts fully configured.
 Web assets are minified and gzipped during the build, and the firmware uses a
 custom partition table so the application slot is 1.75 MB instead of 1.25 MB.
 

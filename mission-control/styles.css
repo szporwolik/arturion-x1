@@ -44,91 +44,32 @@ body {
     linear-gradient(180deg, #080c12 0%, #05080c 100%);
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* Safety bar --------------------------------------------------------------- */
-
+/* The header stays pinned while the dashboard scrolls. */
 .top-stack { position: sticky; top: 0; z-index: 30; }
 
-.safety {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 8px 18px;
-  border-bottom: 1px solid #402026;
-  background: linear-gradient(180deg, rgba(46, 16, 20, 0.94), rgba(22, 12, 16, 0.96));
-  flex-wrap: wrap;
+/* Simulation warning: a yellow frame around the panel plus a strip above the
+ * header, so nobody mistakes the numbers on screen for the real rover. */
+body[data-sim="true"]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  border: 2px solid rgba(242, 193, 78, 0.7);
+  box-shadow: inset 0 0 26px rgba(242, 193, 78, 0.1);
+  pointer-events: none;
+  z-index: 44;
 }
-.stop-main {
-  display: grid;
-  gap: 1px;
-  padding: 9px 26px 8px;
-  border-radius: 10px;
-  border: 1px solid #7c2c34;
-  background: linear-gradient(180deg, #3d1a20, #2a1216);
-  color: #ffb3b3;
-  text-align: center;
-  cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, transform 90ms ease;
-}
-.stop-main:hover { background: linear-gradient(180deg, #54232b, #33161c); border-color: #a63741; }
-.stop-main:active { transform: translateY(1px); }
-.stop-main:focus-visible { outline: 2px solid #ff8f8f; outline-offset: 2px; }
-.stop-word {
-  font-family: var(--mono);
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  line-height: 1.1;
-}
-.stop-sub {
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: rgba(255, 179, 179, 0.7);
-}
-.servo-state {
-  display: grid;
-  gap: 3px;
-  min-width: 104px;
-  padding: 6px 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: rgba(8, 13, 19, 0.7);
-}
-.servo-label {
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: #6d7d8e;
-}
-.servo-value {
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ok);
-}
-.servo-state[data-state="released"] .servo-value { color: var(--warn); }
-.safety-hint {
-  margin: 0 0 0 auto;
+.sim-badge {
+  padding: 3px 14px 4px;
+  border-bottom: 1px solid rgba(242, 193, 78, 0.45);
+  background: rgba(56, 45, 18, 0.96);
+  color: var(--warn);
   font-family: var(--mono);
   font-size: 10px;
-  letter-spacing: 0.04em;
-  color: #8a7c76;
-  text-align: right;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
 }
+.sim-badge[hidden] { display: none; }
 
 /* Debug frame log ---------------------------------------------------------- */
 
@@ -136,6 +77,7 @@ body {
   position: fixed;
   top: 122px;
   right: 16px;
+  left: auto;
   z-index: 40;
   width: min(680px, calc(100vw - 32px));
   max-height: min(72vh, 700px);
@@ -150,13 +92,19 @@ body {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 #debug-dialog[open] { display: grid; }
+#debug-dialog.dragging { box-shadow: 0 30px 70px rgba(0, 0, 0, 0.65); }
 .debug-head {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
 }
+#debug-dialog.dragging .debug-head { cursor: grabbing; }
+.debug-head button, .debug-head input { cursor: pointer; }
 .debug-head h2 {
   margin: 0;
   font-family: var(--mono);
@@ -197,51 +145,6 @@ body {
   line-height: 1.5;
   min-height: 120px;
 }
-.dbg-row {
-  display: grid;
-  grid-template-columns: 84px 12px 92px 52px 1fr;
-  gap: 6px;
-  padding: 2px 14px;
-  cursor: pointer;
-  border-left: 2px solid transparent;
-}
-.dbg-row:hover { background: rgba(120, 170, 210, 0.06); }
-.dbg-row[data-dir="tx"] { border-left-color: rgba(224, 122, 63, 0.55); }
-.dbg-row[data-dir="rx"] { border-left-color: rgba(120, 176, 214, 0.5); }
-.dbg-row[data-dir="drop"] { border-left-color: #a63741; }
-.dbg-row time { color: #56677a; }
-.dbg-dir { color: var(--accent); text-align: center; }
-.dbg-row[data-dir="rx"] .dbg-dir { color: var(--cool); }
-.dbg-type { color: var(--sand); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dbg-size { color: #56677a; text-align: right; }
-.dbg-body {
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #93a6b8;
-}
-.dbg-row.open .dbg-body {
-  white-space: pre-wrap;
-  grid-column: 1 / -1;
-  padding: 4px 0 6px;
-  color: #b9c8d6;
-}
-.debug-foot {
-  margin: 0;
-  padding: 8px 14px;
-  border-top: 1px solid var(--line-soft);
-  font-size: 10.5px;
-  color: #56677a;
-}
-.log-count {
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: rgba(184, 93, 54, 0.22);
-  color: #e6b08a;
-  font-size: 9.5px;
-}
 
 /* Top bar ------------------------------------------------------------------ */
 
@@ -272,7 +175,6 @@ body {
 .brand-motto {
   margin: 2px 0 0;
   font-size: 11px;
-  font-style: italic;
   letter-spacing: 0.02em;
   color: var(--accent);
   white-space: nowrap;
@@ -291,14 +193,14 @@ body {
 .topbar-center::after {
   content: "";
   height: 1px;
-  flex: 0 1 64px;
-  background: linear-gradient(90deg, transparent, var(--line), transparent);
+  flex: 0 1 72px;
+  background: linear-gradient(90deg, transparent, #2f4257 65%, #3d5570);
 }
 .topbar-center::after { transform: scaleX(-1); }
 .deck {
   margin: 0;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.24em;
   text-transform: uppercase;
   color: var(--dim);
@@ -334,6 +236,7 @@ body {
   color: var(--text);
   font-weight: 600;
   letter-spacing: 0.04em;
+  text-transform: uppercase;
   font-variant-numeric: tabular-nums;
 }
 .pill i {
@@ -345,8 +248,11 @@ body {
 .pill[data-state="ok"] i { background: var(--ok); box-shadow: 0 0 8px rgba(73, 215, 165, 0.55); }
 .pill[data-state="warn"] i { background: var(--warn); box-shadow: 0 0 8px rgba(242, 193, 78, 0.55); }
 .pill[data-state="bad"] i { background: var(--bad); box-shadow: 0 0 8px rgba(239, 83, 80, 0.55); }
-.pill.warn[data-state="bad"] b { color: var(--bad); }
-.pill.warn[data-state="warn"] b { color: var(--warn); }
+/* The value repeats the state in colour, so "dobry" and "bardzo zły" are
+ * readable at a glance from across the room. */
+.pill[data-state="ok"] b { color: var(--ok); }
+.pill[data-state="warn"] b { color: var(--warn); }
+.pill[data-state="bad"] b { color: var(--bad); }
 
 .topbar-tools { display: flex; align-items: center; gap: 8px; }
 
@@ -391,12 +297,26 @@ body {
 /* Status line -------------------------------------------------------------- */
 
 .statusline {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   max-width: 1680px;
   margin: 0 auto;
   padding: 10px 16px 0;
+}
+.status-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.status-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
 }
 .status-dot {
   width: 8px;
@@ -411,14 +331,50 @@ body {
 .status-text { margin: 0; font-size: 13px; color: #a9bccd; }
 .statusline[data-kind="bad"] .status-text { color: #ff9d9d; }
 .statusline[data-kind="active"] .status-text { color: var(--sand); }
-.status-hint {
-  margin-left: auto;
+/* Says out loud whether the motors and servos are live: green when they are
+ * locked out, red while a shoulder button holds them open. */
+.status-engines {
   font-family: var(--mono);
   font-size: 10px;
-  letter-spacing: 0.1em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #5c7186;
+  white-space: nowrap;
+  color: var(--ok);
 }
+.status-engines::before {
+  content: "●";
+  margin-right: 6px;
+  font-size: 8px;
+  vertical-align: 1px;
+  color: var(--ok);
+}
+.status-engines[data-live="true"] { color: #ff8f8f; }
+.status-engines[data-live="true"]::before { color: var(--bad); text-shadow: 0 0 8px rgba(239, 83, 80, 0.7); }
+
+/* Emergency stop, centred in the status strip. It turns into the fault-clear
+ * action while a fault is latched, so the way out is always in the same place. */
+.estop {
+  padding: 6px 18px;
+  border-radius: 8px;
+  border: 1px solid #7c2c34;
+  background: linear-gradient(180deg, #3d1a20, #2a1216);
+  color: #ffb3b3;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.estop:hover { background: linear-gradient(180deg, #54232b, #33161c); border-color: #a63741; }
+.estop[data-state="clear"] {
+  border-color: #8a6a24;
+  background: linear-gradient(180deg, #3a2f14, #241d0d);
+  color: var(--warn);
+}
+.estop[data-state="clear"]:hover { background: linear-gradient(180deg, #4b3d1a, #2e2510); }
 
 /* Buttons ------------------------------------------------------------------ */
 
@@ -448,11 +404,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .primary:hover { background: linear-gradient(180deg, #f09056, #c4692f); }
 .chip {
-  padding: 6px 10px;
+  padding: 7px 13px;
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.04em;
-  border-radius: 999px;
+  border-radius: 9px;
   color: var(--dim);
 }
 .chip.on {
@@ -476,9 +432,21 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .col { display: grid; gap: 16px; align-content: start; }
 
+/* The left column stretches to the height of the tallest column so the log card
+   can grow into the space the drive, camera and manipulator cards leave over,
+   instead of ending in a hole above the footer. */
+.col-left {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-self: stretch;
+  min-height: 0;
+}
+.card.logcard { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 150px; }
+.card.logcard .log { flex: 1 1 auto; min-height: 0; max-height: none; align-content: start; }
+
 /* Keep drive controls readable in the narrow left column. */
 .card.drive .duty,
-.card.drive .deadman,
 .card.cam .sliders,
 .card.manip .sliders { max-width: none; }
 
@@ -492,12 +460,27 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .card-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: 10px;
   margin-bottom: 12px;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--line-soft);
+}
+.card-head > .tag { margin-left: auto; }
+/* Live indicator in the card header: green while the part is locked out, red
+ * while a shoulder button has unlocked it. */
+.live-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 7px rgba(73, 215, 165, 0.45);
+  transition: background 120ms ease, box-shadow 120ms ease;
+}
+.card[data-live="true"] .live-dot {
+  background: var(--bad);
+  box-shadow: 0 0 9px rgba(239, 83, 80, 0.75);
 }
 .card-head h2 {
   margin: 0;
@@ -566,40 +549,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   background: linear-gradient(90deg, rgba(120, 176, 214, 0.3), var(--cool));
 }
 
-.deadman {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
-  margin-bottom: 12px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: rgba(8, 13, 19, 0.65);
-  font-size: 11.5px;
-  color: var(--dim);
-}
-.deadman-led {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #2b3d54;
-  flex: 0 0 auto;
-}
-.deadman[data-state="on"] {
-  border-color: #6b3a20;
-  background: rgba(184, 93, 54, 0.16);
-  color: var(--sand);
-}
-.deadman[data-state="on"] .deadman-led {
-  background: var(--accent);
-  box-shadow: 0 0 10px rgba(224, 122, 63, 0.7);
-}
-
 .aux { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
 /* Telemetry ---------------------------------------------------------------- */
 
-.readouts { margin: 0; display: grid; gap: 7px; }
+.readouts { margin: 0; display: grid; gap: 6px; }
 .readouts > div {
   display: flex;
   align-items: baseline;
@@ -641,21 +595,12 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .fault strong { flex: 1 1 auto; text-transform: uppercase; }
 
-.log-title {
-  margin: 16px 0 6px;
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
 .log {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: 4px;
-  max-height: 132px;
   overflow: auto;
   font-family: var(--mono);
   font-size: 10.5px;
@@ -672,6 +617,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .log li.bad { color: #ff9d9d; }
 
 /* Camera ------------------------------------------------------------------- */
+
+/* The image-and-sound card stretches with the page row and hands most of the
+   spare height to the video frame (a 4:3 camera fills a taller box better than
+   a 16:9 one), the rest to the audio plots, so all three columns end on the
+   same line. */
+.card.video { display: flex; flex-direction: column; align-self: stretch; }
+.card.video .frame { flex: 3 1 auto; max-height: none; }
+.card.video .cam-scope { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(82px, 1fr); }
+.card.video .cam-scope .scope { grid-template-rows: 1fr auto; }
+.card.video .cam-scope .scope canvas { height: 100%; max-height: 120px; }
 
 .frame {
   position: relative;
@@ -759,6 +714,20 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
 }
 .hud-title i { font-style: normal; color: rgba(224, 122, 63, 0.95); }
+/* Pan/tilt readout over the top-right corner: the servos move the picture, so
+   the numbers belong where the picture is. */
+.hud-cam {
+  position: absolute;
+  right: 42px;
+  top: 10px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: rgba(222, 217, 200, 0.8);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+}
 .hud-time {
   position: absolute;
   right: 42px;
@@ -861,6 +830,15 @@ input[type="text"]:focus, select:focus {
 .img-scope .scope canvas { height: 58px; }
 .img-scope[data-state="live"] .scope-idle { display: none; }
 
+/* Signal plot -------------------------------------------------------------- */
+
+.sig-scope {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.scope.sig-scope canvas { height: 92px; }
+
 /* Audio scope -------------------------------------------------------------- */
 
 .cam-scope {
@@ -892,34 +870,83 @@ input[type="text"]:focus, select:focus {
 }
 .scope figcaption {
   font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.16em;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #4f6072;
+  color: #6d8296;
 }
 .scope-idle { grid-column: 1 / -1; margin: 0; }
-.cam-scope[data-state="live"] .scope-idle { display: none; }
 
-/* Rover top view ----------------------------------------------------------- */
+/* Rover views -------------------------------------------------------------- */
+.views { display: grid; gap: 10px; }
+.view { margin: 0; display: grid; gap: 4px; }
+.view figcaption {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #6b7f95;
+}
 .rover-view {
   display: block;
   width: 100%;
-  max-height: 340px;
-  margin: 0 auto 10px;
+  max-height: 262px;
+  margin: 0 auto;
 }
+.arm-view {
+  display: block;
+  width: 100%;
+  max-height: 154px;
+}
+.arm-ground { stroke: #243244; stroke-width: 1.5; stroke-dasharray: 6 4; }
+.arm-body { fill: #101b26; stroke: #2b3d54; stroke-width: 1.5; }
+.arm-wheel { fill: #0a121a; stroke: #4a5b70; stroke-width: 1.5; }
+.arm-turret { fill: #16212e; stroke: #2b3d54; stroke-width: 1.5; }
+.cam-mast { fill: none; stroke: rgba(222, 217, 200, 0.32); stroke-width: 1.4; stroke-dasharray: 4 4; }
+.cam-mast-line { stroke: rgba(222, 217, 200, 0.45); stroke-width: 2; stroke-linecap: round; }
+.cam-shadow { fill: rgba(0, 0, 0, 0.45); stroke: none; }
+.cam-body { fill: #16212e; stroke: rgba(222, 217, 200, 0.85); stroke-width: 1.6; }
+.cam-lens { fill: rgba(222, 217, 200, 0.95); stroke: none; }
+.cam-glass { fill: #0b1218; stroke: none; }
 
-.rover-view .axis-label {
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.3em;
-  fill: #4f6072;
+/* Live highlights: whatever a shoulder button has unlocked lights up in the
+   accent colour, so the drawing answers "what is live right now?". */
+.card.rover[data-live="drive"] .wheel.driven .wheel-body { stroke: var(--accent); stroke-width: 2; }
+.card.rover[data-live="drive"] .wheel.driven { filter: drop-shadow(0 0 6px rgba(224, 122, 63, 0.55)); }
+.card.rover[data-live="drive"] .arm-wheel { stroke: var(--accent); }
+.card.rover[data-live="drive"] #camera-marker .cam-body,
+.card.rover[data-live="drive"] #cam-side .cam-body { stroke: var(--accent); stroke-width: 2; }
+.card.rover[data-live="drive"] #camera-marker .cam-lens,
+.card.rover[data-live="drive"] #cam-side .cam-lens { fill: var(--accent); }
+.card.rover[data-live="drive"] #camera-marker,
+.card.rover[data-live="drive"] #cam-side { filter: drop-shadow(0 0 6px rgba(224, 122, 63, 0.5)); }
+.card.rover[data-live="arm"] #arm-line,
+.card.rover[data-live="arm"] .arm-bones { stroke: #ff9a55; stroke-width: 5; }
+.card.rover[data-live="arm"] .arm-joint,
+.card.rover[data-live="arm"] .arm circle { stroke: #ff9a55; }
+.card.rover[data-live="arm"] #gripper rect,
+.card.rover[data-live="arm"] .arm-jaws rect { fill: #ff9a55; }
+.card.rover[data-live="arm"] .arm-turret { stroke: var(--accent); }
+.card.rover[data-live="arm"] .arm,
+.card.rover[data-live="arm"] .arm-bones,
+.card.rover[data-live="arm"] .arm-jaws { filter: drop-shadow(0 0 6px rgba(224, 122, 63, 0.55)); }
+.arm-ref { stroke: #2b3d54; stroke-width: 1.2; stroke-dasharray: 3 4; }
+.arm-bones {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
+.arm-joint { fill: #0c141d; stroke: var(--accent); stroke-width: 2; }
+.arm-jaws rect { fill: var(--accent); }
+
 .rover-view .wheel .wheel-body {
   fill: #0a121a;
   stroke: #2b3d54;
   stroke-width: 1.5;
 }
-.rover-view .wheel.free .wheel-body { stroke-dasharray: 4 3; stroke: #243244; }
+.rover-view .wheel.free .wheel-body { fill: none; stroke-dasharray: 4 3; stroke: #3a4b5f; }
 .rover-view .wheel.driven .wheel-body { stroke: #4a5b70; }
 .rover-view .wheel-fill { stroke: none; }
 
@@ -939,12 +966,12 @@ input[type="text"]:focus, select:focus {
 }
 .sonar-read {
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   letter-spacing: 0.08em;
   fill: var(--sand);
   paint-order: stroke;
   stroke: rgba(6, 10, 15, 0.85);
-  stroke-width: 2.4px;
+  stroke-width: 2.6px;
 }
 .bump {
   fill: #0a121a;
@@ -956,39 +983,6 @@ input[type="text"]:focus, select:focus {
   fill: #c9553a;
   stroke: #f0a96e;
 }
-
-.legend {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--dim);
-}
-.legend li {
-  display: grid;
-  grid-template-columns: 12px 96px 1fr;
-  align-items: center;
-  gap: 8px;
-}
-.legend b {
-  color: var(--sand);
-  font-weight: 600;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #2b3d54;
-}
-.dot[data-state="ok"] { background: var(--accent); box-shadow: 0 0 8px rgba(224, 122, 63, 0.55); }
-.dot[data-state="back"] { background: var(--cool); box-shadow: 0 0 8px rgba(120, 176, 214, 0.55); }
-.dot.cam { background: #ded9c8; }
-.dot.arm { background: var(--accent-2); }
 
 /* Manipulator -------------------------------------------------------------- */
 
@@ -1229,39 +1223,37 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
   .topbar-center { gap: 10px; }
   .topbar-center::before,
   .topbar-center::after { flex-basis: 40px; }
-  .deck { font-size: 9.5px; letter-spacing: 0.15em; }
-}
-
-@media (max-width: 1600px) {
-  /* Give the deck line the space the decorative rules were using. */
-  .topbar-center::before,
-  .topbar-center::after { display: none; }
-}
-
-@media (max-width: 1400px) {
-  .topbar-center { display: none; }
 }
 
 @media (max-width: 1240px) {
   .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .card.video { grid-column: 1 / -1; order: -1; }
+  .topbar-center { display: none; }
 }
 
 @media (max-width: 820px) {
   .grid { grid-template-columns: 1fr; padding: 10px; }
   .top-stack { position: static; }
+  /* The status strip becomes a column: the emergency stop gets the full width,
+   * which is the easiest thing to hit on a phone. */
+  .statusline { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .status-right { justify-content: flex-start; }
+  .estop { width: 100%; padding: 9px 18px; font-size: 11px; }
   #debug-dialog { top: 10px; right: 10px; left: 10px; width: auto; max-height: 80vh; }
   .topbar { gap: 10px; padding: 10px 12px; }
   .pills { margin-left: 0; width: 100%; justify-content: flex-start; }
-  .status-hint { display: none; }
-  .safety-hint { display: none; }
   .frame { aspect-ratio: 4 / 3; }
+  /* On a narrow frame the pan/tilt readout wins over the brand watermark: the
+     number is live data, the brand is already in the page header. */
+  .hud-title { display: none; }
+  .hud-cam { font-size: 9.5px; letter-spacing: 0.04em; }
   .map-grid { grid-template-columns: 1fr; }
   .pad-monitor { grid-template-columns: 1fr; }
-  .legend li { grid-template-columns: 12px 88px 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+
 

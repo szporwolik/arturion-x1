@@ -41,26 +41,22 @@ const el = (id) => document.getElementById(id);
 
 const els = {
   link: el('pill-link'),
-  net: el('pill-net'),
   signal: el('pill-signal'),
-  uptime: el('pill-uptime'),
   padPill: el('pill-pad'),
-  armPill: el('pill-arm'),
   statusline: el('statusline'),
   statusText: el('status-text'),
-  statusHint: el('status-hint'),
-  driveSource: el('drive-source'),
-  deadmanBox: el('deadman-box'),
-  deadmanText: document.querySelector('.deadman-text'),
+  statusEngines: el('status-engines'),
+  cardDrive: el('card-drive'), cardCam: el('card-cam'), cardManip: el('card-manip'), cardRover: el('card-rover'),
+  estopBtn: el('btn-estop'),
+  simBadge: el('sim-badge'),
+
   barLeft: el('bar-left'), valLeft: el('val-left'),
   barRight: el('bar-right'), valRight: el('val-right'),
   barThrottle: el('bar-throttle'), valThrottle: el('val-throttle'),
   barSteer: el('bar-steer'), valSteer: el('val-steer'),
-  stop: el('btn-stop'),
-  servoBox: el('servo-box'), servoState: el('servo-state'),
   debugBtn: el('btn-debug'), debugDialog: el('debug-dialog'), debugLog: el('debug-log'),
   debugStats: el('debug-stats'), debugPause: el('debug-pause'), debugClear: el('debug-clear'),
-  debugCopy: el('debug-copy'), debugClose: el('debug-close'), debugFilter: el('debug-filter'),
+  debugCopy: el('debug-copy'), debugExport: el('debug-export'), debugClose: el('debug-close'), debugFilter: el('debug-filter'),
   debugTx: el('debug-tx'), debugRx: el('debug-rx'), debugChanges: el('debug-changes'),
   clear: el('btn-clear'),
   camState: el('cam-state'), cam: el('cam'), camEmpty: el('cam-empty'),
@@ -71,26 +67,28 @@ const els = {
   snapshotBtn: el('btn-snapshot'), audioBtn: el('btn-audio'),
   audioVolume: el('audio-volume'), audioState: el('audio-state'), audio: el('cam-audio'),
   hudTime: el('hud-time'),
+  hudCam: el('hud-cam'),
   scope: el('cam-scope'), scopeImage: el('scope-image'), scopeFft: el('scope-fft'), scopeOsc: el('scope-osc'),
   imgScope: el('img-scope'), scopeHist: el('scope-hist'), scopeMotion: el('scope-motion'),
   capHist: el('cap-hist'), capMotion: el('cap-motion'),
+  scopeSignal: el('scope-signal'), capSignal: el('cap-signal'),
   configState: el('config-state'),
   telemSource: el('telemetry-source'),
   tIp: el('t-ip'), tSsid: el('t-ssid'), tRssi: el('t-rssi'), tHeap: el('t-heap'),
   tFs: el('t-fs'), tCpu: el('t-cpu'), tTemp: el('t-temp'),
-  tClients: el('t-clients'), tControl: el('t-control'), tDistance: el('t-distance'),
-  tBump: el('t-bump'), tFw: el('t-fw'),
+  tClients: el('t-clients'), tVolt: el('t-volt'), rowVolt: el('row-volt'),
+  tFw: el('t-fw'), tUptime: el('t-uptime'),
   faultBanner: el('fault-banner'), faultText: el('fault-text'), faultClear: el('fault-clear'),
   log: el('log'),
-  roverState: el('rover-state'),
+  roverState: null,
   armLine: el('arm-line'), gripper: el('gripper'), gripperJaw: el('gripper-jaw'),
+  armSideLine: el('arm-side-line'), armElbowDot: el('arm-elbow-dot'),
+  armSideGripper: el('arm-side-gripper'), armSideJaw: el('arm-side-jaw'),
+  camSide: el('cam-side'),
   cameraMarker: el('camera-marker'),
   wheelRlFill: el('wheel-rl-fill'), wheelRrFill: el('wheel-rr-fill'),
   sonarCone: el('sonar-cone'), sonarLabel: el('sonar-label'),
   bumpers: ['bump-fl', 'bump-fr', 'bump-rl', 'bump-rr'].map((id) => el(id)),
-  dotRl: el('dot-rl'), dotRr: el('dot-rr'),
-  legRl: el('leg-rl'), legRr: el('leg-rr'),
-  legCam: el('leg-cam'), legArm: el('leg-arm'),
   settingsBtn: el('btn-settings'), settingsDialog: el('settings-dialog'),
   settingsClose: el('settings-close'),
   roverHost: el('rover-host'), roverDetected: el('rover-detected'),
@@ -188,6 +186,13 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const applyDeadzone = (v, dz) => (Math.abs(v) < dz ? 0 : (v - Math.sign(v) * dz) / (1 - dz));
 const pct = (v) => `${Math.round(v * 100)}%`;
 const signed = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
+
+// Short pan/tilt readout: it sits in the corner of the video and inside every
+// saved snapshot, so it has to stay one line.
+function cameraPoseText() {
+  return `${t('cam.posePan', { value: pct(state.servos[SERVO_PAN]) })}`
+    + ` · ${t('cam.poseTilt', { value: pct(state.servos[SERVO_TILT]) })}`;
+}
 
 /* ------------------------------------------------------------------ logging */
 
@@ -654,13 +659,71 @@ function wireClear() {
   wireRenderStats();
 }
 
-function wireCopy() {
-  const text = wire.frames
+// One line per frame, exactly what the frame log shows and filters. Both copy
+// and export use this, so the two never drift apart.
+function wireText() {
+  return wire.frames
     .filter((frame) => wireMatches(frame))
     .map((frame) => `${frame.at.toISOString()} ${frame.dir === 'tx' ? '→' : frame.dir === 'rx' ? '←' : '×'} ${frame.raw}`)
     .join('\n');
-  if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
-  log(t('debug.copied', { count: wire.frames.length }));
+}
+
+function wireFileText() {
+  const head = `ARTURION-X1 frame log · ${isoStamp()} · ${state.host || 'no host'}`
+    + ` · ${wire.frames.length} frames (${wire.dropped} dropped)`;
+  return `${head}\n\n${wireText()}\n`;
+}
+
+// The rover serves this panel over plain HTTP, where navigator.clipboard does
+// not exist at all (it needs a secure context), so fall back to the selection
+// trick: a temporary textarea, select, execCommand('copy'), clean up.
+async function copyText(text) {
+  if (!text) return false;
+  if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* permissions or a headless browser: try the old way */
+    }
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+  const selection = document.getSelection();
+  let previous = null;
+  if (selection && selection.rangeCount) previous = selection.getRangeAt(0);
+  document.body.append(area);
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  area.remove();
+  if (previous && selection) {
+    selection.removeAllRanges();
+    selection.addRange(previous);
+  }
+  return ok;
+}
+
+async function wireCopy() {
+  const count = wire.frames.filter((frame) => wireMatches(frame)).length;
+  const ok = await copyText(wireText());
+  if (ok) log(t('debug.copied', { count }));
+  else log(t('debug.copyFailed'), 'warn');
+}
+
+function wireExport() {
+  const count = wire.frames.filter((frame) => wireMatches(frame)).length;
+  const name = `arturion-frames-${isoStamp().replace('T', '-').replace(/:/g, '')}.txt`;
+  saveBlob(new Blob([wireFileText()], { type: 'text/plain;charset=utf-8' }), name);
+  log(t('debug.exported', { count, file: name }));
 }
 
 function renderDebugLabels() {
@@ -688,12 +751,14 @@ function setupDebug() {
   // Console handle for hands-on debugging: arturion.send({type:'ping'}) etc.
   window.arturion = { state, wire, send, connect, setServo, adjustServo, isoStamp };
 
+
   els.debugBtn.addEventListener('click', () => {
     if (els.debugDialog.open) {
       els.debugDialog.close();
       return;
     }
     els.debugDialog.show();
+    placeSavedDebugPos();
     renderDebugLog();
   });
   els.debugClose.addEventListener('click', () => els.debugDialog.close());
@@ -705,6 +770,7 @@ function setupDebug() {
   });
   els.debugClear.addEventListener('click', wireClear);
   els.debugCopy.addEventListener('click', wireCopy);
+  els.debugExport.addEventListener('click', wireExport);
   els.debugFilter.addEventListener('input', () => {
     wire.filter = els.debugFilter.value.trim();
     wireRefilter();
@@ -720,6 +786,66 @@ function setupDebug() {
   els.debugChanges.addEventListener('change', () => {
     wire.onlyChanges = els.debugChanges.checked;
     wire.lastSignature = '';
+  });
+}
+
+/* -------------------------------------------------------- debug window drag */
+
+// The frame log is dragged by its title bar. The position is remembered per
+// browser and clamped so the title bar always stays reachable.
+function clampDebugPos(x, y) {
+  const rect = els.debugDialog.getBoundingClientRect();
+  const maxX = Math.max(0, window.innerWidth - rect.width);
+  const maxY = Math.max(0, window.innerHeight - 44);
+  return { x: Math.min(Math.max(0, x), maxX), y: Math.min(Math.max(0, y), maxY) };
+}
+
+function moveDebugDialog(x, y) {
+  const pos = clampDebugPos(x, y);
+  els.debugDialog.style.left = `${pos.x}px`;
+  els.debugDialog.style.top = `${pos.y}px`;
+  els.debugDialog.style.right = 'auto';
+}
+
+function placeSavedDebugPos() {
+  const saved = store.get('debug.pos', null);
+  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) moveDebugDialog(saved.x, saved.y);
+}
+
+function setupDebugDrag() {
+  const bar = els.debugDialog.querySelector('.debug-head');
+  if (!bar) return;
+  let drag = null;
+
+  bar.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || event.target.closest('button, input, a')) return;
+    const rect = els.debugDialog.getBoundingClientRect();
+    drag = { dx: event.clientX - rect.left, dy: event.clientY - rect.top };
+    bar.setPointerCapture(event.pointerId);
+    els.debugDialog.classList.add('dragging');
+    event.preventDefault();
+  });
+
+  bar.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    moveDebugDialog(event.clientX - drag.dx, event.clientY - drag.dy);
+  });
+
+  const stop = (event) => {
+    if (!drag) return;
+    drag = null;
+    els.debugDialog.classList.remove('dragging');
+    if (bar.hasPointerCapture(event.pointerId)) bar.releasePointerCapture(event.pointerId);
+    const rect = els.debugDialog.getBoundingClientRect();
+    store.set('debug.pos', { x: Math.round(rect.left), y: Math.round(rect.top) });
+  };
+  bar.addEventListener('pointerup', stop);
+  bar.addEventListener('pointercancel', stop);
+
+  window.addEventListener('resize', () => {
+    if (!els.debugDialog.open || !els.debugDialog.style.left) return;
+    const rect = els.debugDialog.getBoundingClientRect();
+    moveDebugDialog(rect.left, rect.top);
   });
 }
 
@@ -811,17 +937,20 @@ function applyTelemetry(tm) {
 
   els.tIp.textContent = tm.ip || '—';
   els.tSsid.textContent = tm.ssid || '—';
-  els.tRssi.textContent = Number.isFinite(tm.rssi) && tm.rssi !== 0 ? `${tm.rssi} dBm` : '—';
+  const level = signalLevel(Number(tm.rssi));
+  els.tRssi.textContent = level ? `${t(level.key)} · ${tm.rssi} dBm` : '—';
   els.tHeap.textContent = usageText(tm.heap);
   els.tFs.textContent = usageText(tm.fs);
   els.tCpu.textContent = Number.isFinite(tm.cpu) ? `${Math.round(tm.cpu)}%` : '—';
+  els.tUptime.textContent = Number.isFinite(tm.uptime) ? formatUptime(tm.uptime) : '—';
   els.tTemp.textContent = Number.isFinite(tm.temp) ? `${tm.temp.toFixed(1)} °C` : t('value.noSensor');
   els.tClients.textContent = Number.isFinite(tm.clients) ? String(tm.clients) : '—';
-  els.tControl.textContent = Number.isFinite(tm.control) && tm.control >= 0 ? `#${tm.control}` : t('value.none');
-  els.tDistance.textContent = tm.distance == null ? t('value.noSensor') : `${tm.distance} cm`;
-  els.tBump.textContent = Array.isArray(tm.bump)
-    ? (tm.bump.some(Boolean) ? t('value.contact') : t('value.clear'))
-    : t('value.noSensor');
+  // Voltage only shows up once the rover has a divider on an ADC pin; until
+  // then the firmware sends null and the row stays out of the card.
+  const volt = Number(tm.volt);
+  const hasVolt = tm.volt !== null && tm.volt !== undefined && Number.isFinite(volt);
+  els.rowVolt.hidden = !hasVolt;
+  els.tVolt.textContent = hasVolt ? `${volt.toFixed(2)} V` : '—';
   els.tFw.textContent = tm.fw || '—';
 
   els.telemSource.textContent = t('tele.live');
@@ -846,11 +975,24 @@ function formatUptime(seconds) {
   return `${s}s`;
 }
 
+// Five plain-language steps instead of a decibel number: a child understands
+// "słaby" and the colour long before they understand -85 dBm.
+const SIGNAL_LEVELS = [
+  { lo: -55, hi: -30, key: 'signal.veryGood', kind: 'ok', colour: '#3ecf8e', tint: 'rgba(62, 207, 142, 0.09)' },
+  { lo: -65, hi: -55, key: 'signal.good', kind: 'ok', colour: '#9ecb4a', tint: 'rgba(158, 203, 74, 0.08)' },
+  { lo: -75, hi: -65, key: 'signal.mid', kind: 'warn', colour: '#f2c14e', tint: 'rgba(242, 193, 78, 0.08)' },
+  { lo: -85, hi: -75, key: 'signal.bad', kind: 'warn', colour: '#ef8a3c', tint: 'rgba(239, 138, 60, 0.08)' },
+  { lo: -95, hi: -85, key: 'signal.veryBad', kind: 'bad', colour: '#ef5350', tint: 'rgba(239, 83, 80, 0.09)' },
+];
+
+function signalLevel(rssi) {
+  if (!Number.isFinite(rssi) || rssi === 0) return null;
+  return SIGNAL_LEVELS.find((level) => rssi >= level.lo) || SIGNAL_LEVELS[SIGNAL_LEVELS.length - 1];
+}
+
 function signalKind(rssi) {
-  if (!Number.isFinite(rssi) || rssi === 0) return 'off';
-  if (rssi > -67) return 'ok';
-  if (rssi > -80) return 'warn';
-  return 'bad';
+  const level = signalLevel(rssi);
+  return level ? level.kind : 'off';
 }
 
 /* ---------------------------------------------------------------- rendering */
@@ -865,25 +1007,13 @@ function renderPills() {
   setPill(els.link, 'pill.link', t(linkKey), linkKind,
     state.host ? `${t('rover.addrLabel')}: ${state.host}` : t('log.noAddress'));
 
-  if (online && tm.mode) {
-    setPill(els.net, 'pill.net', t(tm.mode === 'ap' ? 'value.net.hotspot' : 'value.net.router'),
-      'ok', tm.ssid || '');
-  } else {
-    setPill(els.net, 'pill.net', '—', 'off', '');
-  }
-
   const rssi = online ? tm.rssi : 0;
-  setPill(els.signal, 'pill.signal',
-    Number.isFinite(rssi) && rssi !== 0 ? `${rssi} dBm` : '—',
-    online ? signalKind(rssi) : 'off', '');
-
-  setPill(els.uptime, 'pill.uptime', online ? formatUptime(tm.uptime) : '—', online ? 'ok' : 'off', '');
+  const level = signalLevel(rssi);
+  setPill(els.signal, 'pill.signal', level ? t(level.key) : '—',
+    level ? level.kind : 'off', level ? `${rssi} dBm` : '');
 
   setPill(els.padPill, 'pill.pad', state.padName || t('pad.none'), state.pad ? 'ok' : 'off',
     state.pad ? state.pad.id : t('pad.waiting'));
-
-  setPill(els.armPill, 'pill.armed', t(state.armed ? 'value.armed.armed' : 'value.armed.safe'),
-    state.armed ? 'warn' : 'off', '');
 }
 
 function renderFault() {
@@ -900,7 +1030,19 @@ function renderStatus() {
   let kind = '';
   let vars;
 
-  if (state.fault) {
+  // Anything that is not the live rover is a simulation: the drive, the arm and
+  // the readouts all come from the panel itself, so say it out loud.
+  const sim = state.status !== 'online';
+  document.body.dataset.sim = sim ? 'true' : 'false';
+  els.simBadge.hidden = !sim;
+
+  const faulted = !!state.fault;
+  els.estopBtn.dataset.state = faulted ? 'clear' : 'stop';
+  const estopLabel = faulted ? t('drive.clear') : t('estop.label');
+  if (els.estopBtn.textContent !== estopLabel) els.estopBtn.textContent = estopLabel;
+  els.estopBtn.title = t(faulted ? 'estop.hintClear' : 'estop.hint');
+
+  if (faulted) {
     key = 'status.fault';
     kind = 'bad';
     vars = { reason: faultReason(state.fault) };
@@ -925,37 +1067,34 @@ function renderStatus() {
   const text = t(key, vars);
   if (els.statusText.textContent !== text) els.statusText.textContent = text;
 
-  let hint = '';
-  if (state.status === 'online' && state.padName) hint = t('status.hint.pad', { name: state.padName });
-  else if (state.status === 'online' && state.input.source === 'keyboard') hint = t('status.hint.keys');
-  els.statusHint.textContent = hint;
-
-  els.driveSource.textContent = t(`drive.input.${state.armed ? state.input.source : 'idle'}`);
-  els.deadmanBox.dataset.state = activeDeadman() ? 'on' : 'off';
-  const deadmanText = t(activeDeadman() ? 'drive.deadmanHeld' : 'drive.deadman');
-  if (els.deadmanText.textContent !== deadmanText) els.deadmanText.textContent = deadmanText;
+  // LB unlocks drive and camera (left stick drives, right stick aims), RB
+  // unlocks the arm. One flag drives the strip, the three card dots and the
+  // highlights on the rover drawings, so they can never disagree.
+  const driveLive = activeDeadman();
+  const armLive = isArmModeHeld();
+  const enginesLive = driveLive || armLive;
+  const enginesText = t(enginesLive ? 'status.enginesOn' : 'status.enginesOff');
+  if (els.statusEngines.textContent !== enginesText) els.statusEngines.textContent = enginesText;
+  els.statusEngines.dataset.live = enginesLive ? 'true' : 'false';
+  els.cardDrive.dataset.live = driveLive ? 'true' : 'false';
+  els.cardCam.dataset.live = driveLive ? 'true' : 'false';
+  els.cardManip.dataset.live = armLive ? 'true' : 'false';
+  els.cardRover.dataset.live = armLive ? 'arm' : (driveLive ? 'drive' : 'none');
 }
 
-function setWheelFill(fillEl, dotEl, duty) {
+function setWheelFill(fillEl, duty) {
   const magnitude = Math.abs(clamp(duty, -1, 1));
   const height = Math.max(0.5, magnitude * 17);
   if (duty >= 0) {
-    fillEl.setAttribute('y', String(233 - height));
+    fillEl.setAttribute('y', String(225 - height));
     fillEl.setAttribute('height', String(height));
     fillEl.setAttribute('fill', '#e07a3f');
   } else {
-    fillEl.setAttribute('y', '233');
+    fillEl.setAttribute('y', '225');
     fillEl.setAttribute('height', String(height));
     fillEl.setAttribute('fill', '#78b0d6');
   }
   fillEl.style.opacity = magnitude > 0.01 ? '0.95' : '0.25';
-  if (dotEl) dotEl.dataset.state = magnitude > 0.01 ? (duty >= 0 ? 'ok' : 'back') : 'off';
-}
-
-function wheelText(duty, armed) {
-  if (!armed) return t('rover.disarmed');
-  if (Math.abs(duty) < 0.02) return t('rover.holding');
-  return t(duty > 0 ? 'rover.driving' : 'rover.reverse', { value: pct(Math.abs(duty)) });
 }
 
 function renderSensors(tm) {
@@ -986,10 +1125,61 @@ function renderSensors(tm) {
 }
 
 function sonarCone(reach) {
-  const back = 80 - (10 + 18 * reach);
-  const spread = 8 + 14 * reach;
+  // The HC-SR04 listens in a cone roughly 15 degrees off its axis, so the far
+  // edge is barely wider than the two transducers: a narrow beam, not a fan.
+  const length = 10 + 18 * reach;
+  const back = 80 - length;
+  const spread = 0.27 * length;
   return `M149 80 L171 80 L${(160 + spread).toFixed(1)} ${back.toFixed(1)} `
     + `L${(160 - spread).toFixed(1)} ${back.toFixed(1)} Z`;
+}
+
+// The side view is the one that explains the arm: the top view shows where it
+// points, this one shows how the joints bend, which is what the sliders do.
+// The turret sits forward (the arm is in front on this rover) and the camera
+// hangs on a mast at the back, so pan stays a top-view thing and only tilt is
+// drawn here.
+const ARM_SIDE = { x: 128, y: 56, upper: 40, fore: 30 };
+
+function renderArmSide() {
+  const shoulder = state.servos[SERVO_SHOULDER];
+  const elbow = state.servos[SERVO_ELBOW];
+  const grip = state.servos[SERVO_GRIPPER];
+
+  // Angles are measured from "straight up" and grow clockwise, matching the
+  // step() helper used by the top view: 90 deg points to the right. The
+  // shoulder stops before the arm can swing through the deck, and the forearm
+  // is drawn resting on the deck instead of passing through it - the drawing
+  // shows a real mechanical limit, not an idealised robot.
+  const DECK_Y = 76;
+  const a1 = 20 + shoulder * 90;
+  const a2 = a1 + (elbow - 0.5) * 140;
+  const rad = (deg) => (deg * Math.PI) / 180;
+  const step = (point, angle, length) => ({
+    x: point.x + Math.sin(rad(angle)) * length,
+    y: point.y - Math.cos(rad(angle)) * length,
+  });
+
+  const p1 = step(ARM_SIDE, a1, ARM_SIDE.upper);
+  const fore = step(p1, a2, ARM_SIDE.fore);
+  const p2 = fore.y > DECK_Y
+    ? { x: p1.x + (fore.x - p1.x) * ((DECK_Y - p1.y) / (fore.y - p1.y)), y: DECK_Y }
+    : fore;
+  const foreDeg = (Math.atan2(p2.x - p1.x, -(p2.y - p1.y)) * 180) / Math.PI;
+
+  els.armSideLine.setAttribute('points', `${ARM_SIDE.x},${ARM_SIDE.y} `
+    + `${p1.x.toFixed(1)},${p1.y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`);
+  els.armElbowDot.setAttribute('cx', p1.x.toFixed(1));
+  els.armElbowDot.setAttribute('cy', p1.y.toFixed(1));
+  els.armSideGripper.setAttribute('transform',
+    `translate(${p2.x.toFixed(1)} ${p2.y.toFixed(1)}) rotate(${(foreDeg - 90).toFixed(1)})`);
+  els.armSideJaw.setAttribute('y', String((2 + (1 - grip) * 5).toFixed(1)));
+  // The camera hangs on a mast behind the arm; its tilt is the one thing only
+  // the side view can show.
+  if (els.camSide) {
+    const tiltDeg = (state.servos[SERVO_TILT] - 0.5) * 100;
+    els.camSide.setAttribute('transform', `rotate(${tiltDeg.toFixed(1)} 64 44)`);
+  }
 }
 
 function renderRover() {
@@ -999,47 +1189,47 @@ function renderRover() {
   const left = armed ? (online && tm ? tm.left || 0 : state.simDuty.left) : 0;
   const right = armed ? (online && tm ? tm.right || 0 : state.simDuty.right) : 0;
 
-  setWheelFill(els.wheelRlFill, els.dotRl, left);
-  setWheelFill(els.wheelRrFill, els.dotRr, right);
-  els.legRl.textContent = wheelText(left, armed);
-  els.legRr.textContent = wheelText(right, armed);
+  setWheelFill(els.wheelRlFill, left);
+  setWheelFill(els.wheelRrFill, right);
 
   renderSensors(online ? tm : null);
 
   const pan = state.servos[SERVO_PAN];
   const tilt = state.servos[SERVO_TILT];
   const panDeg = (pan - 0.5) * 120;                 // -60..60 deg, front is up
-  els.cameraMarker.setAttribute('transform', `rotate(${panDeg.toFixed(1)} 160 118)`);
-  els.legCam.textContent = `${t('manip.pan')} ${pct(pan)} · ${t('manip.tilt')} ${pct(tilt)}`;
+  els.cameraMarker.setAttribute('transform', `rotate(${panDeg.toFixed(1)} 160 218)`);
+  if (els.hudCam) els.hudCam.textContent = cameraPoseText();
 
   const base = state.servos[SERVO_BASE];
   const shoulder = state.servos[SERVO_SHOULDER];
   const elbow = state.servos[SERVO_ELBOW];
   const grip = state.servos[SERVO_GRIPPER];
 
-  const a0 = (base - 0.5) * 180;
-  const a1 = a0 + 20 + (shoulder - 0.5) * 70;
-  const a2 = a1 + (elbow - 0.5) * 100;
+  // Seen from above the arm is a plan projection: only the base servo swings
+  // it sideways, while the shoulder and elbow merely shorten the outline (a
+  // raised joint hides part of its own length). The angles match the side view
+  // so both drawings tell the same story.
+  const azimuth = (base - 0.5) * 180;
+  const elevUpper = 70 - 110 * shoulder;                    // degrees above the floor
+  const elevFore = elevUpper - (elbow - 0.5) * 140;
   const rad = (deg) => (deg * Math.PI) / 180;
-  const p0 = { x: 160, y: 204 };
+  const flat = (deg) => Math.max(0, Math.cos(rad(deg)));
+  const p0 = { x: 160, y: 152 };
   const step = (point, angle, length) => ({
     x: point.x + Math.sin(rad(angle)) * length,
     y: point.y - Math.cos(rad(angle)) * length,
   });
-  const p1 = step(p0, a0, 34);
-  const p2 = step(p1, a1, 28);
-  const p3 = step(p2, a2, 18);
+  const p1 = step(p0, azimuth, 27 * flat(elevUpper));
+  const p2 = step(p1, azimuth, 21 * flat(elevFore));
+  const p3 = step(p2, azimuth, 13 * flat(elevFore));
 
   els.armLine.setAttribute('points',
     `${p0.x.toFixed(1)},${p0.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)} `
     + `${p2.x.toFixed(1)},${p2.y.toFixed(1)} ${p3.x.toFixed(1)},${p3.y.toFixed(1)}`);
-  els.gripper.setAttribute('transform', `translate(${p3.x.toFixed(1)} ${p3.y.toFixed(1)}) rotate(${a2.toFixed(1)})`);
+  els.gripper.setAttribute('transform', `translate(${p3.x.toFixed(1)} ${p3.y.toFixed(1)}) rotate(${azimuth.toFixed(1)})`);
   els.gripperJaw.setAttribute('y', String(-1 - (1 - grip) * 5));
 
-  els.legArm.textContent = `${t('manip.base')} ${pct(base)} · ${t('manip.shoulder')} ${pct(shoulder)} · `
-    + `${t('manip.elbow')} ${pct(elbow)} · ${t('manip.gripper')} ${pct(grip)}`;
-
-  els.roverState.textContent = armed ? t('value.armed.armed') : t('value.armed.safe');
+  renderArmSide();
 }
 
 function renderAll() {
@@ -1048,7 +1238,6 @@ function renderAll() {
   renderLights();
   renderStatus();
   renderRover();
-  renderServoState();
 }
 
 /* --------------------------------------------------------------- deadman */
@@ -1059,6 +1248,13 @@ function activeDeadman() {
 
 function setDeadman(source, held) {
   if (state.deadman[source] === held) return;
+  // A latched fault blocks the drive until it is cleared on purpose; the rover
+  // refuses `arm` in that state and the panel refuses to pretend otherwise.
+  if (held && state.fault) {
+    log(t('log.faultBlocks'), 'warn');
+    renderStatus();
+    return;
+  }
   state.deadman[source] = held;
   const active = activeDeadman();
 
@@ -1247,12 +1443,17 @@ function adjustServo(id, delta) {
 }
 
 function setServo(id, value, { fromSlider = false } = {}) {
+  // Servos are part of "everything" that an emergency stop blocks.
+  if (state.fault) {
+    log(t('log.faultBlocks'), 'warn');
+    syncSlider(id, true);          // snap the control back to the real position
+    return;
+  }
   const v = clamp(value, 0, 1);
   if (Math.abs(v - state.servos[id]) < 0.0005) return;
   if (state.servoReleased) {
     state.servoReleased = false;
     log(t('log.servoActive'));
-    renderServoState();
   }
   state.servos[id] = v;
   if (!fromSlider) syncSlider(id);
@@ -1261,7 +1462,8 @@ function setServo(id, value, { fromSlider = false } = {}) {
 }
 
 function flushServos(force = false) {
-  if (state.status !== 'online') {
+  if (state.status !== 'online' || state.fault) {
+    // While a fault stands the rover refuses servo frames; do not queue them.
     state.servoSent = state.servos.slice();
     return;
   }
@@ -1275,11 +1477,13 @@ function flushServos(force = false) {
   state.lastServoSendMs = now;
 }
 
-function syncSlider(id) {
+function syncSlider(id, force = false) {
   const slider = els.servos[id];
   const out = els.servoVals[id];
   if (!slider || !out) return;
-  if (document.activeElement !== slider) slider.value = String(Math.round(state.servos[id] * 100));
+  // A focused slider is being dragged, so leave it alone unless the caller
+  // insists (a latched fault wins over the pointer).
+  if (force || document.activeElement !== slider) slider.value = String(Math.round(state.servos[id] * 100));
   out.textContent = String(Math.round(state.servos[id] * 100));
 }
 
@@ -1435,34 +1639,35 @@ function startCapture(action) {
 
 /* ------------------------------------------------------------------ actions */
 
-function toggleStop() {
-  if (state.status === 'online') send({ type: 'stop' });
-  else log(t('log.simStop'), 'bad');
+// Emergency stop: ignore whatever the pad is doing, cut the drive, drop the
+// servo torque and latch a fault. Nothing moves again until it is cleared -
+// on the rover the `arm` and `servo` commands are refused while a fault stands.
+function emergencyStop() {
+  const online = state.status === 'online';
+  if (online) send({ type: 'stop' });
   state.armed = false;
+  state.deadman.pad = false;
+  state.deadman.key = false;
   state.padVector = { t: 0, s: 0 };
   state.input = { t: 0, s: 0, source: 'none' };
   state.simDuty = { left: 0, right: 0 };
+  state.fault = state.fault || 'operator stop';
   renderDuty(0, 0, 0, 0);
   releaseServos();
   renderAll();
+  log(t(online ? 'log.estop' : 'log.simStop'), 'bad');
+}
+
+function toggleStop() {
+  emergencyStop();
 }
 
 // The main STOP also drops servo torque. The firmware stops the drive today;
 // releasing the PCA9685 outputs is wired when that driver lands.
 function releaseServos() {
-  if (state.servoReleased) {
-    renderServoState();
-    return;
-  }
+  if (state.servoReleased) return;
   state.servoReleased = true;
   log(t('log.servoRelease'), 'warn');
-  renderServoState();
-}
-
-function renderServoState() {
-  if (!els.servoBox) return;
-  els.servoBox.dataset.state = state.servoReleased ? 'released' : 'active';
-  els.servoState.textContent = t(state.servoReleased ? 'safety.servoReleased' : 'safety.servoActive');
 }
 
 function clearFault() {
@@ -1608,6 +1813,10 @@ function decorateSnapshot(ctx, w, h, stamp) {
 
   ctx.font = `${Math.round(13 * s)}px ${SNAP_FONT}`;
   ctx.textAlign = 'right';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = 'rgba(222, 217, 200, 0.8)';
+  ctx.fillText(cameraPoseText(), w - inset - arm - Math.round(8 * s), inset + Math.round(2 * s));
+
   ctx.textBaseline = 'bottom';
   ctx.fillStyle = 'rgba(222, 217, 200, 0.85)';
   ctx.fillText(stamp, w - inset - arm - Math.round(8 * s), h - inset - Math.round(4 * s));
@@ -1791,7 +2000,8 @@ async function toggleAudio() {
   if (state.audioPlaying) startScope();
   else stopScope();
 }
-
+
+
 /* --------------------------------------------------------------- image plots */
 
 // Two plots computed in the browser from the camera picture: how bright the
@@ -2253,6 +2463,22 @@ function drawSpectrogram(peak) {
     column.data[i + 3] = 255;
   }
   ctx.putImageData(column, w - 1, 0);
+
+  // The plot scrolls itself left one pixel per frame, so the axis words have to
+  // be stamped on the finished frame. Same words as the spectrum next door, but
+  // here they run up the side because the spectrogram puts frequency on Y.
+  if (w > 64 && h > 44) {
+    ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = 'rgba(228, 233, 240, 0.82)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
+    ctx.shadowBlur = 3;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(t('scope.high'), 4, 2);
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(t('scope.low'), 4, h - 2);
+    ctx.shadowBlur = 0;
+  }
 }
 
 function drawSpectrum(gain) {
@@ -2414,6 +2640,125 @@ function stopScope() {
   clearScope();
 }
 
+/* ------------------------------------------------------------- signal plot */
+
+// One wide plot of the link strength, one sample per second. Driving away from
+// the router shows up as the line sinking into the red band, which is the whole
+// point: a number in decibels says nothing to a ten-year-old.
+const SIGNAL_MIN_DBM = -95;
+const SIGNAL_MAX_DBM = -30;
+const SIGNAL_POINTS = 300;        // five minutes of history
+const SIGNAL_SAMPLE_MS = 1000;
+
+const signalPlot = {
+  ctx: null,
+  timer: null,
+  history: [],
+};
+
+function signalValue() {
+  const tm = state.telemetry;
+  if (state.status !== 'online' || !tm) return null;
+  const rssi = Number(tm.rssi);
+  return Number.isFinite(rssi) && rssi !== 0 ? rssi : null;
+}
+
+function signalY(value, top, bottom) {
+  const clamped = Math.min(SIGNAL_MAX_DBM, Math.max(SIGNAL_MIN_DBM, value));
+  const f = (SIGNAL_MAX_DBM - clamped) / (SIGNAL_MAX_DBM - SIGNAL_MIN_DBM);
+  return top + f * (bottom - top);
+}
+
+function drawSignalPlot() {
+  const ctx = signalPlot.ctx;
+  if (!ctx) return;
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (w < 4 || h < 4) return;
+
+  const top = 5;
+  const bottom = h - 13;
+
+  for (const level of SIGNAL_LEVELS) {
+    const y0 = signalY(level.hi, top, bottom);
+    const y1 = signalY(level.lo, top, bottom);
+    ctx.fillStyle = level.tint;
+    ctx.fillRect(0, Math.round(y0), w, Math.max(1, Math.round(y1 - y0)));
+  }
+
+  const values = signalPlot.history;
+  const current = signalLevel(values[values.length - 1]);
+  if (values.length > 1) {
+    // While the buffer fills up the few samples are spread over the whole
+    // width; once it is full the plot becomes a rolling five-minute window.
+    const span = Math.max(2, Math.min(SIGNAL_POINTS, values.length));
+    const step = w / (span - 1);
+    const offset = span - values.length;
+    const points = [];
+    values.forEach((value, index) => {
+      points.push(value === null ? null : [(offset + index) * step, signalY(value, top, bottom)]);
+    });
+
+    // Break the line where there was no telemetry instead of drawing a slope
+    // that never happened. Each stretch is a subpath, so one stroke draws all.
+    ctx.lineWidth = Math.max(1.4, window.devicePixelRatio > 1 ? 2 : 1.6);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    let open = false;
+    for (const point of points) {
+      if (!point) {
+        open = false;
+        continue;
+      }
+      if (!open) {
+        ctx.moveTo(point[0], point[1]);
+        open = true;
+      } else {
+        ctx.lineTo(point[0], point[1]);
+      }
+    }
+    // The line stays neutral: the coloured bands already say how good the
+    // signal is, and a green line sitting in the red band would only confuse.
+    ctx.strokeStyle = 'rgba(240, 236, 226, 0.9)';
+    ctx.stroke();
+
+    const last = [...points].reverse().find(Boolean);
+    if (last) {
+      ctx.beginPath();
+      ctx.arc(last[0], last[1], 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = current ? current.colour : '#ded9c8';
+      ctx.fill();
+    }
+  }
+
+  ctx.textBaseline = 'top';
+  ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
+  ctx.fillStyle = 'rgba(120, 140, 160, 0.7)';
+  ctx.textAlign = 'left';
+  ctx.fillText(t('signal.strong'), 4, 3);
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(t('signal.weak'), 4, h - 3);
+}
+
+function sampleSignal() {
+  signalPlot.history.push(signalValue());
+  if (signalPlot.history.length > SIGNAL_POINTS) signalPlot.history.shift();
+  const level = signalLevel(signalPlot.history[signalPlot.history.length - 1]);
+  els.capSignal.textContent = level
+    ? `${t('signal.title')} · ${t(level.key)}`
+    : t('signal.title');
+  if (!document.hidden) drawSignalPlot();
+}
+
+function startSignalPlot() {
+  if (signalPlot.timer) return;
+  signalPlot.ctx = scopeContext(els.scopeSignal);
+  sampleSignal();
+  signalPlot.timer = setInterval(sampleSignal, SIGNAL_SAMPLE_MS);
+}
+
 // The scope canvases are sized in device pixels, so the backing store has to
 // follow layout changes inside the panel (not just window resizes) or the
 // drawn labels end up stretched.
@@ -2428,12 +2773,23 @@ if (typeof ResizeObserver === 'function' && els.scope) {
       drawImgStats();
     }).observe(els.imgScope);
   }
+  if (els.scopeSignal) {
+    new ResizeObserver(() => {
+      if (!signalPlot.timer) return;
+      signalPlot.ctx = scopeContext(els.scopeSignal);
+      drawSignalPlot();
+    }).observe(els.scopeSignal);
+  }
 } else {
   window.addEventListener('resize', () => {
     if (scope.timer) prepareScope();
     if (imgStats.running) {
       prepareImgStats();
       drawImgStats();
+    }
+    if (signalPlot.timer) {
+      signalPlot.ctx = scopeContext(els.scopeSignal);
+      drawSignalPlot();
     }
   });
 }
@@ -2577,10 +2933,9 @@ function tickUi() {
     els.tCpu.textContent = '—';
     els.tTemp.textContent = '—';
     els.tClients.textContent = '—';
-    els.tControl.textContent = '—';
     els.tFw.textContent = '—';
-    els.tDistance.textContent = t('value.noSensor');
-    els.tBump.textContent = t('value.noSensor');
+    els.tVolt.textContent = '—';
+    els.rowVolt.hidden = true;
   }
 
   if (now - state.lastLiveMs > 100) {
@@ -2787,7 +3142,11 @@ function setupSettings() {
 }
 
 function setupActions() {
-  els.stop.addEventListener('click', toggleStop);
+  els.estopBtn.addEventListener('click', () => {
+    // While a fault stands the same button is the way out.
+    if (state.fault) clearFault();
+    else emergencyStop();
+  });
   els.clear.addEventListener('click', clearFault);
   els.faultClear.addEventListener('click', clearFault);
 
@@ -2849,7 +3208,9 @@ function setupActions() {
   els.servos.forEach((slider, id) => {
     slider.addEventListener('input', () => {
       if (Number.isFinite(id)) setServo(id, Number(slider.value) / 100, { fromSlider: true });
-      els.servoVals[id].textContent = slider.value;
+      // Show what the rover accepted, not what the thumb asked for: while a
+      // fault is latched the slider has already been snapped back.
+      els.servoVals[id].textContent = String(Math.round(state.servos[id] * 100));
       renderRover();
     });
     slider.addEventListener('change', () => flushServos(true));
@@ -2881,6 +3242,8 @@ function boot() {
   setupSettings();
   setupActions();
   setupDebug();
+  setupDebugDrag();
+  startSignalPlot();
   refreshPadUi();
   syncSliders();
   renderAll();
