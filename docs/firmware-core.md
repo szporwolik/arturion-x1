@@ -286,6 +286,16 @@ closed tab, sleeping laptop — therefore cannot lock the next one out: once the
 owner has been silent for 8 s, another client's `claim` takes over and any
 armed drive is stopped first.
 
+A socket that stays open but stops *reading* is a different failure, and a
+nastier one: `broadcastTXT` waits for the socket to drain, so one frozen tab
+stalled the whole control loop, which then looked like a dead rover — loop load
+at 95–99 %, drive faults and truncated HTTP answers for minutes. Telemetry is
+now written per client with `sendTXT`: a client not heard from for 15 s
+(`TELEMETRY_CLIENT_TIMEOUT_MS`) is skipped for that frame, and one whose sends
+fail three times is disconnected. Verified on the HW-394 board with a WebSocket
+client that completed the handshake and never read a byte: for 50 s the loop
+stayed at 54–65 % (`cpu`) and `/api/status` answered in 28–647 ms.
+
 Core to client:
 
 | type | payload | meaning |
@@ -385,8 +395,11 @@ fields yet.
 - Every stop latches a fault that only `clear` releases: `arm` and `servo` are
   refused while it stands, so a latched stop cannot be undone by simply
   pressing the deadman again.
-- The browser stops sending when the tab is hidden or loses focus; the rover
-  stops on the command timeout regardless.
+- A hidden tab closes its socket instead of going quiet with the deadman still
+  held, and reconnects when it comes back, so the rover sees a clean disconnect
+  rather than a client that has silently stopped talking. Either way the drive
+  stops: the command timeout latches `command timeout`, and the panel comes back
+  showing the amber "Skasuj błąd" it must be cleared with.
 
 ## Panel configuration API
 
