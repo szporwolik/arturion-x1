@@ -75,6 +75,7 @@ const els = {
   configState: el('config-state'),
   telemSource: el('telemetry-source'),
   tIp: el('t-ip'), tSsid: el('t-ssid'), tRssi: el('t-rssi'), tHeap: el('t-heap'),
+  tFs: el('t-fs'), tCpu: el('t-cpu'), tTemp: el('t-temp'),
   tClients: el('t-clients'), tControl: el('t-control'), tDistance: el('t-distance'),
   tBump: el('t-bump'), tFw: el('t-fw'),
   faultBanner: el('fault-banner'), faultText: el('fault-text'), faultClear: el('fault-clear'),
@@ -773,6 +774,18 @@ function handleMessage(raw) {
 
 /* ---------------------------------------------------------------- telemetry */
 
+// Accepts {used,total}, {free,total} or a bare free-byte count (older firmware).
+function usageText(value) {
+  if (!value) return '—';
+  if (Number.isFinite(value)) return `${Math.round(value / 1024)} kB`;
+  const total = Number(value.total);
+  let used = Number(value.used);
+  if (!Number.isFinite(used) && Number.isFinite(value.free)) used = total - Number(value.free);
+  if (!Number.isFinite(total) || !Number.isFinite(used) || total <= 0) return '—';
+  const pct = Math.round((used / total) * 100);
+  return `${Math.round(used / 1024)}/${Math.round(total / 1024)} kB (${pct}%)`;
+}
+
 function applyTelemetry(tm) {
   const first = state.telemetry === null;
   state.telemetry = tm;
@@ -795,7 +808,10 @@ function applyTelemetry(tm) {
   els.tIp.textContent = tm.ip || '—';
   els.tSsid.textContent = tm.ssid || '—';
   els.tRssi.textContent = Number.isFinite(tm.rssi) && tm.rssi !== 0 ? `${tm.rssi} dBm` : '—';
-  els.tHeap.textContent = Number.isFinite(tm.heap) ? `${Math.round(tm.heap / 1024)} kB` : '—';
+  els.tHeap.textContent = usageText(tm.heap);
+  els.tFs.textContent = usageText(tm.fs);
+  els.tCpu.textContent = Number.isFinite(tm.cpu) ? `${Math.round(tm.cpu)}%` : '—';
+  els.tTemp.textContent = Number.isFinite(tm.temp) ? `${tm.temp.toFixed(1)} °C` : t('value.noSensor');
   els.tClients.textContent = Number.isFinite(tm.clients) ? String(tm.clients) : '—';
   els.tControl.textContent = Number.isFinite(tm.control) && tm.control >= 0 ? `#${tm.control}` : t('value.none');
   els.tDistance.textContent = tm.distance == null ? t('value.noSensor') : `${tm.distance} cm`;
@@ -2231,6 +2247,9 @@ function tickUi() {
     els.tSsid.textContent = '—';
     els.tRssi.textContent = '—';
     els.tHeap.textContent = '—';
+    els.tFs.textContent = '—';
+    els.tCpu.textContent = '—';
+    els.tTemp.textContent = '—';
     els.tClients.textContent = '—';
     els.tControl.textContent = '—';
     els.tFw.textContent = '—';

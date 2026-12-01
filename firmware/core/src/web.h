@@ -54,6 +54,12 @@ class WebController {
   uint32_t lastSeq_ = 0;
   uint32_t commands_ = 0;
 
+  // Load estimate: the share of wall time spent inside this loop, sampled once
+  // per second. Cheap enough to keep at 10 Hz telemetry.
+  uint32_t busyUs_ = 0;
+  uint32_t windowStartUs_ = 0;
+  uint8_t cpuPercent_ = 0;
+
   float servos_[6] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
   bool lightFront_ = false;
   bool lightRear_ = false;

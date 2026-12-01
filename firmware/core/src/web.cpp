@@ -70,6 +70,7 @@ void WebController::begin() {
 }
 
 void WebController::loop() {
+  const uint32_t entered = micros();
   http_.handleClient();
   ws_.loop();
   updateDrive();
@@ -82,6 +83,19 @@ void WebController::loop() {
   if (now - lastTelemetryMs_ >= TELEMETRY_PERIOD_MS) {
     lastTelemetryMs_ = now;
     broadcastTelemetry();
+  }
+
+  // Loop load: accumulate the time we spend working, publish it once a second.
+  busyUs_ += micros() - entered;
+  const uint32_t stamp = micros();
+  if (windowStartUs_ == 0) windowStartUs_ = stamp;
+  const uint32_t window = stamp - windowStartUs_;
+  if (window >= 1000000UL) {
+    const uint32_t load = static_cast<uint32_t>(
+        (static_cast<uint64_t>(busyUs_) * 100ULL) / window);
+    cpuPercent_ = static_cast<uint8_t>(load > 100 ? 100 : load);
+    busyUs_ = 0;
+    windowStartUs_ = stamp;
   }
 }
 
@@ -513,8 +527,18 @@ void WebController::broadcastTelemetry() {
   doc["ssid"] = wifiStatus().ssid;
   doc["clients"] = static_cast<int>(ws_.connectedClients());
   doc["control"] = controlOwner_ == 255 ? -1 : static_cast<int>(controlOwner_);
-  doc["heap"] = ESP.getFreeHeap();
   doc["fw"] = FW_VERSION;
+
+  JsonObject heap = doc["heap"].to<JsonObject>();
+  heap["free"] = ESP.getFreeHeap();
+  heap["total"] = ESP.getHeapSize();
+  JsonObject fs = doc["fs"].to<JsonObject>();
+  fs["used"] = LittleFS.usedBytes();
+  fs["total"] = LittleFS.totalBytes();
+  doc["cpu"] = cpuPercent_;
+  // Die temperature from the internal sensor; it reads a few degrees above the
+  // surrounding air and is not calibrated per chip.
+  doc["temp"] = temperatureRead();
 
   // Not wired yet: reported as null so the UI shows "no reading" instead of 0.
   doc["distance"] = nullptr;

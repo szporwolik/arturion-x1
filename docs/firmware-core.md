@@ -225,10 +225,22 @@ Core to client:
 
 Telemetry fields: `ms`, `uptime`, `armed`, `fault`, `throttle`, `steer`,
 `left`, `right` (duty, -1..1), `seq`, `cmd`, `rssi`, `mode` (`sta`/`ap`),
-`ip`, `ssid`, `clients`, `control`, `heap`, `fw`, `distance`, `bump`,
-`servos`, `lights`. Sensor values are `null`/`false` until the hardware exists.
-`distance` is centimetres or `null`; `bump` is four booleans in the order
-front-left, front-right, rear-left, rear-right.
+`ip`, `ssid`, `clients`, `control`, `fw`, `heap`, `fs`, `cpu`, `temp`,
+`distance`, `bump`, `servos`, `lights`. Sensor values are `null`/`false` until
+the hardware exists. `distance` is centimetres or `null`; `bump` is four
+booleans in the order front-left, front-right, rear-left, rear-right.
+
+- `heap` is `{free, total}` in bytes; the panel shows used/total.
+- `fs` is `{used, total}` for the LittleFS partition.
+- `cpu` is the share of wall time spent inside the control loop, sampled once a
+  second — a cheap load estimate, not an idle-task measurement. Two `micros()`
+  calls per iteration, so it costs nothing measurable.
+- `temp` is the ESP32 die temperature in °C from the internal sensor. It runs a
+  few degrees above ambient and is not calibrated per chip; treat it as a trend,
+  not a thermometer.
+- Mains or battery voltage is not reported: the board has no divider on an ADC
+  pin yet. When one is fitted, add `volt` here rather than overloading `temp`.
+
 
 ## Frame log (debug panel)
 
