@@ -119,11 +119,12 @@ The panel is served by the core and works without any installation:
   (`/capture` by default, or the address given in settings), and as a last
   resort opens that image so the operator can save it. The file is named
   `arturion-YYYYMMDD-HHMMSS.jpg`. Which path worked is reported in the log.
-- **Snapshot overlay**: every snapshot the panel can draw is stamped with the
-  on-screen HUD — corner brackets, centre reticle, `ARTURION-X1` in the top-left
+- **HUD on the live frame and on snapshots**: corner brackets, the centre
+  reticle, `ARTURION-X1` in the top-left, `CAM-01 · MJPEG` in the bottom-left
   and an ISO-8601 timestamp with the local offset (`2026-12-01T00:19:49+01:00`)
-  in the bottom-right. The aiming reticle is only drawn over a live frame, so it
-  never lands on the empty-state button.
+  in the bottom-right. On screen the clock ticks once a second; saved snapshots
+  carry the same set drawn onto the pixels. The reticle, brand and clock only
+  appear over a live frame, so they never land on the empty-state button.
 - **Audio**: an optional audio address drives an `<audio>` element with a
   play/pause button and volume. The browser only starts playback on a click, so
   the button doubles as the required user gesture. Without an address the

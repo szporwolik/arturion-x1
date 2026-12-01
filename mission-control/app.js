@@ -66,6 +66,7 @@ const els = {
   camSnapshot: el('cam-snapshot'), camAudioUrl: el('cam-audio-url'),
   snapshotBtn: el('btn-snapshot'), audioBtn: el('btn-audio'),
   audioVolume: el('audio-volume'), audioState: el('audio-state'), audio: el('cam-audio'),
+  hudTime: el('hud-time'),
   scope: el('cam-scope'), scopeImage: el('scope-image'), scopeFft: el('scope-fft'), scopeOsc: el('scope-osc'),
   configState: el('config-state'),
   telemSource: el('telemetry-source'),
@@ -1240,6 +1241,13 @@ function decorateSnapshot(ctx, w, h, stamp) {
   ctx.textBaseline = 'bottom';
   ctx.fillStyle = 'rgba(222, 217, 200, 0.85)';
   ctx.fillText(stamp, w - inset - arm - Math.round(8 * s), h - inset - Math.round(4 * s));
+
+  // The same CAM label the panel shows bottom-left, so the frame carries the
+  // whole on-screen HUD.
+  ctx.textAlign = 'left';
+  ctx.font = `${Math.max(9, Math.round(11 * s))}px ${SNAP_FONT}`;
+  ctx.fillStyle = 'rgba(222, 217, 200, 0.7)';
+  ctx.fillText('CAM-01 · MJPEG', inset + Math.round(5 * s), h - inset - Math.round(4 * s));
   ctx.restore();
 }
 
@@ -1292,9 +1300,23 @@ async function loadFrame(blob) {
   }
 }
 
+let hudClock = null;
+
+function updateHudClock() {
+  if (!els.hudTime) return;
+  els.hudTime.textContent = isoStamp();
+}
+
 function setCamLive(value) {
   state.camLive = value;
   if (els.camFrame) els.camFrame.dataset.live = value ? 'true' : 'false';
+  if (value) {
+    updateHudClock();
+    if (!hudClock) hudClock = setInterval(updateHudClock, 1000);
+  } else if (hudClock) {
+    clearInterval(hudClock);
+    hudClock = null;
+  }
 }
 
 function saveBlob(blob, name) {
