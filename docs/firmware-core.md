@@ -135,14 +135,17 @@ The panel is served by the core and works without any installation:
   the button doubles as the required user gesture. Without an address the
   button stays disabled.
 - **Audio scope**: under the snapshot and sound buttons three plots follow the
-  playing audio — a spectrogram (time and frequency as colour), an FFT spectrum
-  with a 4096-sample window (about 85 ms, drawn on a 60 Hz–8 kHz log axis so
-  speech harmonics are visible) and a triggered oscillogram. Levels are scaled to
-  the loudest bin of each frame so quiet microphones still show something. The
-  plots only run while sound is playing and need readable samples: a
-  cross-origin camera must send `Access-Control-Allow-Origin`, otherwise the
-  panel says so in the log and leaves the plots empty rather than muting the
-  audio.
+  playing audio — a spectrogram ("Obraz dźwięku", time and frequency as colour),
+  a frequency spectrum ("Widmo częstotliwości") with a 4096-sample window (about
+  85 ms, drawn on a 60 Hz–8 kHz log axis so speech harmonics are visible) and a
+  triggered oscillogram ("Oscylogram"). The spectrum carries plain `nisko` /
+  `wysoko` labels at both ends of the axis, so the picture reads as "low sounds
+  on the left, high sounds on the right" without a physics lecture. Levels are
+  scaled to the loudest bin of each frame so quiet microphones still show
+  something. The plots only run while sound is playing and need readable
+  samples: a cross-origin camera must send `Access-Control-Allow-Origin`,
+  otherwise the panel says so in the log and leaves the plots empty rather than
+  muting the audio.
 - **Settings stored on the rover**: gamepad mapping, camera address and
   language are written to `/config.json` in LittleFS through `POST /api/config`
   and read back with `GET /api/config` on connect, so a new phone or laptop on
@@ -341,7 +344,7 @@ yet. When it does, it should expose:
   stream). Raw PCM needs a container; this has not been tested with real
   hardware. Add `Access-Control-Allow-Origin` to the stream response — without
   it the browser plays the sound but refuses to hand the samples to the audio
-  scope, so the FFT and oscillogram stay flat.
+  scope, so the frequency spectrum and oscillogram stay flat.
 
 ## Current limitations
 

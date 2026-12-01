@@ -2023,6 +2023,15 @@ function drawSpectrum(gain) {
       const t = Math.log(hz / SCOPE_MIN_HZ) / Math.log(SCOPE_MAX_HZ / SCOPE_MIN_HZ);
       ctx.fillText(hz >= 1000 ? `${hz / 1000}k` : String(hz), Math.min(w - 18, Math.round(t * w) + 3), 2);
     }
+    // Plain words at both ends: the axis runs from low to high, which is the
+    // part a child needs to make sense of the picture.
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(120, 140, 160, 0.7)';
+    ctx.textAlign = 'left';
+    ctx.fillText(t('scope.low'), 4, h - 3);
+    ctx.textAlign = 'right';
+    ctx.fillText(t('scope.high'), w - 4, h - 3);
+    ctx.textAlign = 'left';
   }
 }
 
@@ -2109,9 +2118,18 @@ function stopScope() {
   clearScope();
 }
 
-window.addEventListener('resize', () => {
-  if (scope.timer) prepareScope();
-});
+// The scope canvases are sized in device pixels, so the backing store has to
+// follow layout changes inside the panel (not just window resizes) or the
+// drawn labels end up stretched.
+if (typeof ResizeObserver === 'function' && els.scope) {
+  new ResizeObserver(() => {
+    if (scope.timer) prepareScope();
+  }).observe(els.scope);
+} else {
+  window.addEventListener('resize', () => {
+    if (scope.timer) prepareScope();
+  });
+}
 
 function cameraFailed() {
   clearTimeout(camTimer);
