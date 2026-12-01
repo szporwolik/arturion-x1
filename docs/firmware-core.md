@@ -146,10 +146,12 @@ The panel is served by the core and works without any installation:
   choice, a live monitor of every axis and button, axis assignment (steer,
   throttle, camera pan/tilt), per-axis inversion, dead zone, and button
   rebinding for deadman, STOP, arm mode, lights, beacon and clear.
-- **Default gamepad profile** (Xbox / GameSir T4n Lite): left stick drives,
-  right stick moves the camera, RB + left stick moves the arm, the D-pad
-  rotates the base, LT/RT close and open the gripper, A lights, B beacon,
-  Y clears a fault, Start stops, LB is the deadman.
+- **Default gamepad profile** (Xbox / GameSir T4n Lite): the sticks do nothing
+  until a shoulder button selects a mode. LB: the left stick drives, the right
+  stick pans and tilts the camera (Minecraft-style move and look). RB: both
+  sticks move the arm — left X base, left Y shoulder, right X elbow, right Y
+  gripper, with the D-pad and LT/RT as extra base and gripper axes. Buttons work
+  in every mode: A lights, B beacon, Y clears a fault, Start stops.
 - **Keyboard**: WASD/arrows drive, Shift enables driving, Space stops, L lights,
   C clears a fault, Q/E pan the camera.
 - **Optional camera**: type the MJPEG address; a missing camera never blocks

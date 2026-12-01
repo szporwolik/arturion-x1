@@ -817,10 +817,8 @@ function pollPad() {
   const map = state.mapping;
   const steerRaw = axisValue(pad, map.axes.steer) * (map.invert.steer ? -1 : 1);
   const throttleRaw = axisValue(pad, map.axes.throttle) * (map.invert.throttle ? -1 : 1);
-  state.padVector = {
-    s: applyDeadzone(steerRaw, map.deadzone),
-    t: applyDeadzone(throttleRaw, map.deadzone),
-  };
+  const steer = applyDeadzone(steerRaw, map.deadzone);
+  const throttle = applyDeadzone(throttleRaw, map.deadzone);
 
   const presses = [];
   for (let i = 0; i < pad.buttons.length; i += 1) {
@@ -837,34 +835,48 @@ function pollPad() {
   const bound = map.buttons;
   const held = (index_) => Number.isFinite(index_) && buttonValue(pad, index_) > 0.5;
 
-  setDeadman('pad', held(bound.deadman));
+  // RB selects the arm, LB the drive plus camera; that is the deadman contract:
+  // without LB the rover is disarmed and the sticks do nothing.
+  const armMode = held(bound.armMode);
+  const driveMode = held(bound.deadman);
+  setDeadman('pad', driveMode);
 
+  // Buttons keep working in every mode, including with a latched fault.
   if (presses.includes(bound.stop)) toggleStop();
   if (presses.includes(bound.clear)) clearFault();
   if (presses.includes(bound.lights)) toggleLight('front');
   if (presses.includes(bound.beacon)) toggleLight('beacon');
 
-  const armMode = held(bound.armMode);
-  if (!state.armed || !activeDeadman()) return;
+  state.padVector = driveMode && !armMode ? { s: steer, t: throttle } : { t: 0, s: 0 };
+
+  if (state.fault || dt <= 0) return;
 
   const rx = applyDeadzone(axisValue(pad, map.axes.pan) * (map.invert.pan ? -1 : 1), map.deadzone);
   const ry = applyDeadzone(axisValue(pad, map.axes.tilt) * (map.invert.tilt ? -1 : 1), map.deadzone);
 
-  if (Math.abs(rx) > 0) adjustServo(SERVO_PAN, rx * CAMERA_RATE * dt);
-  if (Math.abs(ry) > 0) adjustServo(SERVO_TILT, -ry * CAMERA_RATE * dt);
-
-  if (armMode && dt > 0) {
+  if (armMode) {
+    // Both sticks drive the arm: left X base, left Y shoulder, right X elbow,
+    // right Y gripper. LT/RT stay as fine gripper control, the D-pad as a
+    // second base axis.
     const lx = applyDeadzone(axisValue(pad, map.axes.steer), map.deadzone);
     const ly = applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
+    if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, lx * JOINT_RATE * dt);
     if (Math.abs(ly) > 0) adjustServo(SERVO_SHOULDER, -ly * JOINT_RATE * dt);
-    if (Math.abs(lx) > 0) adjustServo(SERVO_ELBOW, lx * JOINT_RATE * dt);
+    if (Math.abs(rx) > 0) adjustServo(SERVO_ELBOW, rx * JOINT_RATE * dt);
+    if (Math.abs(ry) > 0) adjustServo(SERVO_GRIPPER, -ry * GRIPPER_RATE * dt);
     const d = dpad(pad);
     if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
     if (d.right) adjustServo(SERVO_BASE, JOINT_RATE * dt);
     const { lt, rt } = triggers(pad);
     const grip = rt - lt;
     if (Math.abs(grip) > 0.05) adjustServo(SERVO_GRIPPER, grip * GRIPPER_RATE * dt);
+    return;
   }
+
+  if (!driveMode) return;
+
+  if (Math.abs(rx) > 0) adjustServo(SERVO_PAN, rx * CAMERA_RATE * dt);
+  if (Math.abs(ry) > 0) adjustServo(SERVO_TILT, -ry * CAMERA_RATE * dt);
 }
 
 /* ------------------------------------------------------------------ servos */
