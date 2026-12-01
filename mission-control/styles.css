@@ -813,7 +813,6 @@ input[type="text"]:focus, select:focus {
 .dot[data-state="back"] { background: var(--cool); box-shadow: 0 0 8px rgba(120, 176, 214, 0.55); }
 .dot.cam { background: #ded9c8; }
 .dot.arm { background: var(--accent-2); }
-.dot.passive { background: transparent; border: 1px solid #2b3d54; }
 
 /* Manipulator -------------------------------------------------------------- */
 
