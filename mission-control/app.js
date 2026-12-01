@@ -57,6 +57,7 @@ const els = {
   barThrottle: el('bar-throttle'), valThrottle: el('val-throttle'),
   barSteer: el('bar-steer'), valSteer: el('val-steer'),
   stop: el('btn-stop'),
+  servoBox: el('servo-box'), servoState: el('servo-state'),
   clear: el('btn-clear'),
   camState: el('cam-state'), cam: el('cam'), camEmpty: el('cam-empty'),
   camFrame: document.querySelector('.frame'),
@@ -162,6 +163,7 @@ const state = {
   servos: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
   servoSent: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
   lastServoSendMs: 0,
+  servoReleased: true,
   camUrl: store.get('cam.url', '') || '',
   snapshotUrl: store.get('cam.snapshot', '') || '',
   audioUrl: store.get('cam.audio', '') || '',
@@ -400,6 +402,7 @@ function connect(host) {
     state.deadman.key = false;
     if (state.status !== 'offline') log(t('log.linkLost'), 'bad');
     state.status = 'offline';
+    releaseServos();
     renderAll();
     scheduleReconnect();
   };
@@ -684,6 +687,7 @@ function renderAll() {
   renderLights();
   renderStatus();
   renderRover();
+  renderServoState();
 }
 
 /* --------------------------------------------------------------- deadman */
@@ -872,6 +876,11 @@ function adjustServo(id, delta) {
 function setServo(id, value, { fromSlider = false } = {}) {
   const v = clamp(value, 0, 1);
   if (Math.abs(v - state.servos[id]) < 0.0005) return;
+  if (state.servoReleased) {
+    state.servoReleased = false;
+    log(t('log.servoActive'));
+    renderServoState();
+  }
   state.servos[id] = v;
   if (!fromSlider) syncSlider(id);
   renderRover();
@@ -1061,7 +1070,26 @@ function toggleStop() {
   state.input = { t: 0, s: 0, source: 'none' };
   state.simDuty = { left: 0, right: 0 };
   renderDuty(0, 0, 0, 0);
+  releaseServos();
   renderAll();
+}
+
+// The main STOP also drops servo torque. The firmware stops the drive today;
+// releasing the PCA9685 outputs is wired when that driver lands.
+function releaseServos() {
+  if (state.servoReleased) {
+    renderServoState();
+    return;
+  }
+  state.servoReleased = true;
+  log(t('log.servoRelease'), 'warn');
+  renderServoState();
+}
+
+function renderServoState() {
+  if (!els.servoBox) return;
+  els.servoBox.dataset.state = state.servoReleased ? 'released' : 'active';
+  els.servoState.textContent = t(state.servoReleased ? 'safety.servoReleased' : 'safety.servoActive');
 }
 
 function clearFault() {

@@ -88,6 +88,12 @@ The panel is served by the core and works without any installation:
 - **Status pills**: LINK (is the panel talking to the rover, tooltip shows the
   address), NETWORK (home Wi-Fi vs. rover hotspot), SIGNAL, UPTIME, PAD and
   DRIVE (armed / safe), plus a one-line status strip with the current state.
+- **Safety bar**: a STOP strip sits above the header and stays pinned while
+  scrolling. The button is the main stop: it aborts the drive, latches a fault
+  and releases the servos; next to it the panel shows whether the servos are
+  `released` or `active` (any servo command arms them again, a lost link or a
+  stop releases them). Releasing servo torque on hardware lands with the
+  PCA9685 driver; today the rover stops the drive.
 - **Drive with a deadman input**: the drive is only armed while LB on the
   gamepad or Shift on the keyboard is held. Releasing it disarms immediately.
   There is no separate arm button; STOP latches a fault that must be cleared

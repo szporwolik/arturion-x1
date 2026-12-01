@@ -11,6 +11,20 @@
 <body>
 <div class="backdrop" aria-hidden="true"></div>
 
+<div class="top-stack">
+<section class="safety" aria-labelledby="h-safety">
+  <h2 id="h-safety" class="visually-hidden" data-i18n="safety.title">Bezpieczeństwo</h2>
+  <button id="btn-stop" class="stop-main" type="button">
+    <span class="stop-word" data-i18n="drive.stop">STOP</span>
+    <span class="stop-sub" data-i18n="safety.stopSub">napęd i serwa</span>
+  </button>
+  <div class="servo-state" id="servo-box" data-state="released">
+    <span class="servo-label" data-i18n="safety.servo">Serwa</span>
+    <span class="servo-value" id="servo-state">zwolnione</span>
+  </div>
+  <p class="safety-hint" data-i18n="safety.hint">Zatrzymuje napęd, zwalnia serwa i blokuje jazdę do skasowania błędu</p>
+</section>
+
 <header class="topbar">
   <div class="brand">
     <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
@@ -59,6 +73,7 @@
     </button>
   </div>
 </header>
+</div>
 
 <div class="statusline" id="statusline" data-kind="">
   <span class="status-dot" aria-hidden="true"></span>
@@ -101,10 +116,6 @@
       <div class="deadman" id="deadman-box" data-state="off">
         <span class="deadman-led" aria-hidden="true"></span>
         <span class="deadman-text" data-i18n="drive.deadman">Przytrzymaj LB (pad) lub Shift (klawiatura), żeby jechać</span>
-      </div>
-
-      <div class="actions">
-        <button id="btn-stop" class="danger" type="button" data-i18n="drive.stop">STOP</button>
       </div>
 
       <div class="aux">
