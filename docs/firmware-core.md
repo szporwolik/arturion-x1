@@ -233,8 +233,11 @@ booleans in the order front-left, front-right, rear-left, rear-right.
 - `heap` is `{free, total}` in bytes; the panel shows used/total.
 - `fs` is `{used, total}` for the LittleFS partition.
 - `cpu` is the share of wall time spent inside the control loop, sampled once a
-  second — a cheap load estimate, not an idle-task measurement. Two `micros()`
-  calls per iteration, so it costs nothing measurable.
+  second — a cheap load estimate, not an idle-task measurement. The loop now
+  ends each cycle with a 1 ms sleep: without it the loop runs back to back and
+  the figure would always read ~100%, and the board would run hotter for no
+  benefit. Every timing in the firmware is in the tens of milliseconds, so the
+  sleep is invisible to control and telemetry.
 - `temp` is the ESP32 die temperature in °C from the internal sensor. It runs a
   few degrees above ambient and is not calibrated per chip; treat it as a trend,
   not a thermometer.

@@ -86,6 +86,8 @@ void WebController::loop() {
   }
 
   // Loop load: accumulate the time we spend working, publish it once a second.
+  // The 1 ms sleep below is what makes the figure meaningful - without it the
+  // loop runs back to back and "busy" would always read ~100%.
   busyUs_ += micros() - entered;
   const uint32_t stamp = micros();
   if (windowStartUs_ == 0) windowStartUs_ = stamp;
@@ -97,6 +99,10 @@ void WebController::loop() {
     busyUs_ = 0;
     windowStartUs_ = stamp;
   }
+
+  // Hands the CPU to the idle task for one tick; every timing above is in the
+  // tens of milliseconds, so this costs nothing but keeps the board cooler.
+  delay(1);
 }
 
 void WebController::updateDrive() {
