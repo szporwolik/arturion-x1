@@ -83,6 +83,8 @@ const els = {
   armLine: el('arm-line'), gripper: el('gripper'), gripperJaw: el('gripper-jaw'),
   cameraMarker: el('camera-marker'),
   wheelRlFill: el('wheel-rl-fill'), wheelRrFill: el('wheel-rr-fill'),
+  sonarCone: el('sonar-cone'), sonarLabel: el('sonar-label'),
+  bumpers: ['bump-fl', 'bump-fr', 'bump-rl', 'bump-rr'].map((id) => el(id)),
   dotRl: el('dot-rl'), dotRr: el('dot-rr'),
   legRl: el('leg-rl'), legRr: el('leg-rr'),
   legCam: el('leg-cam'), legArm: el('leg-arm'),
@@ -936,6 +938,40 @@ function wheelText(duty, armed) {
   return t(duty > 0 ? 'rover.driving' : 'rover.reverse', { value: pct(Math.abs(duty)) });
 }
 
+function renderSensors(tm) {
+  const distance = tm && typeof tm.distance === 'number' && tm.distance >= 0 ? tm.distance : null;
+  if (els.sonarLabel) {
+    els.sonarLabel.textContent = distance == null ? '' : `${Math.round(distance)} cm`;
+    els.sonarLabel.setAttribute('opacity', distance == null ? '0' : '1');
+  }
+  if (els.sonarCone) {
+    if (distance == null) {
+      els.sonarCone.setAttribute('opacity', '0');
+      els.sonarCone.classList.remove('near');
+    } else {
+      const reach = clamp(distance / 150, 0.08, 1);
+      els.sonarCone.setAttribute('opacity', String((0.3 + 0.55 * reach).toFixed(2)));
+      els.sonarCone.setAttribute('d', sonarCone(reach));
+      els.sonarCone.classList.toggle('near', distance < 30);
+    }
+  }
+
+  // Four bumper switches in the order front-left, front-right, rear-left,
+  // rear-right; the firmware sends an array of booleans.
+  const bump = tm && Array.isArray(tm.bump) ? tm.bump : [];
+  els.bumpers.forEach((node, index) => {
+    if (!node) return;
+    node.dataset.state = bump[index] ? 'hit' : 'idle';
+  });
+}
+
+function sonarCone(reach) {
+  const back = 80 - (10 + 18 * reach);
+  const spread = 8 + 14 * reach;
+  return `M149 80 L171 80 L${(160 + spread).toFixed(1)} ${back.toFixed(1)} `
+    + `L${(160 - spread).toFixed(1)} ${back.toFixed(1)} Z`;
+}
+
 function renderRover() {
   const tm = state.telemetry;
   const armed = state.armed;
@@ -947,6 +983,8 @@ function renderRover() {
   setWheelFill(els.wheelRrFill, els.dotRr, right);
   els.legRl.textContent = wheelText(left, armed);
   els.legRr.textContent = wheelText(right, armed);
+
+  renderSensors(online ? tm : null);
 
   const pan = state.servos[SERVO_PAN];
   const tilt = state.servos[SERVO_TILT];

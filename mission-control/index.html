@@ -245,7 +245,7 @@
         <span class="tag" id="rover-state">—</span>
       </header>
 
-      <svg class="rover-view" id="rover-svg" viewBox="60 72 200 234" role="img"
+      <svg class="rover-view" id="rover-svg" viewBox="60 50 200 260" role="img"
            data-i18n-aria="rover.title" aria-label="Widok łazika z góry">
         <defs>
           <linearGradient id="chassisFill" x1="0" y1="0" x2="0" y2="1">
@@ -253,6 +253,19 @@
             <stop offset="1" stop-color="#0c141d"/>
           </linearGradient>
         </defs>
+
+        <path class="sonar-cone" id="sonar-cone" d="M149 80 L171 80 L182 54 L138 54 Z" opacity="0"/>
+        <text class="axis-label" x="68" y="78" id="rover-heading" data-i18n="rover.front">PRZÓD</text>
+        <g id="sonar" class="sonar">
+          <rect x="143" y="80" width="34" height="12" rx="3"/>
+          <circle cx="152" cy="86" r="3.2"/>
+          <circle cx="168" cy="86" r="3.2"/>
+        </g>
+
+        <rect class="bump" id="bump-fl" x="104" y="86" width="22" height="6" rx="3"/>
+        <rect class="bump" id="bump-fr" x="194" y="86" width="22" height="6" rx="3"/>
+        <rect class="bump" id="bump-rl" x="104" y="248" width="22" height="6" rx="3"/>
+        <rect class="bump" id="bump-rr" x="194" y="248" width="22" height="6" rx="3"/>
 
         <rect x="103" y="92" width="114" height="156" rx="14" fill="url(#chassisFill)"
               stroke="#243244" stroke-width="2"/>
@@ -279,7 +292,7 @@
 
         <g id="camera-marker">
           <circle cx="160" cy="112" r="7" fill="#0c141d" stroke="#ded9c8" stroke-width="2"/>
-          <line id="camera-dir" x1="160" y1="112" x2="160" y2="84" stroke="#ded9c8" stroke-width="2"/>
+          <line id="camera-dir" x1="160" y1="112" x2="160" y2="98" stroke="#ded9c8" stroke-width="2"/>
         </g>
 
         <g class="arm">
@@ -292,7 +305,8 @@
           <circle cx="160" cy="204" r="5" fill="#0c141d" stroke="#e07a3f" stroke-width="2"/>
         </g>
 
-        <text class="axis-label" x="160" y="300" text-anchor="middle" id="rover-heading" data-i18n="rover.front">PRZÓD</text>
+        <text class="sonar-read" x="160" y="101" text-anchor="middle" id="sonar-label">—</text>
+        <text class="axis-label" x="160" y="306" text-anchor="middle" id="rover-rear" data-i18n="rover.rear">TYŁ</text>
       </svg>
 
       <ul class="legend">

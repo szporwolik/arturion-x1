@@ -518,9 +518,9 @@ void WebController::broadcastTelemetry() {
 
   // Not wired yet: reported as null so the UI shows "no reading" instead of 0.
   doc["distance"] = nullptr;
+  // Four bumpers: front-left, front-right, rear-left, rear-right.
   JsonArray bump = doc["bump"].to<JsonArray>();
-  bump.add(false);
-  bump.add(false);
+  for (int i = 0; i < 4; i += 1) bump.add(false);
 
   JsonArray servos = doc["servos"].to<JsonArray>();
   for (float value : servos_) servos.add(value);

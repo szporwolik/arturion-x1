@@ -101,6 +101,7 @@ const I18N = {
 
     'rover.title': 'Łazik z góry',
     'rover.front': 'PRZÓD',
+    'rover.rear': 'TYŁ',
     'rover.rearLeft': 'Lewe tylne',
     'rover.rearRight': 'Prawe tylne',
     'rover.camera': 'Kamera',
@@ -335,6 +336,7 @@ const I18N = {
 
     'rover.title': 'Rover top view',
     'rover.front': 'FRONT',
+    'rover.rear': 'REAR',
     'rover.rearLeft': 'Rear left',
     'rover.rearRight': 'Rear right',
     'rover.camera': 'Camera',

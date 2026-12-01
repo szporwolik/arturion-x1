@@ -100,7 +100,11 @@ The panel is served by the core and works without any installation:
   before the drive can be armed again.
 - **Rover top view**: rear-left and rear-right wheels show the real drive
   output (direction and magnitude), the front axle is drawn as free, and the
-  camera and arm show their commanded positions with numeric readouts.
+  camera and arm show their commanded positions with numeric readouts. A front
+  sonar sits on the nose with a beam whose length follows the measured distance
+  (red tint under 30 cm, nothing at all when there is no reading yet) and four
+  bumper pads — front-left, front-right, rear-left, rear-right — light up on
+  contact.
 - **Manipulator**: six sliders for arm base, shoulder, elbow, gripper and
   camera pan/tilt; they feed the same channels as the gamepad.
 - **Layout**: the left column holds every control (drive, camera pan/tilt,
@@ -222,6 +226,8 @@ Telemetry fields: `ms`, `uptime`, `armed`, `fault`, `throttle`, `steer`,
 `left`, `right` (duty, -1..1), `seq`, `cmd`, `rssi`, `mode` (`sta`/`ap`),
 `ip`, `ssid`, `clients`, `control`, `heap`, `fw`, `distance`, `bump`,
 `servos`, `lights`. Sensor values are `null`/`false` until the hardware exists.
+`distance` is centimetres or `null`; `bump` is four booleans in the order
+front-left, front-right, rear-left, rear-right.
 
 ## Frame log (debug panel)
 
