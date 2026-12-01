@@ -210,14 +210,16 @@
     </div>
 
     <div class="img-scope" id="img-scope" data-state="idle">
-      <figure class="scope">
-        <canvas id="scope-hist" role="img" data-i18n-aria="imgstat.brightness" aria-label="Jasność obrazu"></canvas>
-        <figcaption id="cap-hist" data-i18n="imgstat.brightness">Jasność obrazu</figcaption>
-      </figure>
-      <figure class="scope">
-        <canvas id="scope-motion" role="img" data-i18n-aria="imgstat.motion" aria-label="Ruch w obrazie"></canvas>
-        <figcaption id="cap-motion" data-i18n="imgstat.motion">Ruch w obrazie</figcaption>
-      </figure>
+      <div class="scope-row">
+        <figure class="scope">
+          <canvas id="scope-hist" role="img" data-i18n-aria="imgstat.brightness" aria-label="Jasność obrazu"></canvas>
+          <figcaption id="cap-hist" data-i18n="imgstat.brightness">Jasność obrazu</figcaption>
+        </figure>
+        <figure class="scope">
+          <canvas id="scope-motion" role="img" data-i18n-aria="imgstat.motion" aria-label="Ruch w obrazie"></canvas>
+          <figcaption id="cap-motion" data-i18n="imgstat.motion">Ruch w obrazie</figcaption>
+        </figure>
+      </div>
       <p class="hint scope-idle" data-i18n="imgstat.idle">Wykresy ruszają, gdy kamera przesyła obraz</p>
     </div>
 
@@ -248,18 +250,20 @@
     <audio id="cam-audio" preload="none"></audio>
 
     <div class="cam-scope" id="cam-scope" data-state="idle">
-      <figure class="scope">
-        <canvas id="scope-image" role="img" data-i18n-aria="scope.image" aria-label="Obraz dźwięku"></canvas>
-        <figcaption data-i18n="scope.image">Obraz dźwięku</figcaption>
-      </figure>
-      <figure class="scope">
-        <canvas id="scope-fft" role="img" data-i18n-aria="scope.fft" aria-label="Widmo częstotliwości"></canvas>
-        <figcaption data-i18n="scope.fft">Widmo częstotliwości</figcaption>
-      </figure>
-      <figure class="scope">
-        <canvas id="scope-osc" role="img" data-i18n-aria="scope.osc" aria-label="Oscylogram"></canvas>
-        <figcaption data-i18n="scope.osc">Oscylogram</figcaption>
-      </figure>
+      <div class="scope-row">
+        <figure class="scope">
+          <canvas id="scope-image" role="img" data-i18n-aria="scope.image" aria-label="Obraz dźwięku"></canvas>
+          <figcaption data-i18n="scope.image">Obraz dźwięku</figcaption>
+        </figure>
+        <figure class="scope">
+          <canvas id="scope-fft" role="img" data-i18n-aria="scope.fft" aria-label="Widmo częstotliwości"></canvas>
+          <figcaption data-i18n="scope.fft">Widmo częstotliwości</figcaption>
+        </figure>
+        <figure class="scope">
+          <canvas id="scope-osc" role="img" data-i18n-aria="scope.osc" aria-label="Oscylogram"></canvas>
+          <figcaption data-i18n="scope.osc">Oscylogram</figcaption>
+        </figure>
+      </div>
       <p class="hint scope-idle" data-i18n="scope.idle">Włącz Dźwięk, żeby zobaczyć przebiegi</p>
     </div>
   </section>

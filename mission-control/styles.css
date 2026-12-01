@@ -855,8 +855,7 @@ input[type="text"]:focus, select:focus {
 
 .img-scope {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  gap: 6px;
   margin-top: 8px;
 }
 .img-scope .scope canvas { height: 58px; }
@@ -866,11 +865,19 @@ input[type="text"]:focus, select:focus {
 
 .cam-scope {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  gap: 8px;
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--line-soft);
+}
+/* The plots size themselves from the row, not from the idle hint: keeping the
+ * hint outside the grid lets auto-fit collapse the unused tracks, so the plots
+ * always span the card instead of leaving a hole on the right. */
+.scope-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  min-width: 0;
 }
 .scope { margin: 0; display: grid; gap: 5px; min-width: 0; }
 .scope canvas {
