@@ -435,8 +435,12 @@ void WebController::handleCommand(uint8_t client, const char* type,
   if (strcmp(type, "arm") == 0) {
     const bool want = doc["armed"] | false;
     if (want) {
-      fault_ = false;
-      faultText_ = "";
+      // A latched fault (operator stop, timeout, lost link) must be cleared on
+      // purpose; arming is not a back door out of it.
+      if (fault_) {
+        sendError(client, "fault latched, clear first");
+        return;
+      }
       armed_ = true;
       drive_.enable(true);
       lastDriveMs_ = millis();
@@ -484,6 +488,11 @@ void WebController::handleCommand(uint8_t client, const char* type,
   }
 
   if (strcmp(type, "servo") == 0) {
+    if (fault_) {
+      // Servos stay where the emergency stop left them until the fault clears.
+      sendError(client, "fault latched, clear first");
+      return;
+    }
     const int id = doc["id"] | -1;
     if (id < 0 || id > 5) {
       sendError(client, "servo id out of range");
@@ -546,11 +555,16 @@ void WebController::broadcastTelemetry() {
   // surrounding air and is not calibrated per chip.
   doc["temp"] = temperatureRead();
 
-  // Not wired yet: reported as null so the UI shows "no reading" instead of 0.
+  // Not wired yet: reported as null so the UI shows "no reading" instead of 0
+  // and never claims the bumpers are clear when nothing is connected. The panel
+  // draws the sonar beam and the four bumper pads from these two fields, so they
+  // stay in the frame even though the telemetry card no longer lists them.
   doc["distance"] = nullptr;
   // Four bumpers: front-left, front-right, rear-left, rear-right.
-  JsonArray bump = doc["bump"].to<JsonArray>();
-  for (int i = 0; i < 4; i += 1) bump.add(false);
+  doc["bump"] = nullptr;
+  // Supply voltage needs a divider on an ADC pin; until one is fitted the panel
+  // keeps the Voltage row hidden instead of showing a made-up number.
+  doc["volt"] = nullptr;
 
   JsonArray servos = doc["servos"].to<JsonArray>();
   for (float value : servos_) servos.add(value);
