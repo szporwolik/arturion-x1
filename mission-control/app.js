@@ -72,6 +72,8 @@ const els = {
   audioVolume: el('audio-volume'), audioState: el('audio-state'), audio: el('cam-audio'),
   hudTime: el('hud-time'),
   scope: el('cam-scope'), scopeImage: el('scope-image'), scopeFft: el('scope-fft'), scopeOsc: el('scope-osc'),
+  imgScope: el('img-scope'), scopeHist: el('scope-hist'), scopeMotion: el('scope-motion'),
+  capHist: el('cap-hist'), capMotion: el('cap-motion'),
   configState: el('config-state'),
   telemSource: el('telemetry-source'),
   tIp: el('t-ip'), tSsid: el('t-ssid'), tRssi: el('t-rssi'), tHeap: el('t-heap'),
@@ -412,6 +414,7 @@ function connect(host) {
     send({ type: 'claim' });
     log(t('log.linkOk'));
     renderAll();
+    syncImgStats();
     syncConfig();
   };
 
@@ -430,6 +433,7 @@ function connect(host) {
     state.status = 'offline';
     releaseServos();
     renderAll();
+    syncImgStats();
     scheduleReconnect();
   };
 }
@@ -1683,6 +1687,7 @@ function setCamLive(value) {
     clearInterval(hudClock);
     hudClock = null;
   }
+  syncImgStats();
 }
 
 function saveBlob(blob, name) {
@@ -1785,6 +1790,294 @@ async function toggleAudio() {
   updateAudioState();
   if (state.audioPlaying) startScope();
   else stopScope();
+}
+
+/* --------------------------------------------------------------- image plots */
+
+// Two plots computed in the browser from the camera picture: how bright the
+// scene is, and how much it changes between frames. Both read the same still,
+// polled slowly enough that watching them never starves the rover.
+const IMGSTAT_W = 64;
+const IMGSTAT_H = 48;
+const IMGSTAT_BINS = 32;
+const IMGSTAT_POINTS = 60;
+const IMGSTAT_FONT = '9px "JetBrains Mono", ui-monospace, monospace';
+// The camera's own still costs the rover nothing; the relay blocks its loop
+// while it copies a frame, so it is polled less often.
+const IMGSTAT_DIRECT_MS = 700;
+const IMGSTAT_RELAY_MS = 2000;
+
+const imgStats = {
+  running: false,
+  timer: null,
+  busy: false,
+  histCtx: null,
+  motionCtx: null,
+  scratch: null,
+  scratchCtx: null,
+  previous: null,
+  bins: new Array(IMGSTAT_BINS).fill(0),
+  mean: null,
+  motion: [],
+  current: 0,
+  source: '',
+  misses: 0,
+  camUrl: '',
+};
+
+function prepareImgStats() {
+  imgStats.histCtx = scopeContext(els.scopeHist);
+  imgStats.motionCtx = scopeContext(els.scopeMotion);
+  if (!imgStats.scratch) {
+    imgStats.scratch = document.createElement('canvas');
+    imgStats.scratch.width = IMGSTAT_W;
+    imgStats.scratch.height = IMGSTAT_H;
+    imgStats.scratchCtx = imgStats.scratch.getContext('2d', { willReadFrequently: true });
+  }
+}
+
+// Cheapest still first: a camera that sends CORS headers is read directly and
+// the rover is not involved at all.
+function imgStatsSources() {
+  const sources = snapshotSources().slice().reverse();
+  if (imgStats.source) {
+    const index = sources.indexOf(imgStats.source);
+    if (index > 0) sources.unshift(sources.splice(index, 1)[0]);
+  }
+  return sources;
+}
+
+async function imgStatsFrame() {
+  for (const url of imgStatsSources()) {
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      const frame = await loadFrame(await res.blob());
+      if (!frame) continue;
+      imgStats.source = url;
+      return frame;
+    } catch {
+      /* try the next source */
+    }
+  }
+  return null;
+}
+
+function sampleImgStats(frame) {
+  const ctx = imgStats.scratchCtx;
+  if (!ctx) return;
+  ctx.drawImage(frame.source, 0, 0, IMGSTAT_W, IMGSTAT_H);
+  if (typeof frame.source.close === 'function') frame.source.close();
+  const data = ctx.getImageData(0, 0, IMGSTAT_W, IMGSTAT_H).data;
+  const pixels = new Float32Array(IMGSTAT_W * IMGSTAT_H);
+  const bins = new Array(IMGSTAT_BINS).fill(0);
+  const previous = imgStats.previous;
+  let sum = 0;
+  let delta = 0;
+  for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+    const lum = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    pixels[p] = lum;
+    sum += lum;
+    bins[Math.min(IMGSTAT_BINS - 1, Math.floor((lum / 256) * IMGSTAT_BINS))] += 1;
+    if (previous) delta += Math.abs(lum - previous[p]);
+  }
+  const count = pixels.length;
+  imgStats.previous = pixels;
+  imgStats.bins = bins;
+  imgStats.mean = sum / count;
+  // A mean pixel change of 32/255 between two stills is already a busy scene.
+  imgStats.current = previous ? Math.min(1, delta / count / 32) : 0;
+  imgStats.motion.push(imgStats.current);
+  if (imgStats.motion.length > IMGSTAT_POINTS) imgStats.motion.shift();
+}
+
+function plotLabel(ctx, text, x, y, align) {
+  ctx.font = IMGSTAT_FONT;
+  ctx.fillStyle = 'rgba(120, 140, 160, 0.7)';
+  ctx.textAlign = align;
+  ctx.fillText(text, x, y);
+}
+
+function drawBrightnessPlot() {
+  const ctx = imgStats.histCtx;
+  if (!ctx) return;
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (w < 4 || h < 4) return;
+
+  const base = h - 13;
+  const top = 10;
+  const peak = Math.max(1, ...imgStats.bins);
+  const slot = w / IMGSTAT_BINS;
+  for (let i = 0; i < IMGSTAT_BINS; i += 1) {
+    const height = Math.round(((base - top) * imgStats.bins[i]) / peak);
+    if (height <= 0) continue;
+    const shade = 0.25 + 0.5 * (i / (IMGSTAT_BINS - 1));
+    ctx.fillStyle = `rgba(224, 122, 63, ${shade.toFixed(2)})`;
+    ctx.fillRect(Math.round(i * slot) + 0.5, base - height, Math.max(1, Math.round(slot) - 1), height);
+  }
+  ctx.strokeStyle = 'rgba(120, 170, 210, 0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, base + 0.5);
+  ctx.lineTo(w, base + 0.5);
+  ctx.stroke();
+
+  ctx.textBaseline = 'bottom';
+  plotLabel(ctx, t('imgstat.dark'), 4, h - 3, 'left');
+  plotLabel(ctx, t('imgstat.light'), w - 4, h - 3, 'right');
+}
+
+function drawMotionPlot() {
+  const ctx = imgStats.motionCtx;
+  if (!ctx) return;
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (w < 4 || h < 4) return;
+
+  const base = h - 13;
+  const top = 10;
+  const samples = imgStats.motion;
+  const peak = Math.max(0.06, ...samples);
+  const step = IMGSTAT_POINTS > 1 ? w / (IMGSTAT_POINTS - 1) : w;
+  const offset = IMGSTAT_POINTS - samples.length;
+  const points = samples.map((value, index) => {
+    const x = (offset + index) * step;
+    return [x, base - Math.min(1, value / peak) * (base - top)];
+  });
+
+  if (points.length > 1) {
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], base);
+    for (const [x, y] of points) ctx.lineTo(x, y);
+    ctx.lineTo(points[points.length - 1][0], base);
+    ctx.closePath();
+    const fill = ctx.createLinearGradient(0, top, 0, base);
+    fill.addColorStop(0, 'rgba(224, 122, 63, 0.34)');
+    fill.addColorStop(1, 'rgba(224, 122, 63, 0.03)');
+    ctx.fillStyle = fill;
+    ctx.fill();
+
+    ctx.beginPath();
+    points.forEach(([x, y], index) => (index ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.strokeStyle = 'rgba(240, 169, 110, 0.92)';
+    ctx.lineWidth = Math.max(1, window.devicePixelRatio > 1 ? 1.5 : 1);
+    ctx.stroke();
+  }
+
+  ctx.textBaseline = 'bottom';
+  plotLabel(ctx, t('imgstat.older'), 4, h - 3, 'left');
+  plotLabel(ctx, t('imgstat.now'), w - 4, h - 3, 'right');
+}
+
+// The numbers live in the caption: a percentage printed over the bars would
+// fight the data, and the caption is where the label already is.
+function setScopeValue(node, label, percent) {
+  if (!node) return;
+  node.textContent = percent === null ? label : `${label} · ${percent}%`;
+}
+
+function drawImgStats() {
+  drawBrightnessPlot();
+  drawMotionPlot();
+  setScopeValue(els.capHist, t('imgstat.brightness'), imgStats.mean === null ? null : Math.round((imgStats.mean / 255) * 100));
+  setScopeValue(els.capMotion, t('imgstat.motion'), imgStats.mean === null ? null : Math.round(imgStats.current * 100));
+}
+
+function clearImgStats() {
+  imgStats.previous = null;
+  imgStats.mean = null;
+  imgStats.current = 0;
+  imgStats.bins = new Array(IMGSTAT_BINS).fill(0);
+  imgStats.motion.length = 0;
+  for (const ctx of [imgStats.histCtx, imgStats.motionCtx]) {
+    if (ctx) ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  }
+  setScopeValue(els.capHist, t('imgstat.brightness'), null);
+  setScopeValue(els.capMotion, t('imgstat.motion'), null);
+}
+
+function scheduleImgStats(ms) {
+  clearTimeout(imgStats.timer);
+  imgStats.timer = setTimeout(imgStatsTick, ms);
+}
+
+async function imgStatsTick() {
+  imgStats.timer = null;
+  if (!imgStats.running) return;
+  if (document.hidden) {
+    scheduleImgStats(1000);
+    return;
+  }
+  if (imgStats.busy) {
+    scheduleImgStats(300);
+    return;
+  }
+  imgStats.busy = true;
+  let frame = null;
+  try {
+    frame = await imgStatsFrame();
+  } finally {
+    imgStats.busy = false;
+  }
+  if (!imgStats.running) return;
+
+  if (frame) {
+    imgStats.misses = 0;
+    sampleImgStats(frame);
+    els.imgScope.dataset.state = 'live';
+    drawImgStats();
+  } else {
+    imgStats.misses += 1;
+    if (imgStats.misses === 3) {
+      imgStats.source = '';
+      els.imgScope.dataset.state = 'idle';
+      clearImgStats();
+      // Worth one line in the log: without readable frames these plots stay
+      // empty and the reason is not obvious from the panel.
+      log(t('log.imgstatNoRead'), 'warn');
+    }
+  }
+
+  const delay = !imgStats.source
+    ? IMGSTAT_RELAY_MS
+    : (imgStats.source === '/api/snapshot' ? IMGSTAT_RELAY_MS : IMGSTAT_DIRECT_MS);
+  scheduleImgStats(delay);
+}
+
+function startImgStats() {
+  if (imgStats.running) return;
+  imgStats.running = true;
+  imgStats.misses = 0;
+  imgStats.source = '';
+  prepareImgStats();
+  imgStatsTick();
+}
+
+function stopImgStats() {
+  imgStats.running = false;
+  clearTimeout(imgStats.timer);
+  imgStats.timer = null;
+  clearImgStats();
+  if (els.imgScope) els.imgScope.dataset.state = 'idle';
+}
+
+// Called whenever the camera address or the link state changes: the plots need
+// a still to read and at least one source to read it from.
+function syncImgStats() {
+  if (imgStats.camUrl !== state.camUrl) {
+    // A different camera invalidates the still URL and the history behind it.
+    imgStats.camUrl = state.camUrl;
+    imgStats.source = '';
+    imgStats.misses = 0;
+    clearImgStats();
+    if (els.imgScope) els.imgScope.dataset.state = 'idle';
+  }
+  const wanted = !document.hidden && snapshotSources().length > 0;
+  if (wanted) startImgStats();
+  else if (imgStats.running) stopImgStats();
 }
 
 /* --------------------------------------------------------------- audio scope */
@@ -1971,6 +2264,9 @@ function drawSpectrum(gain) {
 
   const bins = scope.fft.frequencyBinCount;
   const nyquist = scope.audio.sampleRate / 2;
+  // The curve sits above the axis and the words sit below it, so the low end of
+  // the spectrum never paints over its own labels.
+  const base = h - 13;
   ctx.strokeStyle = 'rgba(120, 170, 210, 0.14)';
   ctx.lineWidth = 1;
   const marks = [100, 500, 1000, 2000, 4000, 8000];
@@ -1979,7 +2275,7 @@ function drawSpectrum(gain) {
     const x = Math.round(t * (w - 1)) + 0.5;
     ctx.beginPath();
     ctx.moveTo(x, 0);
-    ctx.lineTo(x, h);
+    ctx.lineTo(x, base);
     ctx.stroke();
   }
 
@@ -1992,15 +2288,15 @@ function drawSpectrum(gain) {
     let peak = 0;
     for (let b = b0; b < b1; b += 1) if (scope.fftBytes[b] > peak) peak = scope.fftBytes[b];
     const level = Math.min(1, (peak * gain) / 255) ** 0.8;
-    points.push(h - 2 - level * (h - 8));
+    points.push(base - 1 - level * (base - 9));
   }
 
   ctx.beginPath();
-  ctx.moveTo(0, h);
+  ctx.moveTo(0, base);
   for (let x = 0; x < points.length; x += 1) ctx.lineTo(x, points[x]);
-  ctx.lineTo(w, h);
+  ctx.lineTo(w, base);
   ctx.closePath();
-  const fill = ctx.createLinearGradient(0, 0, 0, h);
+  const fill = ctx.createLinearGradient(0, 0, 0, base);
   fill.addColorStop(0, 'rgba(224, 122, 63, 0.34)');
   fill.addColorStop(1, 'rgba(224, 122, 63, 0.03)');
   ctx.fillStyle = fill;
@@ -2125,9 +2421,20 @@ if (typeof ResizeObserver === 'function' && els.scope) {
   new ResizeObserver(() => {
     if (scope.timer) prepareScope();
   }).observe(els.scope);
+  if (els.imgScope) {
+    new ResizeObserver(() => {
+      if (!imgStats.running) return;
+      prepareImgStats();
+      drawImgStats();
+    }).observe(els.imgScope);
+  }
 } else {
   window.addEventListener('resize', () => {
     if (scope.timer) prepareScope();
+    if (imgStats.running) {
+      prepareImgStats();
+      drawImgStats();
+    }
   });
 }
 
@@ -2201,6 +2508,7 @@ function unlinkCamera() {
   }
   stopScope();
   updateAudioState();
+  syncImgStats();
   log(t('log.cameraUnlinked'));
 }
 
@@ -2313,6 +2621,7 @@ function setLang(lang, { persist = true, push = true } = {}) {
   updateMonitor(state.pad);
   updateAudioState();
   renderDebugLabels();
+  if (imgStats.running) drawImgStats();
   if (!state.camLive) els.camEmptyTitle.textContent = t('cam.emptyTitle');
   if (push && persist) pushConfig();
 }
@@ -2551,6 +2860,7 @@ function setupActions() {
   });
 
   document.addEventListener('visibilitychange', () => {
+    syncImgStats();
     if (!document.hidden) return;
     keys.clear();
     if (state.deadman.key || state.deadman.pad) {

@@ -133,7 +133,22 @@ The panel is served by the core and works without any installation:
 - **Audio**: an optional audio address drives an `<audio>` element with a
   play/pause button and volume. The browser only starts playback on a click, so
   the button doubles as the required user gesture. Without an address the
-  button stays disabled.
+  button stays disabled. The snapshot and sound buttons carry muted line icons
+  that brighten on hover and invert to dark on the accent colour when active,
+  matching the toolbar icons.
+- **Image plots**: under the frame two small plots describe the picture, both
+  computed in the browser from a still it can read. "Jasność obrazu" is a
+  32-bin histogram of pixel luminance with `ciemno` / `jasno` at its ends and
+  the mean brightness in the caption; "Ruch w obrazie" is a line of the last 60
+  frames of mean absolute luminance change (`wcześniej` / `teraz`), scaled so a
+  still scene stays flat and movement fills the plot. Both come from the same
+  still: the camera's own `/capture` is read directly when it sends CORS
+  headers (the rover is not involved at all, polled every 700 ms), otherwise
+  the rover relay `/api/snapshot` is polled every 2000 ms — that call blocks
+  the rover's loop while it copies a frame, hence the slower cadence. Polling
+  stops when the tab is hidden, when no camera address is set and after three
+  failures in a row (with one line in the log explaining that the camera
+  refuses to hand over frames).
 - **Audio scope**: under the snapshot and sound buttons three plots follow the
   playing audio — a spectrogram ("Obraz dźwięku", time and frequency as colour),
   a frequency spectrum ("Widmo częstotliwości") with a 4096-sample window (about

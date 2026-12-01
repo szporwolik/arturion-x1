@@ -818,7 +818,18 @@ input[type="text"]:focus, select:focus {
   padding-top: 12px;
   border-top: 1px solid var(--line-soft);
 }
-.cam-tools button { padding: 7px 15px; font-size: 12px; }
+.cam-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 15px;
+  font-size: 12px;
+}
+/* Icons follow the button text, staying muted until the control is used. */
+.cam-tools button svg { flex: 0 0 auto; opacity: .55; transition: opacity .15s ease; }
+.cam-tools button:hover svg { opacity: .85; }
+.cam-tools button.on svg { opacity: 1; }
+.cam-tools button[disabled] svg { opacity: .35; }
 .cam-tools button.on {
   color: #1a0d06;
   background: linear-gradient(180deg, #f0a96e, var(--accent));
@@ -839,6 +850,17 @@ input[type="text"]:focus, select:focus {
 .volume input[type="range"] { width: 110px; }
 #audio-state[data-state="ok"] { color: var(--ok); }
 #audio-state[data-state="warn"] { color: var(--warn); }
+
+/* Image scope -------------------------------------------------------------- */
+
+.img-scope {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.img-scope .scope canvas { height: 58px; }
+.img-scope[data-state="live"] .scope-idle { display: none; }
 
 /* Audio scope -------------------------------------------------------------- */
 
