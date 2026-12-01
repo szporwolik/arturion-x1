@@ -161,7 +161,29 @@ The panel is served by the core and works without any installation:
 
 ## Control protocol
 
-WebSocket endpoint: `ws://<rover>:81/`, JSON text frames.
+WebSocket endpoint: `ws://<rover>:81/`, JSON text frames carrying a `type`
+string. Every frame is independent: no handshake state, no binary packing, so a
+new message can be added on either side without touching the others. The panel
+keeps a registry of known types (used for the tooltips in the frame log) and
+ignores unknown ones instead of failing.
+
+### Cadence and limits
+
+The rates are deliberate: fast enough that the rover feels direct on the pad,
+slow enough that the ESP32 is never the bottleneck.
+
+| traffic | rate | why |
+|---|---|---|
+| `drive` | 25 Hz | below the 300 ms watchdog with a wide margin, smooth ramping |
+| `servo` | ~16 Hz (60 ms) plus only on change (0.4% dead band) | one servo per frame, no floods |
+| `ping` | 0.5 Hz | keeps ownership alive (owner timeout 8 s) |
+| `telemetry` | 10 Hz | fast enough for the gauge needles, cheap on the radio |
+| any type | hard cap 90 frames/s | last-resort guard in the panel; `stop`, `arm`, `claim`, `release` and `clear` bypass it |
+
+A runaway page therefore cannot drown the link, and a dropped frame can never
+be a safety command. Reconnects use exponential backoff (1.5 s, ×1.6, max 10 s)
+and stop after four attempts, so an unconfigured or unreachable rover does not
+spin forever.
 
 Client to core:
 
@@ -200,6 +222,38 @@ Telemetry fields: `ms`, `uptime`, `armed`, `fault`, `throttle`, `steer`,
 `left`, `right` (duty, -1..1), `seq`, `cmd`, `rssi`, `mode` (`sta`/`ap`),
 `ip`, `ssid`, `clients`, `control`, `heap`, `fw`, `distance`, `bump`,
 `servos`, `lights`. Sensor values are `null`/`false` until the hardware exists.
+
+## Frame log (debug panel)
+
+The bug icon in the top bar opens a floating log of every frame in both
+directions: time to the millisecond, direction, type, size and the raw JSON.
+Clicking a row expands pretty-printed JSON; the filter accepts a type or any
+substring of the payload; TX and RX can be hidden separately; "changes only"
+collapses a repeated identical frame into a `×N` counter (handy against 10 Hz
+telemetry). The log keeps 1000 frames in memory and 300 rows in the DOM, has
+pause (frames keep buffering, the list freezes) and clear, and can copy the
+visible frames as text for a bug report. Dropped frames appear as red `✕` rows,
+so a saturated link is visible instead of silent.
+
+Everything the panel sends goes through one `send()` helper that records the
+frame, so the log cannot disagree with reality. `window.arturion` exposes
+`state`, `wire`, `send`, `connect` and the servo helpers for console work.
+
+## Planned: per-servo PID
+
+The servo path is meant to grow a small controller per channel without changing
+the message set:
+
+```json
+{ "type": "servo", "id": 2, "value": 0.62, "pid": { "p": 1.2, "i": 0.0, "d": 0.05 } }
+```
+
+`pid` is optional and overrides the stored gains for that channel; a `pid`
+message (`{"type":"pid","id":2,"p":…}`) would set them persistently. The type is
+already reserved in the panel's registry so the log labels it, and the rover
+keeps the gains in `/config.json` once a feedback source (potentiometer or the
+servo's own position report) exists. Nothing on the firmware side reads these
+fields yet.
 
 ## Failsafes
 

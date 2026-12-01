@@ -60,6 +60,16 @@
       <button type="button" class="lang" data-lang="pl">PL</button>
       <button type="button" class="lang" data-lang="en">EN</button>
     </div>
+    <button class="icon-btn" id="btn-debug" type="button" data-i18n-title="debug.open" data-i18n-aria="debug.open" title="Debug" aria-label="Debug">
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 5h18"/>
+        <path d="M6.5 5 4 9l2.5 4L4 17l2.5 4"/>
+        <path d="M17.5 5 20 9l-2.5 4L20 17l-2.5 4"/>
+        <path d="M12 8v3"/>
+        <circle cx="12" cy="14" r="2.4"/>
+      </svg>
+    </button>
     <button class="icon-btn" id="btn-settings" type="button" data-i18n-title="settings.open" data-i18n-aria="settings.open" title="Ustawienia" aria-label="Ustawienia">
       <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
@@ -450,6 +460,29 @@
       </ul>
     </section>
   </div>
+</dialog>
+
+<dialog id="debug-dialog" class="debug">
+  <header class="debug-head">
+    <h2 data-i18n="debug.title">Debug</h2>
+    <span class="debug-stats" id="debug-stats">—</span>
+    <div class="debug-actions">
+      <button class="ghost" id="debug-pause" type="button" data-i18n="debug.pause">Pauza</button>
+      <button class="ghost" id="debug-clear" type="button" data-i18n="debug.clear">Wyczyść</button>
+      <button class="ghost" id="debug-copy" type="button" data-i18n="debug.copy">Kopiuj</button>
+      <button class="icon-btn" id="debug-close" type="button" data-i18n-aria="settings.close" aria-label="Zamknij">&times;</button>
+    </div>
+  </header>
+
+  <div class="debug-filters">
+    <input type="text" id="debug-filter" data-i18n-ph="debug.filterPh" placeholder="filtr: typ, tekst…">
+    <label class="check"><input type="checkbox" id="debug-tx" checked> TX</label>
+    <label class="check"><input type="checkbox" id="debug-rx" checked> RX</label>
+    <label class="check"><input type="checkbox" id="debug-changes"> <span data-i18n="debug.onlyChanges">tylko zmiany</span></label>
+  </div>
+
+  <ol class="debug-log" id="debug-log"></ol>
+  <p class="debug-foot" data-i18n="debug.hint">Kliknij ramkę, żeby rozwinąć JSON. W trybie „tylko zmiany" powtarzalne ramki zwijają się do licznika.</p>
 </dialog>
 
 <script src="i18n.js"></script>

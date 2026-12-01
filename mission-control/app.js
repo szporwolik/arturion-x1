@@ -58,6 +58,10 @@ const els = {
   barSteer: el('bar-steer'), valSteer: el('val-steer'),
   stop: el('btn-stop'),
   servoBox: el('servo-box'), servoState: el('servo-state'),
+  debugBtn: el('btn-debug'), debugDialog: el('debug-dialog'), debugLog: el('debug-log'),
+  debugStats: el('debug-stats'), debugPause: el('debug-pause'), debugClear: el('debug-clear'),
+  debugCopy: el('debug-copy'), debugClose: el('debug-close'), debugFilter: el('debug-filter'),
+  debugTx: el('debug-tx'), debugRx: el('debug-rx'), debugChanges: el('debug-changes'),
   clear: el('btn-clear'),
   camState: el('cam-state'), cam: el('cam'), camEmpty: el('cam-empty'),
   camFrame: document.querySelector('.frame'),
@@ -183,7 +187,25 @@ const signed = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
 /* ------------------------------------------------------------------ logging */
 
 function log(message, kind = '') {
+  // Repeated messages (a flapping link, a flood of identical errors) collapse
+  // into the previous row with a counter instead of filling the list.
+  const first = els.log.firstElementChild;
+  if (first && first.dataset.text === message) {
+    const repeats = Number(first.dataset.repeats || 1) + 1;
+    first.dataset.repeats = String(repeats);
+    first.querySelector('time').textContent = new Date().toLocaleTimeString([], { hour12: false });
+    let badge = first.querySelector('.log-count');
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'log-count';
+      first.append(badge);
+    }
+    badge.textContent = `×${repeats}`;
+    return;
+  }
+
   const li = document.createElement('li');
+  li.dataset.text = message;
   const time = document.createElement('time');
   time.textContent = new Date().toLocaleTimeString([], { hour12: false });
   const text = document.createElement('span');
@@ -411,8 +433,287 @@ function connect(host) {
 
 function send(payload) {
   if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return false;
-  state.ws.send(JSON.stringify(payload));
+  const type = payload && payload.type ? String(payload.type) : '?';
+  if (!wireAllow(type)) return false;
+  const raw = JSON.stringify(payload);
+  state.ws.send(raw);
+  wireTap('tx', raw, type);
   return true;
+}
+
+/* ---------------------------------------------------------------- wire tap
+ * Every frame in both directions is recorded here; the debug panel renders the
+ * same buffer, so the panel and the log can never disagree about what was sent.
+ */
+
+const WIRE_LIMIT = 1000;   // frames kept in memory
+const WIRE_ROWS = 300;     // rows kept in the DOM
+const WIRE_MAX_HZ = 90;    // safety net against a runaway sender
+
+const wire = {
+  frames: [],
+  dropped: 0,
+  paused: false,
+  pending: 0,
+  filter: '',
+  showTx: true,
+  showRx: true,
+  onlyChanges: false,
+  txTimes: [],
+  rxTimes: [],
+  lastRow: null,
+  lastSignature: '',
+};
+
+// Types that must never be dropped by the outgoing rate limit.
+const WIRE_CRITICAL = new Set(['stop', 'arm', 'claim', 'release', 'clear']);
+
+const WIRE_TYPES = {
+  hello: 'rover greeting, firmware version',
+  claim: 'ask for control ownership',
+  claimed: 'ownership granted',
+  release: 'give control back',
+  arm: 'arm or disarm the drive',
+  drive: 'throttle and steering setpoint',
+  stop: 'latched stop',
+  clear: 'clear the latched fault',
+  servo: 'one servo target (future: pid block)',
+  pid: 'reserved: per-servo PID gains',
+  light: 'lamp states',
+  ping: 'keepalive',
+  pong: 'keepalive answer',
+  ack: 'command accepted',
+  error: 'command rejected',
+  fault: 'latched fault state',
+  telemetry: 'status at 10 Hz',
+};
+
+function wireAllow(type) {
+  const now = performance.now();
+  while (wire.txTimes.length && now - wire.txTimes[0] > 1000) wire.txTimes.shift();
+  if (wire.txTimes.length < WIRE_MAX_HZ || WIRE_CRITICAL.has(type)) {
+    wire.txTimes.push(now);
+    return true;
+  }
+  wire.dropped += 1;
+  wireTap('drop', `{"type":"${type}"}`, type);
+  return false;
+}
+
+function wireTap(dir, raw, knownType) {
+  let type = knownType;
+  if (!type) {
+    try {
+      type = String(JSON.parse(raw).type || '?');
+    } catch {
+      type = 'invalid';
+    }
+  }
+  const frame = {
+    dir,
+    type,
+    at: new Date(),
+    raw,
+    bytes: raw.length,
+    repeats: 1,
+  };
+  wire.frames.push(frame);
+  if (wire.frames.length > WIRE_LIMIT) wire.frames.shift();
+
+  const bucket = dir === 'rx' ? wire.rxTimes : null;
+  if (bucket) {
+    const now = performance.now();
+    bucket.push(now);
+    while (bucket.length && now - bucket[0] > 1000) bucket.shift();
+  }
+  wireAppend(frame);
+}
+
+function wireSignature(frame) {
+  return `${frame.dir}|${frame.type}|${frame.raw}`;
+}
+
+function wireAppend(frame) {
+  if (!els.debugLog) return;
+  const signature = wireSignature(frame);
+  const collapsed = wire.onlyChanges && signature === wire.lastSignature && wire.lastRow;
+  wire.lastSignature = signature;
+  if (collapsed) {
+    frame.repeats = Number(wire.lastRow.dataset.repeats || 1) + 1;
+    wire.lastRow.dataset.repeats = String(frame.repeats);
+    wire.lastRow.querySelector('.dbg-size').textContent = `×${frame.repeats}`;
+    return;
+  }
+
+  if (wire.paused) {
+    wire.pending += 1;
+    wireRenderStats();
+    return;
+  }
+
+  const row = wireRow(frame);
+  const atBottom = els.debugLog.scrollTop + els.debugLog.clientHeight >= els.debugLog.scrollHeight - 24;
+  els.debugLog.append(row);
+  while (els.debugLog.children.length > WIRE_ROWS) els.debugLog.firstElementChild.remove();
+  wire.lastRow = row;
+  if (atBottom) els.debugLog.scrollTop = els.debugLog.scrollHeight;
+  wireRenderStats();
+}
+
+function wireRow(frame) {
+  const row = document.createElement('li');
+  row.className = 'dbg-row';
+  row.dataset.dir = frame.dir;
+  row.dataset.type = frame.type;
+  row.dataset.repeats = String(frame.repeats);
+
+  const time = document.createElement('time');
+  time.textContent = frame.at.toLocaleTimeString([], { hour12: false })
+    + `.${String(frame.at.getMilliseconds()).padStart(3, '0')}`;
+
+  const arrow = document.createElement('span');
+  arrow.className = 'dbg-dir';
+  arrow.textContent = frame.dir === 'tx' ? '↑' : frame.dir === 'rx' ? '↓' : '✕';
+
+  const type = document.createElement('span');
+  type.className = 'dbg-type';
+  type.textContent = frame.type;
+  type.title = WIRE_TYPES[frame.type] || t('debug.unknownType');
+
+  const size = document.createElement('span');
+  size.className = 'dbg-size';
+  size.textContent = `${frame.bytes} B`;
+
+  const body = document.createElement('pre');
+  body.className = 'dbg-body';
+  body.textContent = frame.raw;
+
+  row.append(time, arrow, type, size, body);
+  row.hidden = !wireMatches(frame);
+  row.addEventListener('click', () => {
+    row.classList.toggle('open');
+    if (row.classList.contains('open')) {
+      try {
+        body.textContent = JSON.stringify(JSON.parse(frame.raw), null, 2);
+      } catch {
+        body.textContent = frame.raw;
+      }
+    } else {
+      body.textContent = row.dataset.raw || frame.raw;
+    }
+  });
+  row.dataset.raw = frame.raw;
+  return row;
+}
+
+function wireMatches(frame) {
+  if (frame.dir === 'tx' && !wire.showTx) return false;
+  if (frame.dir === 'rx' && !wire.showRx) return false;
+  if (!wire.filter) return true;
+  const needle = wire.filter.toLowerCase();
+  return frame.type.toLowerCase().includes(needle) || frame.raw.toLowerCase().includes(needle);
+}
+
+function wireRenderStats() {
+  if (!els.debugStats) return;
+  const parts = [
+    `${t('debug.tx')} ${wire.txTimes.length}/s`,
+    `${t('debug.rx')} ${wire.rxTimes.length}/s`,
+    `${wire.frames.length} ${t('debug.frames')}`,
+  ];
+  if (wire.dropped) parts.push(`${wire.dropped} ${t('debug.dropped')}`);
+  if (wire.paused && wire.pending) parts.push(`+${wire.pending} ${t('debug.pending')}`);
+  els.debugStats.textContent = parts.join(' · ');
+}
+
+function wireRefilter() {
+  if (!els.debugLog) return;
+  for (const row of els.debugLog.children) {
+    row.hidden = !wireMatches({
+      dir: row.dataset.dir,
+      type: row.dataset.type,
+      raw: row.dataset.raw || '',
+    });
+  }
+}
+
+function wireClear() {
+  wire.frames.length = 0;
+  wire.dropped = 0;
+  wire.pending = 0;
+  wire.lastRow = null;
+  wire.lastSignature = '';
+  if (els.debugLog) els.debugLog.textContent = '';
+  wireRenderStats();
+}
+
+function wireCopy() {
+  const text = wire.frames
+    .filter((frame) => wireMatches(frame))
+    .map((frame) => `${frame.at.toISOString()} ${frame.dir === 'tx' ? '→' : frame.dir === 'rx' ? '←' : '×'} ${frame.raw}`)
+    .join('\n');
+  if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+  log(t('debug.copied', { count: wire.frames.length }));
+}
+
+function renderDebugLabels() {
+  if (!els.debugPause) return;
+  els.debugPause.textContent = t(wire.paused ? 'debug.resume' : 'debug.pause');
+  els.debugPause.classList.toggle('on', wire.paused);
+}
+
+function renderDebugLog() {
+  if (!els.debugLog) return;
+  els.debugLog.textContent = '';
+  wire.lastRow = null;
+  wire.lastSignature = '';
+  wire.pending = 0;
+  for (const frame of wire.frames) wireAppend(frame);
+  els.debugLog.scrollTop = els.debugLog.scrollHeight;
+  wireRenderStats();
+}
+
+function setupDebug() {
+  if (!els.debugBtn || !els.debugDialog) return;
+  renderDebugLabels();
+  wireRenderStats();
+
+  // Console handle for hands-on debugging: arturion.send({type:'ping'}) etc.
+  window.arturion = { state, wire, send, connect, setServo, adjustServo, isoStamp };
+
+  els.debugBtn.addEventListener('click', () => {
+    if (els.debugDialog.open) {
+      els.debugDialog.close();
+      return;
+    }
+    els.debugDialog.show();
+    renderDebugLog();
+  });
+  els.debugClose.addEventListener('click', () => els.debugDialog.close());
+  els.debugPause.addEventListener('click', () => {
+    wire.paused = !wire.paused;
+    renderDebugLabels();
+    if (!wire.paused) renderDebugLog();
+    else wireRenderStats();
+  });
+  els.debugClear.addEventListener('click', wireClear);
+  els.debugCopy.addEventListener('click', wireCopy);
+  els.debugFilter.addEventListener('input', () => {
+    wire.filter = els.debugFilter.value.trim();
+    wireRefilter();
+  });
+  els.debugTx.addEventListener('change', () => {
+    wire.showTx = els.debugTx.checked;
+    wireRefilter();
+  });
+  els.debugRx.addEventListener('change', () => {
+    wire.showRx = els.debugRx.checked;
+    wireRefilter();
+  });
+  els.debugChanges.addEventListener('change', () => {
+    wire.onlyChanges = els.debugChanges.checked;
+    wire.lastSignature = '';
+  });
 }
 
 function faultReason(raw) {
@@ -422,6 +723,7 @@ function faultReason(raw) {
 }
 
 function handleMessage(raw) {
+  wireTap('rx', raw);
   let msg;
   try {
     msg = JSON.parse(raw);
@@ -1937,6 +2239,7 @@ function setLang(lang, { persist = true, push = true } = {}) {
   refreshPadUi();
   updateMonitor(state.pad);
   updateAudioState();
+  renderDebugLabels();
   if (!state.camLive) els.camEmptyTitle.textContent = t('cam.emptyTitle');
   if (push && persist) pushConfig();
 }
@@ -2194,6 +2497,7 @@ function boot() {
   setupKeyboard();
   setupSettings();
   setupActions();
+  setupDebug();
   refreshPadUi();
   syncSliders();
   renderAll();
