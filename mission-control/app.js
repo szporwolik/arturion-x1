@@ -30,12 +30,28 @@ const GRIPPER_RATE = 0.9;     // units per second for the gripper
 const SERVO_SEND_MS = 60;
 const SERVO_EPSILON = 0.004;
 
+const MAPPING_VERSION = 2;
+
 const DEFAULT_MAPPING = {
+  version: MAPPING_VERSION,
   deadzone: 0.14,
   axes: { steer: 0, throttle: 1, pan: 2, tilt: 3 },
   invert: { steer: false, throttle: true, pan: false, tilt: true },
-  buttons: { deadman: 4, stop: 9, armMode: 5, lights: 0, beacon: 1, clear: 3 },
+  // Y is the emergency stop and B clears it: both under the right thumb, no
+  // mode switch, no shoulder button. X keeps the beacon that used to sit on B.
+  buttons: { deadman: 4, stop: 3, armMode: 5, lights: 0, beacon: 2, clear: 1 },
 };
+
+// v1 shipped B = beacon, Y = clear fault and Start = STOP.
+const LEGACY_DEFAULT_BUTTONS = { deadman: 4, stop: 9, armMode: 5, lights: 0, beacon: 1, clear: 3 };
+
+let mappingMigrated = false;
+
+function isLegacyDefaultButtons(buttons) {
+  if (!buttons || typeof buttons !== 'object') return false;
+  const keys = Object.keys(LEGACY_DEFAULT_BUTTONS);
+  return keys.length === Object.keys(buttons).length && keys.every((k) => buttons[k] === LEGACY_DEFAULT_BUTTONS[k]);
+}
 
 const el = (id) => document.getElementById(id);
 
@@ -133,16 +149,28 @@ function autoHost() {
 
 function loadMappingFrom(raw) {
   if (!raw || typeof raw !== 'object') return JSON.parse(JSON.stringify(DEFAULT_MAPPING));
+
+  let buttons = { ...DEFAULT_MAPPING.buttons, ...(raw.buttons || {}) };
+  // A mapping stored before v2 that still carries the factory bindings is
+  // upgraded; a hand-tuned one keeps whatever the operator chose.
+  if (!raw.version && isLegacyDefaultButtons(raw.buttons)) {
+    buttons = { ...DEFAULT_MAPPING.buttons };
+    mappingMigrated = true;
+  }
+
   return {
+    version: MAPPING_VERSION,
     deadzone: Number.isFinite(raw.deadzone) ? raw.deadzone : DEFAULT_MAPPING.deadzone,
     axes: { ...DEFAULT_MAPPING.axes, ...(raw.axes || {}) },
     invert: { ...DEFAULT_MAPPING.invert, ...(raw.invert || {}) },
-    buttons: { ...DEFAULT_MAPPING.buttons, ...(raw.buttons || {}) },
+    buttons,
   };
 }
 
 function loadMapping() {
-  return loadMappingFrom(store.get('pad.mapping', null));
+  const mapping = loadMappingFrom(store.get('pad.mapping', null));
+  if (mappingMigrated) store.set('pad.mapping', mapping);
+  return mapping;
 }
 
 const state = {
@@ -156,6 +184,7 @@ const state = {
   fault: '',
   telemetry: null,
   lastTelemetryMs: 0,
+  suspended: false,
   pads: [],
   pad: null,
   padIndex: -1,
@@ -357,6 +386,15 @@ async function syncConfig() {
     refreshPadUi();
     if (state.camUrl && !state.camLive) linkCamera(state.camUrl);
   }
+  // A default mapping upgraded by loadMappingFrom has to reach the rover too,
+  // otherwise the next sync would hand the old bindings back.
+  if (mappingMigrated) {
+    store.set('pad.mapping', state.mapping);
+    if (state.host) {
+      mappingMigrated = false;
+      pushConfig(200);
+    }
+  }
   els.configState.textContent = t('config.stored');
 }
 
@@ -434,12 +472,16 @@ function connect(host) {
     state.armed = false;
     state.deadman.pad = false;
     state.deadman.key = false;
-    if (state.status !== 'offline') log(t('log.linkLost'), 'bad');
+    // A socket we closed ourselves because the tab went away is not a fault.
+    const suspended = state.suspended;
+    state.suspended = false;
+    if (state.status !== 'offline' && !suspended) log(t('log.linkLost'), 'bad');
+    if (state.status !== 'offline' && suspended) log(t('log.suspended'), 'warn');
     state.status = 'offline';
     releaseServos();
     renderAll();
     syncImgStats();
-    scheduleReconnect();
+    if (!suspended) scheduleReconnect();
   };
 }
 
@@ -2997,6 +3039,18 @@ function setupKeyboard() {
       toggleStop();
       return;
     }
+    // Y is the panic button: it stops at once, whatever the pad or the panel is
+    // doing. B is the way out of the latched fault. Space and C stay as aliases.
+    if (event.code === 'KeyY') {
+      event.preventDefault();
+      emergencyStop();
+      return;
+    }
+    if (event.code === 'KeyB') {
+      event.preventDefault();
+      clearFault();
+      return;
+    }
     if (event.code === 'KeyL') {
       toggleLight('front');
       return;
@@ -3222,15 +3276,26 @@ function setupActions() {
 
   document.addEventListener('visibilitychange', () => {
     syncImgStats();
-    if (!document.hidden) return;
-    keys.clear();
-    if (state.deadman.key || state.deadman.pad) {
-      state.deadman.key = false;
-      state.deadman.pad = false;
-      if (state.status === 'online') send({ type: 'arm', armed: false });
-      state.armed = false;
-      renderAll();
+    if (document.hidden) {
+      keys.clear();
+      if (state.deadman.key || state.deadman.pad) {
+        state.deadman.key = false;
+        state.deadman.pad = false;
+        if (state.status === 'online') send({ type: 'arm', armed: false });
+        state.armed = false;
+        renderAll();
+      }
+      // A background tab stops draining its socket, and the rover blocks while
+      // writing telemetry to a client that does not read - which stalls its
+      // control loop and cuts HTTP responses. Drop the link and come back when
+      // the tab is visible again.
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        state.suspended = true;
+        state.ws.close();
+      }
+      return;
     }
+    if (state.status === 'offline' && state.host) connect(state.host);
   });
 }
 

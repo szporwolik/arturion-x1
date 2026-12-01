@@ -121,6 +121,7 @@ const I18N = {
     'log.linking': 'łączę z {host}',
     'log.linkOk': 'połączenie działa',
     'log.linkLost': 'połączenie zerwane',
+    'log.suspended': 'karta w tle — rozłączono, żeby nie blokować łazika',
     'log.notReachable': 'łazik nie odpowiada — tryb symulacji, sprawdź ustawienia',
     'log.noAddress': 'brak adresu łazika — ustaw go w ustawieniach',
     'log.claimed': 'panel przejął sterowanie',
@@ -233,10 +234,10 @@ const I18N = {
     'pad.none': 'brak pada',
     'pad.pickFirst': 'pierwszy pad',
 
-    'help.deadman': 'Jazda z pada wymaga trzymania LB, z klawiatury — Shift. Puszczenie LB albo Shift natychmiast zatrzymuje napęd. Klawiatura: strzałki lub WASD jadą, Q i E obracają kamerę, L to światła, C kasuje błąd, Spacja to STOP.',
-    'help.stop': 'STOP (Start na padzie albo Spacja) zatrzaskuje błąd; trzeba go skasować, żeby znów uzbroić napęd.',
+    'help.deadman': 'Jazda z pada wymaga trzymania LB, z klawiatury — Shift. Puszczenie LB albo Shift natychmiast zatrzymuje napęd. Klawiatura: strzałki lub WASD jadą, Q i E obracają kamerę, L to światła, B (albo C) kasuje błąd, Y (albo Spacja) to STOP.',
+    'help.stop': 'STOP (Y na padzie, Y albo Spacja na klawiaturze) zatrzaskuje błąd; trzeba go skasować (B na padzie, B albo C na klawiaturze), żeby znów uzbroić napęd.',
     'help.watchdog': 'Jeśli panel przestanie wysyłać komendy na 0,3 s, łazik zatrzyma się sam.',
-    'help.padscheme': 'Bez LB i RB gałki nic nie robią. LB: lewa gałka jedzie, prawa obraca kamerę. RB: oba analogi sterują ramieniem — lewa X baza, lewa Y bark, prawa X łokieć, prawa Y chwytak; D-pad też obraca bazę, a LT/RT ruszają chwytakiem. Przyciski (A światła, B kogut, Y kasowanie błędu, Start STOP) działają zawsze.',
+    'help.padscheme': 'Bez LB i RB gałki nic nie robią. LB: lewa gałka jedzie, prawa obraca kamerę. RB: oba analogi sterują ramieniem — lewa X baza, lewa Y bark, prawa X łokieć, prawa Y chwytak; D-pad też obraca bazę, a LT/RT ruszają chwytakiem. Przyciski (A światła, X kogut, B kasowanie błędu, Y STOP) działają zawsze.',
     'help.link': 'ŁĄCZE mówi, czy panel gada z łazikiem. ZASIĘG pokazuje, jak mocno łazik łapie Wi-Fi — liczby są ujemne, więc im bliżej zera, tym lepiej. PAD: czy panel widzi pada.',
     'help.config': 'Ustawienia pada, adres kamery i język zapisują się w łaziku, więc nowe urządzenie dostaje je automatycznie.',
 
@@ -361,6 +362,7 @@ const I18N = {
     'log.linking': 'linking to {host}',
     'log.linkOk': 'link established',
     'log.linkLost': 'link lost',
+    'log.suspended': 'tab in the background — disconnected so the rover is not blocked',
     'log.notReachable': 'rover not reachable — simulation mode, check settings',
     'log.noAddress': 'no rover address — set it in settings',
     'log.claimed': 'this panel took control',
@@ -473,10 +475,10 @@ const I18N = {
     'pad.none': 'no gamepad',
     'pad.pickFirst': 'first gamepad',
 
-    'help.deadman': 'Driving from the gamepad requires holding LB, from the keyboard — Shift. Releasing LB or Shift stops the drive immediately. Keyboard: arrows or WASD drive, Q and E turn the camera, L toggles the lights, C clears the fault, Space is STOP.',
-    'help.stop': 'STOP (Start on the gamepad or Space) latches a fault; clear it before arming again.',
+    'help.deadman': 'Driving from the gamepad requires holding LB, from the keyboard — Shift. Releasing LB or Shift stops the drive immediately. Keyboard: arrows or WASD drive, Q and E turn the camera, L toggles the lights, B (or C) clears the fault, Y (or Space) is STOP.',
+    'help.stop': 'STOP (Y on the gamepad, Y or Space on the keyboard) latches a fault; clear it (B on the gamepad, B or C on the keyboard) before arming again.',
     'help.watchdog': 'If commands stop arriving for 0.3 s the rover stops on its own.',
-    'help.padscheme': 'Without LB and RB the sticks do nothing. LB: the left stick drives, the right stick moves the camera. RB: both sticks move the arm — left X base, left Y shoulder, right X elbow, right Y gripper; the D-pad turns the base too, and LT/RT move the gripper. Buttons (A lights, B beacon, Y clear fault, Start STOP) always work.',
+    'help.padscheme': 'Without LB and RB the sticks do nothing. LB: the left stick drives, the right stick moves the camera. RB: both sticks move the arm — left X base, left Y shoulder, right X elbow, right Y gripper; the D-pad turns the base too, and LT/RT move the gripper. Buttons (A lights, X beacon, B clear fault, Y STOP) always work.',
     'help.link': 'LINK tells you whether the panel talks to the rover. SIGNAL shows how well the rover hears Wi-Fi — the numbers are negative, so the closer to zero the better. PAD shows whether the panel sees a gamepad.',
     'help.config': 'Gamepad settings, the camera address and the language are stored on the rover, so a new device picks them up automatically.',
 

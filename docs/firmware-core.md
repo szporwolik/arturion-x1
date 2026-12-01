@@ -114,8 +114,8 @@ The panel is served by the core and works without any installation:
   (sliders snap back) and the rover rejects `arm` and `servo` too. The same
   button then turns amber and reads "Skasuj błąd", so the way out is always in
   exactly the same place; the fault banner in the telemetry card carries the
-  same action. Space and the gamepad's Start do the same thing from the keyboard
-  and the pad.
+  same action. Space on the keyboard and Y on the pad do the same thing, and B
+  on the pad (or B/C on the keyboard) clears the fault.
 - **Drive with a deadman input**: the drive is only armed while LB on the
   gamepad or Shift on the keyboard is held. Releasing it disarms immediately.
   There is no separate arm button; a stop latches a fault that must be cleared
@@ -231,9 +231,9 @@ The panel is served by the core and works without any installation:
   stick pans and tilts the camera (Minecraft-style move and look). RB: both
   sticks move the arm — left X base, left Y shoulder, right X elbow, right Y
   gripper, with the D-pad and LT/RT as extra base and gripper axes. Buttons work
-  in every mode: A lights, B beacon, Y clears a fault, Start stops.
-- **Keyboard**: WASD/arrows drive, Shift enables driving, Space stops, L lights,
-  C clears a fault, Q/E pan the camera.
+  in every mode: A lights, X beacon, B clears a fault, Y stops.
+- **Keyboard**: WASD/arrows drive, Shift enables driving, Space or Y stops,
+  L lights, B or C clears a fault, Q/E pan the camera.
 - **Optional camera**: type the MJPEG address; a missing camera never blocks
   driving or telemetry, and an unreachable one is reported after 7 s.
 - **Simulation mode** when no rover is reachable, clearly labelled so nobody
