@@ -16,6 +16,10 @@
 #define DRIVE_UPDATE_PERIOD_MS 20UL // 50 Hz drive ramp
 #define COMMAND_TIMEOUT_MS 300UL    // stop drive when commands go stale
 #define CONTROL_OWNER_TIMEOUT_MS 8000UL  // owner heartbeat tolerance
+// A client that has not said anything for this long is treated as gone: its
+// socket may still be open but nothing is draining it, and a blocking write to
+// it would stall the control loop.
+#define TELEMETRY_CLIENT_TIMEOUT_MS 15000UL
 
 // Drive: TB6612FNG, proposed pin map (engineering notes section 6, not yet validated)
 #define PIN_PWMA 25

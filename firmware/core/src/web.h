@@ -48,6 +48,12 @@ class WebController {
 
   uint8_t controlOwner_ = 255;  // 255 = nobody
   uint32_t ownerSeenMs_ = 0;    // last message from the owner, for stale detection
+  // Telemetry is pushed, not polled. A client that stops talking (frozen tab,
+  // sleeping laptop) is also a client that stops reading, and a blocking write
+  // to it stalls this whole loop - so remember when each one last spoke and
+  // leave the quiet ones out.
+  uint32_t clientSeenMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
+  uint8_t clientMisses_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
   uint32_t lastDriveMs_ = 0;
   uint32_t lastTelemetryMs_ = 0;
   uint32_t lastDriveUpdateMs_ = 0;

@@ -322,6 +322,10 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
     case WStype_CONNECTED: {
       const auto* ip = reinterpret_cast<const char*>(payload);
       Serial.printf("[ws] client %u connected from %s\n", client, ip ? ip : "?");
+      if (client < WEBSOCKETS_SERVER_CLIENT_MAX) {
+        clientSeenMs_[client] = millis();
+        clientMisses_[client] = 0;
+      }
       JsonDocument doc;
       doc["type"] = "hello";
       doc["fw"] = FW_VERSION;
@@ -335,12 +339,22 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
     }
     case WStype_DISCONNECTED:
       Serial.printf("[ws] client %u disconnected\n", client);
+      if (client < WEBSOCKETS_SERVER_CLIENT_MAX) {
+        clientSeenMs_[client] = 0;
+        clientMisses_[client] = 0;
+      }
       if (client == controlOwner_) {
         controlOwner_ = 255;
         if (armed_) stopAll("control link lost");
       }
       break;
     case WStype_TEXT: {
+      // Any frame proves the browser is still reading its socket, which is what
+      // decides whether it is worth pushing telemetry to it.
+      if (client < WEBSOCKETS_SERVER_CLIENT_MAX) {
+        clientSeenMs_[client] = millis();
+        clientMisses_[client] = 0;
+      }
       if (length > 1024) {
         sendError(client, "command too large");
         return;
@@ -576,7 +590,28 @@ void WebController::broadcastTelemetry() {
 
   String out;
   serializeJson(doc, out);
-  ws_.broadcastTXT(out);
+  // broadcastTXT writes to every client in turn and blocks when one of them has
+  // stopped reading (frozen tab, sleeping laptop, dead Wi-Fi): the whole control
+  // loop then stalls, the 300 ms drive watchdog fires and HTTP responses get cut.
+  // So send by hand, skip anyone who has gone quiet, and drop a client that
+  // refuses three frames in a row.
+  const uint32_t now = millis();
+  for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
+    if (!ws_.clientIsConnected(i)) continue;
+    const bool quiet = clientSeenMs_[i] != 0
+        && now - clientSeenMs_[i] > TELEMETRY_CLIENT_TIMEOUT_MS;
+    if (quiet) continue;
+    if (!ws_.sendTXT(i, out)) {
+      clientMisses_[i] += 1;
+      if (clientMisses_[i] >= 3) {
+        Serial.printf("[ws] dropping silent client %u\n", i);
+        ws_.disconnect(i);
+        clientMisses_[i] = 0;
+      }
+    } else {
+      clientMisses_[i] = 0;
+    }
+  }
 }
 
 void WebController::sendAck(uint8_t client, const char* what) {
