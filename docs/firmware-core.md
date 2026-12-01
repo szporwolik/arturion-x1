@@ -156,10 +156,9 @@ The panel is served by the core and works without any installation:
 - **Layout**: the left column holds the controls (drive, camera pan/tilt,
   manipulator) and the log card underneath them, the centre is the image and
   sound card only, and the right column shows the two rover drawings with
-  telemetry. The left column and the video card stretch with the page row and
-  hand their spare height to the log list, the video frame and the audio plots,
-  so all three columns end on the same line instead of leaving a hole above the
-  footer.
+  telemetry. Only the left column stretches with the page row and hands its
+  spare height to the log list; the image-and-sound card is sized by its own
+  content, so a taller neighbour can never pull the video frame out of shape.
 - **Camera in settings**: the MJPEG address is entered in the settings dialog,
   not next to the video. A missing camera leaves an empty frame with a single
   button that opens those settings.

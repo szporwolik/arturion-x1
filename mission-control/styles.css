@@ -618,15 +618,13 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Camera ------------------------------------------------------------------- */
 
-/* The image-and-sound card stretches with the page row and hands most of the
-   spare height to the video frame (a 4:3 camera fills a taller box better than
-   a 16:9 one), the rest to the audio plots, so all three columns end on the
-   same line. */
-.card.video { display: flex; flex-direction: column; align-self: stretch; }
-.card.video .frame { flex: 3 1 auto; max-height: none; }
-.card.video .cam-scope { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(82px, 1fr); }
-.card.video .cam-scope .scope { grid-template-rows: 1fr auto; }
-.card.video .cam-scope .scope canvas { height: 100%; max-height: 120px; }
+/* The image-and-sound card is sized by its own content — a 16:9 picture and the
+   plots under it — and never stretches with the page row. A taller neighbour
+   (telemetry, the log) therefore cannot pull the video frame out of shape. */
+.card.video { display: flex; flex-direction: column; align-self: start; }
+.card.video .frame,
+.card.video .sig-scope,
+.card.video .cam-scope { flex: 0 0 auto; }
 
 .frame {
   position: relative;
