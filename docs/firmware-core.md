@@ -125,10 +125,11 @@ The panel is served by the core and works without any installation:
   `arturion-YYYYMMDD-HHMMSS.jpg`. Which path worked is reported in the log.
 - **HUD on the live frame and on snapshots**: corner brackets, the centre
   reticle, `ARTURION-X1` in the top-left, `CAM-01 · MJPEG` in the bottom-left
-  and an ISO-8601 timestamp with the local offset (`2026-12-01T00:19:49+01:00`)
-  in the bottom-right. On screen the clock ticks once a second; saved snapshots
-  carry the same set drawn onto the pixels. The reticle, brand and clock only
-  appear over a live frame, so they never land on the empty-state button.
+  and a timestamp in the bottom-right in ISO 8601 shape on local time without a
+  zone suffix (`2026-12-01T00:19:49`). On screen the clock ticks once a second;
+  saved snapshots carry the same set drawn onto the pixels. The reticle, brand
+  and clock only appear over a live frame, so they never land on the
+  empty-state button.
 - **Audio**: an optional audio address drives an `<audio>` element with a
   play/pause button and volume. The browser only starts playback on a click, so
   the button doubles as the required user gesture. Without an address the

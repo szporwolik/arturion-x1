@@ -1522,13 +1522,11 @@ function snapshotName() {
 
 const SNAP_FONT = '"JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace';
 
+// Local wall-clock time in ISO 8601 shape, deliberately without a zone suffix.
 function isoStamp(date = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
-  const offset = -date.getTimezoneOffset();
-  const abs = Math.abs(offset);
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-    + `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-    + `${offset < 0 ? '-' : '+'}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+    + `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 function decorateSnapshot(ctx, w, h, stamp) {
