@@ -601,6 +601,7 @@ Client to core:
 | `light` | `id` (`front`/`rear`/`beacon`), `on` | light state, stored only for now |
 | `test_arm` | `armed`, `max` (0.05–0.60) | arm/disarm the bench diagnostic; disarms normal driving |
 | `test_drive` | `left`, `right` (-1…1) | hold-to-run setpoint, scaled by the test ceiling; the 300 ms watchdog applies |
+| `guard` | `mode` (`off`/`warning`/`protection`), `slowCm`, `stopCm` | obstacle guard mode and thresholds; validated, applied immediately |
 | `power` | `section` (`drive`/`arm`/`navcam`/`all`), `what` (`peak`/`energy`/`alarm`/`all`) | reset a peak, the energy counters or a latched overload |
 | `drive_cfg` | `invertLeft`, `invertRight`, `slew` (0.2–20 /s), `max` (0.05–1), `mode` (`coast`/`brake`/`standby`) | motor polarity, ramp rate, duty ceiling and bridge state; refused while armed |
 | `ping` | `t` | heartbeat and round-trip probe |
@@ -651,9 +652,8 @@ Telemetry fields: `ms`, `uptime`, `armed`, `fault`, `throttle`, `steer`,
 `left`, `right` (duty, -1..1), `seq`, `cmd`, `rssi`, `mode` (`sta`/`ap`),
 `ip`, `ssid`, `clients`, `control`, `controlName`, `controlIp`, `fw`, `heap`,
 `fs`, `cpu`, `temp`, `volt`, `distance`, `bump`, `servos`, `lights`, `bridge`,
-`test` and `power` (see below). Sensor
-values are `null` until
-the hardware exists. `distance` is centimetres or `null`; `bump` is four
+`test`, `sonar` and `power` (see below). Sensor values are `null` until
+the hardware exists. `distance` is the sonar median in centimetres or `null`; `bump` is four
 booleans in the order front-left, front-right, rear-left, rear-right, or `null`
 while the switches are unwired; `volt` is supply volts or `null` without a
 divider. The rover still sends `distance` and `bump` because the two drawings
@@ -1090,16 +1090,86 @@ A separate diagnostic for the bench, not a second set of controls:
 - The card shows the bridge mode, the raw duty written per side with its
   percentage, the DRIVE current and how long the test has been armed.
 
+## Distance sensor and obstacle guard
+
+One HC-SR04 on the nose, and the module is written so a second one costs only a
+line in `config.h`.
+
+- **Wiring**: VCC 5 V, TRIG GPIO33, ECHO GPIO34 through 68 kΩ / 100 kΩ
+  (`5 × 100/168 = 2.98 V`). GPIO34 is input-only, so nothing else may use it.
+- **Timing**: a 10 µs trigger, then a state machine waits for the echo. The pulse
+  is captured by a GPIO interrupt that only stamps two timestamps; the width is
+  turned into centimetres at 58 µs/cm. No measurement ever blocks — the 30 ms
+  timeout is checked from the main loop, which is also what keeps the 50 Hz drive
+  ramp, the 300 ms failsafe and the I²C reads untouched.
+- **Rate**: one measurement per `SONAR_PERIOD_MS` (100 ms, 10 Hz). A sensor that
+  never answers costs a trigger and a flag per 100 ms, nothing more.
+- **Filtering**: only measurements inside 2–400 cm are kept; the last five go
+  through a median, so a single bad echo cannot move the number the guard acts
+  on. The raw value stays in telemetry for debugging.
+- **Status** is one of `valid`, `timeout` (no echo within 30 ms), `stale` (no
+  valid reading for 1.5 s), `outOfRange` (an echo outside 2–400 cm) or
+  `offline` (never a valid reading since boot). A card with no reading shows a
+  dash, never a made-up distance and never "clear".
+- **Several sensors**: `RangeMonitor` only lets one transducer ping at a time and
+  leaves a `SONAR_GAP_MS` (25 ms) quiet gap afterwards, because two HC-SR04s that
+  fire together hear each other's burst. The second sensor is added in
+  `RangeMonitor::begin()` with its own pins and interrupt slot.
+
+Telemetry block:
+
+```json
+"sonar": {
+  "mode": "warning", "slowCm": 50, "stopCm": 15, "warnCm": 100,
+  "locked": false, "blocked": false, "limited": false, "factor": 1,
+  "status": "valid", "cm": 87.4, "raw": 86.1, "median": 5,
+  "ageMs": 40, "ok": 1204, "timeout": 3, "range": 0,
+  "verdict": "near", "periodMs": 100, "timeoutMs": 30, "sensors": 1
+}
+```
+
+`cm` is the median and is `null` unless the status is `valid`; `distance` (the
+field the rover drawings already read) carries the same value or `null`.
+
+### Modes
+
+| Mode | Drive | Panel |
+|---|---|---|
+| `off` | untouched | number, gauge and chart only |
+| `warning` (default) | untouched | adds what protection *would* do, in words |
+| `protection` | forward scaled from `slowCm`, stopped at `stopCm` | says why it stopped |
+
+Rules in `protection`:
+
+- forward throttle is multiplied by `(cm − stopCm) / (slowCm − stopCm)` between
+  the two thresholds, and is zero at or below `stopCm`;
+- with no reliable measurement (`timeout`, `stale`, `outOfRange`, `offline`) the
+  forward command is refused outright — an unseen road is not an empty one;
+- reverse passes through untouched, always;
+- a stop **latches**: it is released only when the operator stops asking for
+  forward (the stick goes to neutral). On a link that streams a setpoint ten
+  times a second, that is what "do not resume by itself" has to mean;
+- when forward is refused the steering is zeroed too, so a pivot cannot swing the
+  nose into what the sensor just found; reversing with steering still works;
+- STOP ALL, the command watchdog, a lost panel and a DRIVE overcurrent all still
+  run first: the guard can only ever take throttle away.
+
+The two thresholds are configurable from the card (`guard` command) and default
+to `GUARD_SLOW_CM` 50 and `GUARD_STOP_CM` 15 in `config.h`. Both are unverified
+starting points: the useful value is the distance the rover still travels after
+the drive is cut at its normal speed, measured on the floor.
+
 ## Current limitations
 
 - The drive is wired and the firmware drives it, but no wheel has turned yet:
   the first run needs an operator, a bench and blocks under the rover.
 - The INA219 thresholds are starting values, never calibrated against these
   motors and servos. Treat "protection active" as "the detector is running".
-- No servo, lighting, ultrasonic or bump hardware is driven yet; related
-  fields are placeholders in telemetry. The PCA9685 and the MPU6050 are on the
-  I²C bus plan but nothing talks to them.
-- ARM and NAVCAM overloads latch and are reported, but nothing removes servo
+- No servo or lighting hardware is driven yet; related fields are placeholders
+  in telemetry. The PCA9685 and the MPU6050 are on the I²C bus plan but nothing
+  talks to them. The bump switches are still unwired.
+- The HC-SR04 readings have not yet been compared against a ruler, and the
+  guard thresholds are starting points rather than measured stopping distances.- ARM and NAVCAM overloads latch and are reported, but nothing removes servo
   power: the MOSFET switch per rail is not fitted.
 - No encoders, so no measured speed is reported.
 - The camera is linked by the browser directly (its MJPEG stream is parsed by

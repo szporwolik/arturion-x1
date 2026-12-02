@@ -1723,6 +1723,87 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 }
 .card.test .danger:hover { background: linear-gradient(180deg, #632831, #3d1a21); }
 
+/* Proximity ----------------------------------------------------------------
+ * One sensor, one number, one band. The gauge is deliberately not a linear
+ * ruler: the first 15 cm matter more than the difference between 200 and 400,
+ * so the four zones share the width equally and the marker moves through them. */
+
+.proximity .card-head .tag[data-zone="ok"] { color: var(--ok); border-color: rgba(73, 215, 165, 0.45); }
+.proximity .card-head .tag[data-zone="warn"] { color: var(--warn); border-color: rgba(242, 193, 78, 0.45); }
+.proximity .card-head .tag[data-zone="near"] { color: var(--accent); border-color: rgba(224, 122, 63, 0.5); }
+.proximity .card-head .tag[data-zone="stop"] { color: var(--bad); border-color: rgba(239, 83, 80, 0.6); }
+.proximity .card-head .tag[data-zone="none"] { color: var(--dim); }
+
+.prox-main { display: grid; gap: 6px; margin-bottom: 8px; }
+.prox-reading {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: var(--mono);
+  color: var(--text);
+}
+.prox-reading output { font-size: 26px; font-weight: 600; line-height: 1; }
+.prox-unit { font-size: 10px; color: var(--dim); letter-spacing: 0.1em; }
+
+.prox-gauge {
+  position: relative;
+  display: grid;
+  /* Four equal slices, matching where the marker is drawn: a 15 cm band that is
+     a 4 % sliver is invisible on a phone, and the colour is what a child reads.
+     The number above carries the actual distance. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #0a1018;
+  border: 1px solid var(--line-soft);
+}
+.prox-band { display: block; height: 100%; opacity: 0.35; }
+.prox-gauge[data-zone="stop"] .prox-band[data-band="stop"],
+.prox-gauge[data-zone="close"] .prox-band[data-band="close"],
+.prox-gauge[data-zone="near"] .prox-band[data-band="near"],
+.prox-gauge[data-zone="clear"] .prox-band[data-band="clear"] { opacity: 1; }
+.prox-band[data-band="stop"] { background: var(--bad); }
+.prox-band[data-band="close"] { background: var(--accent); }
+.prox-band[data-band="near"] { background: var(--warn); }
+.prox-band[data-band="clear"] { background: var(--ok); }
+.prox-mark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--sand);
+  box-shadow: 0 0 8px rgba(222, 217, 200, 0.55);
+  transform: translateX(-1.5px);
+}
+
+.prox-verdict { margin: 0; font-size: 11.5px; color: var(--dim); }
+.prox-verdict[data-zone="stop"] { color: var(--bad); font-weight: 600; }
+.prox-verdict[data-zone="close"] { color: var(--accent); }
+.prox-verdict[data-zone="near"] { color: var(--warn); }
+.prox-scope canvas { height: 74px; }
+
+.prox-guard { display: grid; gap: 6px; margin-top: 8px; }
+.prox-limit {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 54px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.prox-limit input[type="range"] { width: 100%; }
+.prox-limit output { font-family: var(--mono); color: var(--text); text-align: right; }
+
+.prox-alert {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--bad);
+}
+.prox-alert[data-kind="warn"] { color: var(--warn); }
+
 /* Responsive --------------------------------------------------------------- */
 
 @media (max-width: 1700px) {

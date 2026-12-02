@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.2.1"
+#define FW_VERSION "0.2.2"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 #define AP_SSID "ARTURION-X1"
 
@@ -97,9 +97,40 @@
 #define TEST_MAX_PWM_LIMIT 0.60f
 #define TEST_TIME_LIMIT_MS 10000UL
 
-// Peripheral map reserved for the next stages (nothing is driven from these yet)
+// HC-SR04 ultrasonic rangefinder ---------------------------------------------
+// VCC on the 5 V rail, TRIG on GPIO33, ECHO on GPIO34 through a 68k/100k
+// divider: 5 V in, 5 * 100/168 = 2.98 V at the pin, which GPIO34 tolerates and
+// which is above its 3.3 V logic threshold. GPIO34 is input-only, so nothing
+// else may be assigned to it.
 #define PIN_SONAR_TRIG 33
 #define PIN_SONAR_ECHO 34
+#define SONAR_COUNT 1
+#define SONAR_TRIG_PIN PIN_SONAR_TRIG
+#define SONAR_ECHO_PIN PIN_SONAR_ECHO
+#define SONAR_TRIG_US 10
+#define SONAR_PERIOD_MS 100UL    // about 10 Hz, as specified
+#define SONAR_TIMEOUT_MS 30UL    // no echo by then = nothing in front of it
+#define SONAR_MIN_CM 2.0f        // the sensor's own dead zone
+#define SONAR_MAX_CM 400.0f      // nominal range; beyond this is "out of range"
+#define SONAR_MEDIAN_N 5         // median of the last five valid measurements
+#define SONAR_STALE_MS 1500UL    // older than this and the reading is STALE
+// Quiet time after a measurement before the next sensor may ping: two HC-SR04s
+// that talk at once hear each other's burst and report nonsense.
+#define SONAR_GAP_MS 25UL
+
+// Obstacle guard -------------------------------------------------------------
+// 0 = off, 1 = warning only, 2 = protection. WARNING until the real stopping
+// distance has been measured with the rover on the floor.
+#define GUARD_MODE_DEFAULT 1
+// Full speed from this distance outwards.
+#define GUARD_SLOW_CM 50.0f
+// Forward motion stops here.
+#define GUARD_STOP_CM 15.0f
+// The panel starts warning at this distance (its yellow/amber band).
+#define GUARD_WARN_CM 100.0f
+
+// Peripheral map: the pins below are reserved for the next stages. TRIG and
+// ECHO are already in use by the sonar above; the rest is still unconnected.
 #define PIN_BUMP_1 36
 #define PIN_BUMP_2 39
 #define PIN_BUMP_3 35

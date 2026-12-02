@@ -10,6 +10,8 @@
 #include "drive.h"
 #include "i2c_bus.h"
 #include "power_monitor.h"
+#include "proximity.h"
+#include "range_sensor.h"
 
 // Serves the mission-control panel from LittleFS and owns the control socket.
 //
@@ -22,7 +24,7 @@
 // told who has it (`owner`) and shows a full-page hand-over notice.
 class WebController {
  public:
-  WebController(Drive& drive, PowerMonitor& power);
+  WebController(Drive& drive, PowerMonitor& power, RangeMonitor& range);
 
   void begin();
   void loop();
@@ -42,6 +44,7 @@ class WebController {
   void handleTestDrive(uint8_t client, JsonVariantConst doc);
   void handlePowerCommand(uint8_t client, JsonVariantConst doc);
   void handleDriveConfig(uint8_t client, JsonVariantConst doc);
+  void handleGuardCommand(uint8_t client, JsonVariantConst doc);
   void stopTest(const char* reason);
   void broadcastTelemetry();
   void sendEveryone(String& out);
@@ -56,6 +59,8 @@ class WebController {
 
   Drive& drive_;
   PowerMonitor& power_;
+  RangeMonitor& range_;
+  ProximityGuard guard_;
   WebServer http_{HTTP_PORT};
   WebSocketsServer ws_{WS_PORT};
 

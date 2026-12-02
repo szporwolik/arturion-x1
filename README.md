@@ -85,7 +85,7 @@ proven on real hardware:
 | Camera servos | 2 × pan/tilt | planned | no | no |
 | Camera | Seeed XIAO ESP32-S3 Sense | yes (mast) | yes (separate firmware) | yes — 18 fps, stills, audio |
 | IMU | MPU6050 | planned | no | no |
-| Distance | HC-SR04 | planned | no — telemetry sends `null` | no |
+| Distance | HC-SR04 | yes — VCC 5 V, TRIG GPIO33, ECHO GPIO34 via a 68k/100k divider | yes — 10 Hz, interrupt-driven echo, 5-sample median | software only — no echo has been measured yet |
 | Bumpers | 3 × lever microswitch | planned | no — telemetry sends `null` | no |
 | Buzzer | passive buzzer | planned | no | no |
 | Power | 5 V power bank, nominal 10,000 mAh | yes | — | partly — 5 V rail measured by the INA219s |
@@ -131,8 +131,8 @@ flowchart LR
 | 23 | TB6612 STBY (10 kΩ pull-down) | wired |
 | 21 | I²C SDA | wired |
 | 22 | I²C SCL | wired |
-| 33 | HC-SR04 TRIG | planned |
-| 34 | HC-SR04 ECHO (input only, needs a divider) | planned |
+| 33 | HC-SR04 TRIG | wired |
+| 34 | HC-SR04 ECHO (input only, via 68 kΩ / 100 kΩ divider) | wired |
 | 36 | Bumper 1 (input only, needs a pull-up) | planned |
 | 39 | Bumper 2 (input only, needs a pull-up) | planned |
 | 35 | Bumper 3 (input only, needs a pull-up) | planned |
@@ -148,6 +148,22 @@ flowchart LR
 GPIO 34–39 are input-only and have no internal pull-ups: every switch there
 needs an external resistor. No pin in the table is assigned twice; the pin map
 lives in one place, `firmware/core/include/config.h`.
+
+### HC-SR04 divider
+
+The HC-SR04 answers a 5 V echo, so it cannot reach an ESP32 pin directly:
+
+```mermaid
+flowchart LR
+  E[HC-SR04 ECHO, 5 V] -->|R1 68 kΩ| N[GPIO34]
+  N -->|R2 100 kΩ| G[GND]
+  V[VCC 5 V] --> S[HC-SR04]
+  T[GPIO33] -->|TRIG, 10 µs| S
+```
+
+`5 V × 100 / (68 + 100) = 2.98 V`, which is inside what GPIO34 accepts and above
+its logic threshold. VCC comes from the 5 V rail, ground is common. TRIG is a
+push-pull output from the ESP32 and needs nothing else.
 
 ### I²C bus
 
@@ -200,6 +216,32 @@ missing device shows up as `offline` in one card and changes nothing else.
    still the bench, still on blocks.
 
 Never test on a surface where the rover can fall, and never leave a test armed.
+
+### First test of the distance sensor
+
+The same card does the sensor, and none of it needs a wheel to turn:
+
+1. With the rover powered, open the panel and find **Odległość**. A sensor that
+   answers shows `VALID`, a number and a moving chart; a sensor that does not
+   shows `TIMEOUT` or `BRAK CZUJNIKA` with a dash and never a distance.
+2. Hold your hand 30 cm in front of the sensor. The number should follow within
+   about a third of a second (the median of five samples at 10 Hz) and the gauge
+   should sit in the yellow band.
+3. Move to 20 cm (orange) and to 10 cm (red). At 10 cm the card says "za blisko"
+   and, in `PROTECTION`, the alert line says the forward drive is blocked.
+4. Move your hand away and watch the value return; then take the hand away
+   entirely and point the sensor at the ceiling or into a doorway: a reading
+   beyond 400 cm is `OUT OF RANGE` and a reading with no echo at all is
+   `TIMEOUT`. Neither is shown as free space.
+5. With a ruler, compare at 20, 50 and 100 cm from a flat wall. A few centimetres
+   of error is normal for this sensor and depends on the wall and the air.
+6. Only then try the guard: set `PROTECTION` while driving slowly towards a wall
+   on the floor, and watch the rover slow at 50 cm and stop at 15 cm. Keep a hand
+   on the rover the first time.
+
+The thresholds (50 cm slowing, 15 cm stopping) are starting points. Measure the
+distance the rover actually travels after the drive is cut and adjust
+`GUARD_SLOW_CM`/`GUARD_STOP_CM` in `config.h`, or the sliders in the card.
 
 ## Repository layout
 
@@ -301,6 +343,31 @@ rover's own 300 ms command watchdog is the second guarantee — and the rover st
 the test after 10 s regardless. Test mode and normal driving are mutually
 exclusive: arming one disarms the other, on both sides of the link.
 
+### Distance and the obstacle guard
+
+The HC-SR04 hangs on the nose: TRIG on GPIO33, ECHO through a 68 kΩ / 100 kΩ
+divider on GPIO34, ten measurements a second, each one a 10 µs trigger and an
+echo window measured by interrupt with a 30 ms timeout. Nothing waits: the drive
+loop, the failsafe, the WebSocket and the three INA219 keep their cadence whether
+an echo comes back or not. The five last valid measurements go through a median,
+and a reading is reported as VALID, TIMEOUT, STALE or OUT OF RANGE — a missing
+echo is never drawn as free space.
+
+The **Odległość** card shows the distance, a four-band gauge (green above 50 cm,
+yellow 25–50, orange 15–25, red below 15, grey when there is no reading), a 60 s
+chart with the thresholds drawn on it, and the guard:
+
+| Mode | What it does |
+|---|---|
+| OFF | telemetry only, the sensor never touches the drive |
+| WARNING | the same, plus the card says what protection *would* do (**default**) |
+| PROTECTION | forward speed scales down from 50 cm, stops at 15 cm, and any missing or stale reading blocks forward motion |
+
+Reverse is never restricted, so the rover can always back out; a stop is latched
+until the operator asks again, so the rover never creeps forward by itself when
+the obstacle walks away; and STOP ALL, the command watchdog and a lost panel
+still take precedence over everything the sensor wants.
+
 Build, flash and protocol details, including the local `secrets.h` setup, are
 documented in [docs/firmware-core.md](docs/firmware-core.md). Opening
 `mission-control/index.html` without a rover runs the same panel in a clearly
@@ -396,6 +463,8 @@ Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/na
 - [x] Bring up motor control: 20 kHz LEDC, ramps, bridge modes, failsafes.
 - [x] Three INA219 monitors, live charts and overload alarms.
 - [x] Motor test mode with a duty ceiling and a time limit.
+- [x] HC-SR04 distance sensor, 60 s chart and the three guard modes.
+- [ ] Verify the sonar against a ruler and calibrate the guard thresholds.
 - [ ] Verify motor stall current, power-bank behavior and actual component masses.
 - [ ] Calibrate the overload thresholds against measured motor and servo currents.
 - [ ] Assemble and test a single wheel, hub, shaft and reduction gearbox.
@@ -432,6 +501,16 @@ provide a physical means of disconnecting power.
   panel, an overload or STOP puts the bridge in standby immediately, so the rover
   stops rather than coasting to a planned halt.
 - **No encoders**, so speed and distance remain estimates.
+- **The HC-SR04 is not a safety device.** It has a dead zone below 2 cm, misses
+  soft, cloth-like and steeply angled surfaces (a sound wave that bounces away is
+  not an echo), is confused by other ultrasonic sources and by wind, reads a
+  cone rather than a point, and its accuracy drops with distance. It cannot see
+  a step, a hole or a thin chair leg. It is a helper for a supervised rover, not
+  a guarantee that the path ahead is clear.
+- **Distance thresholds are unverified.** 50 cm to slow and 15 cm to stop are
+  starting points; the real stopping distance depends on speed, surface and
+  battery voltage and has to be measured on the floor before protection is
+  trusted.
 - Control is plain HTTP/WebSocket on a trusted local network. Do not expose the
   rover to the internet.
 

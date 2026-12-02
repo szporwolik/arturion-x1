@@ -82,6 +82,12 @@ const els = {
   powerGrid: el('power-grid'), powerBus: el('power-bus'), powerRange: el('power-range'),
   powerPause: el('power-pause'), powerAlarm: el('power-alarm'),
   powerAlarmText: el('power-alarm-text'), powerAlarmReset: el('power-alarm-reset'),
+  // Proximity: the HC-SR04 and the obstacle guard.
+  proxStatus: el('prox-status'), proxCm: el('prox-cm'), proxGauge: el('prox-gauge'),
+  proxMark: el('prox-mark'), proxVerdict: el('prox-verdict'), proxSonar: el('scope-sonar'),
+  proxCaption: el('cap-sonar'), proxMode: el('prox-mode'), proxAlert: el('prox-alert'),
+  proxStop: el('prox-stop'), proxSlow: el('prox-slow'),
+  proxStopVal: el('prox-stop-val'), proxSlowVal: el('prox-slow-val'),
   // Motor test mode.
   cardTest: el('card-test'), testState: el('test-state'), testReadout: el('test-readout'),
   testLeft: el('test-left'), testRight: el('test-right'), testLimit: el('test-limit'),
@@ -1303,6 +1309,7 @@ function applyTelemetry(tm) {
   }
   applyPowerTelemetry(tm.power);
   applyTestTelemetry(tm);
+  applySonar(tm.sonar);
   renderAll();
 }
 
@@ -4352,6 +4359,283 @@ function setupPower() {
   }
 }
 
+/* ------------------------------------------------------------- proximity
+ * One HC-SR04, one honest number. The chart keeps a minute at the telemetry
+ * rate; the gauge maps the four bands the operator agreed to (15 / 25 / 50 cm)
+ * onto equal widths, because the first 15 cm matter far more than whether the
+ * wall is at 200 or 400. No reading is drawn as grey, never as "clear".
+ */
+
+const PROX_HZ = 10;
+const PROX_CAPACITY = 60 * PROX_HZ;
+const PROX_ZONES = [
+  { key: 'stop', upTo: 15 },
+  { key: 'close', upTo: 25 },
+  { key: 'near', upTo: 50 },
+  { key: 'clear', upTo: 400 },
+];
+
+const proxView = {
+  history: [],          // { t, cm } with cm null when there was no valid reading
+  ctx: null,
+  drawing: false,
+  sonar: null,
+  mode: 'warning',
+  stopCm: 15,
+  slowCm: 50,
+};
+
+function proxZone(cm) {
+  if (!Number.isFinite(cm)) return 'none';
+  for (const zone of PROX_ZONES) {
+    if (cm < zone.upTo) return zone.key;
+  }
+  return 'clear';
+}
+
+// Marker position inside the gauge: equal slices, fraction within a slice.
+function proxGaugePosition(cm) {
+  if (!Number.isFinite(cm)) return null;
+  let low = 0;
+  for (let i = 0; i < PROX_ZONES.length; i += 1) {
+    const zone = PROX_ZONES[i];
+    const span = zone.upTo - low;
+    if (cm < zone.upTo) {
+      const within = Math.max(0, Math.min(1, (cm - low) / span));
+      return (i + within) / PROX_ZONES.length;
+    }
+    low = zone.upTo;
+  }
+  return 1;
+}
+
+function pushProxSample(cm) {
+  const now = Date.now() / 1000;
+  proxView.history.push({ t: now, cm: Number.isFinite(cm) ? cm : null });
+  if (proxView.history.length > PROX_CAPACITY) {
+    proxView.history.splice(0, proxView.history.length - PROX_CAPACITY);
+  }
+}
+
+function applySonar(sonar) {
+  if (!sonar) return;
+  proxView.sonar = sonar;
+  const status = String(sonar.status || 'offline');
+  const cm = Number(sonar.cm);
+  const valid = status === 'valid' && Number.isFinite(cm);
+  const zone = valid ? proxZone(cm) : 'none';
+
+  pushProxSample(valid ? cm : null);
+
+  if (els.proxStatus) {
+    els.proxStatus.textContent = t(`prox.state.${status}`);
+    els.proxStatus.dataset.zone = zone;
+  }
+  if (els.proxCm) els.proxCm.textContent = valid ? String(Math.round(cm)) : '—';
+  if (els.proxGauge) els.proxGauge.dataset.zone = zone;
+  if (els.proxMark) {
+    const at = proxGaugePosition(valid ? cm : null);
+    if (at === null) {
+      els.proxMark.hidden = true;
+    } else {
+      els.proxMark.hidden = false;
+      els.proxMark.style.left = `${(at * 100).toFixed(2)}%`;
+    }
+  }
+  if (els.proxVerdict) {
+    // The words follow the same four bands as the gauge, so what the card says
+    // and what it shows can never disagree; the guard's own decision lives in
+    // the alert line below, where its thresholds are named.
+    const verdictKey = zone === 'stop' ? 'collision'
+      : zone === 'close' ? 'close'
+      : zone === 'near' ? 'near'
+      : zone === 'clear' ? 'clear'
+      : 'unknown';
+    els.proxVerdict.textContent = t(`prox.verdict.${verdictKey}`);
+    els.proxVerdict.dataset.zone = zone;
+  }
+
+  // Guard state: what the rover would do (warning) or is doing (protection).
+  const guard = sonar || {};
+  proxView.mode = String(guard.mode || 'warning');
+  if (Number.isFinite(Number(guard.stopCm))) proxView.stopCm = Number(guard.stopCm);
+  if (Number.isFinite(Number(guard.slowCm))) proxView.slowCm = Number(guard.slowCm);
+  if (els.proxMode) {
+    for (const chip of els.proxMode.querySelectorAll('[data-guard]')) {
+      chip.classList.toggle('on', chip.dataset.guard === proxView.mode);
+    }
+  }
+  if (els.proxStop && document.activeElement !== els.proxStop) els.proxStop.value = String(Math.round(proxView.stopCm));
+  if (els.proxSlow && document.activeElement !== els.proxSlow) els.proxSlow.value = String(Math.round(proxView.slowCm));
+  if (els.proxStopVal) els.proxStopVal.textContent = `${Math.round(proxView.stopCm)} cm`;
+  if (els.proxSlowVal) els.proxSlowVal.textContent = `${Math.round(proxView.slowCm)} cm`;
+
+  if (els.proxAlert) {
+    let text = '';
+    let kind = 'bad';
+    if (proxView.mode === 'protection' && guard.locked) {
+      text = valid
+        ? t('prox.alert.stopped', { cm: Math.round(cm) })
+        : t('prox.alert.blind');
+    } else if (proxView.mode === 'protection' && guard.limited) {
+      text = t('prox.alert.slowing', { cm: Math.round(cm), pct: Math.round((Number(guard.factor) || 0) * 100) });
+      kind = 'warn';
+    } else if (proxView.mode === 'warning' && !valid) {
+      // Warning mode does not stop anything, but it must not stay silent about a
+      // sensor that cannot see: in PROTECTION this would block the drive.
+      text = t('prox.alert.wouldBlock');
+      kind = 'warn';
+    } else if (proxView.mode === 'warning' && guard.limited) {
+      text = t('prox.alert.wouldStop', { cm: Math.round(cm) });
+      kind = 'warn';
+    }
+    els.proxAlert.hidden = text === '';
+    if (text) {
+      els.proxAlert.textContent = text;
+      els.proxAlert.dataset.kind = kind;
+    }
+  }
+
+  scheduleProxDraw();
+}
+
+function drawProxChart() {
+  const ctx = proxView.ctx;
+  if (!ctx) return;
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (w < 8 || h < 8) return;
+
+  const windowSec = 60;
+  const now = Date.now() / 1000;
+  const from = now - windowSec;
+  const visible = proxView.history.filter((sample) => sample.t >= from);
+  let peak = 0;
+  for (const sample of visible) {
+    if (sample.cm !== null && sample.cm > peak) peak = sample.cm;
+  }
+  const scale = Math.max(60, Math.min(400, Math.ceil(Math.max(peak, proxView.slowCm) / 20) * 20));
+
+  const top = 4;
+  const bottom = h - 4;
+  const yOf = (cm) => bottom - (clamp(cm / scale, 0, 1) * (bottom - top));
+  const xOf = (t) => ((t - from) / windowSec) * w;
+
+  // Thresholds, dashed and in their own colours, so the line can be read against
+  // the decision it feeds.
+  for (const [value, colour] of [[proxView.slowCm, 'rgba(242, 193, 78, 0.65)'],
+                                 [proxView.stopCm, 'rgba(239, 83, 80, 0.75)']]) {
+    if (!(value > 0) || value > scale) continue;
+    ctx.save();
+    ctx.strokeStyle = colour;
+    ctx.setLineDash([4, 4]);
+    const y = Math.round(yOf(value)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (visible.length >= 2) {
+    ctx.strokeStyle = '#ded9c8';
+    ctx.lineWidth = Math.max(1.2, window.devicePixelRatio > 1 ? 1.8 : 1.4);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    let open = false;
+    let last = null;
+    for (const sample of visible) {
+      if (sample.cm === null) {
+        open = false;   // a gap means no reading, not a straight line
+        continue;
+      }
+      const x = xOf(sample.t);
+      const y = yOf(sample.cm);
+      if (!open) {
+        ctx.moveTo(x, y);
+        open = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+      last = { x, y };
+    }
+    ctx.stroke();
+    if (last) {
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, 2.4, 0, Math.PI * 2);
+      ctx.fillStyle = '#ded9c8';
+      ctx.fill();
+    }
+  }
+
+  ctx.fillStyle = 'rgba(127, 147, 168, 0.75)';
+  ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'top';
+  ctx.fillText(`${scale} cm`, w - 3, 2);
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('0', w - 3, h - 2);
+}
+
+function scheduleProxDraw() {
+  if (proxView.drawing) return;
+  proxView.drawing = true;
+  requestAnimationFrame(() => {
+    proxView.drawing = false;
+    drawProxChart();
+  });
+}
+
+function sendGuard(extra) {
+  send({ type: 'guard', ...extra });
+}
+
+function setupProximity() {
+  proxView.ctx = els.proxSonar ? els.proxSonar.getContext('2d') : null;
+  if (els.proxSonar) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = els.proxSonar.getBoundingClientRect();
+    els.proxSonar.width = Math.max(40, Math.round(rect.width * dpr));
+    els.proxSonar.height = Math.max(30, Math.round(rect.height * dpr));
+  }
+  if (els.proxMode) {
+    els.proxMode.addEventListener('click', (event) => {
+      const chip = event.target.closest('[data-guard]');
+      if (!chip) return;
+      sendGuard({ mode: chip.dataset.guard });
+      log(t('log.guardMode', { mode: chip.dataset.guard.toUpperCase() }));
+    });
+  }
+  const commitLimits = () => {
+    const stop = Number(els.proxStop ? els.proxStop.value : 15);
+    const slow = Number(els.proxSlow ? els.proxSlow.value : 50);
+    if (els.proxStopVal) els.proxStopVal.textContent = `${Math.round(stop)} cm`;
+    if (els.proxSlowVal) els.proxSlowVal.textContent = `${Math.round(slow)} cm`;
+    sendGuard({ stopCm: stop, slowCm: slow });
+  };
+  els.proxStop?.addEventListener('input', () => {
+    if (els.proxStopVal) els.proxStopVal.textContent = `${els.proxStop.value} cm`;
+  });
+  els.proxSlow?.addEventListener('input', () => {
+    if (els.proxSlowVal) els.proxSlowVal.textContent = `${els.proxSlow.value} cm`;
+  });
+  els.proxStop?.addEventListener('change', commitLimits);
+  els.proxSlow?.addEventListener('change', commitLimits);
+  if (els.proxCaption) els.proxCaption.textContent = t('prox.caption');
+  if (typeof ResizeObserver === 'function' && els.proxSonar) {
+    new ResizeObserver(() => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = els.proxSonar.getBoundingClientRect();
+      els.proxSonar.width = Math.max(40, Math.round(rect.width * dpr));
+      els.proxSonar.height = Math.max(30, Math.round(rect.height * dpr));
+      proxView.ctx = els.proxSonar.getContext('2d');
+      drawProxChart();
+    }).observe(els.proxSonar);
+  }
+}
+
 /* ---------------------------------------------------------------- motor test
  * The diagnostic aims each motor at a duty between -100 % and +100 %, but only
  * while a slider is held: releasing it sends zero and the rover's own 300 ms
@@ -5538,6 +5822,7 @@ function boot() {
   setupAudioSettings();
   setupPower();
   setupTestMode();
+  setupProximity();
   renderAll();
 
   if (state.camUrl) els.camAddr.value = state.camUrl;

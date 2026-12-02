@@ -7,13 +7,15 @@
 #include "net_wifi.h"
 #include "ota.h"
 #include "power_monitor.h"
+#include "range_sensor.h"
 #include "web.h"
 
 namespace {
 
 Drive g_drive;
 PowerMonitor g_power;
-WebController g_web(g_drive, g_power);
+RangeMonitor g_range;
+WebController g_web(g_drive, g_power, g_range);
 uint32_t g_lastStatMs = 0;
 uint32_t g_lastWifiMs = 0;
 
@@ -58,6 +60,7 @@ void setup() {
                 resetReasonName(esp_reset_reason()));
 
   g_drive.begin();
+  g_range.begin();
   mountFilesystem();
 
   // The bus comes up before anything that could want it, and says out loud what
@@ -87,11 +90,14 @@ void setup() {
 }
 
 void loop() {
-  g_power.poll(millis());
+  const uint32_t now = millis();
+  g_power.poll(now);
+  // The sonar poll is a state machine over an interrupt, never a wait: the
+  // drive loop below keeps its 50 Hz whether an echo comes back or not.
+  g_range.poll(now);
   g_web.loop();
   otaLoop();
 
-  const uint32_t now = millis();
   if (now - g_lastWifiMs >= 1000UL) {
     g_lastWifiMs = now;
     wifiMaintain(Serial);

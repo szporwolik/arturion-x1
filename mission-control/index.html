@@ -358,6 +358,55 @@
       </div>
     </section>
 
+    <section class="card proximity" id="card-prox" aria-labelledby="h-prox">
+      <header class="card-head">
+        <h2 id="h-prox" data-i18n="prox.title">Odległość</h2>
+        <span class="tag" id="prox-status" data-i18n="prox.state.offline">—</span>
+      </header>
+
+      <div class="prox-main">
+        <div class="prox-reading">
+          <output id="prox-cm">—</output><span class="prox-unit" data-i18n="prox.cm">cm</span>
+        </div>
+        <div class="prox-gauge" id="prox-gauge" data-zone="none" aria-hidden="true">
+          <span class="prox-band" data-band="stop"></span>
+          <span class="prox-band" data-band="close"></span>
+          <span class="prox-band" data-band="near"></span>
+          <span class="prox-band" data-band="clear"></span>
+          <span class="prox-mark" id="prox-mark" hidden></span>
+        </div>
+        <p class="prox-verdict" id="prox-verdict">—</p>
+      </div>
+
+      <figure class="scope prox-scope"
+              title="Odległość od przeszkody w ostatniej minucie. Kreski to próg zwalniania i próg zatrzymania."
+              data-i18n-title="prox.plotHelp">
+        <canvas id="scope-sonar" role="img" aria-label="Odległość" data-i18n-aria="prox.plotAria"></canvas>
+        <figcaption id="cap-sonar">—</figcaption>
+      </figure>
+
+      <div class="prox-guard">
+        <span class="cam-set-label" data-i18n="prox.guard">Ochrona</span>
+        <div class="chips" id="prox-mode" role="group" data-i18n-aria="prox.guard" aria-label="Tryb ochrony">
+          <button class="chip" type="button" data-guard="off">OFF</button>
+          <button class="chip on" type="button" data-guard="warning">WARNING</button>
+          <button class="chip" type="button" data-guard="protection">PROTECTION</button>
+        </div>
+        <label class="prox-limit">
+          <span data-i18n="prox.stop">stój poniżej</span>
+          <input id="prox-stop" type="range" min="5" max="40" step="1" value="15">
+          <output id="prox-stop-val">15 cm</output>
+        </label>
+        <label class="prox-limit">
+          <span data-i18n="prox.slow">zwalniaj poniżej</span>
+          <input id="prox-slow" type="range" min="20" max="150" step="5" value="50">
+          <output id="prox-slow-val">50 cm</output>
+        </label>
+      </div>
+
+      <p class="prox-alert" id="prox-alert" hidden>—</p>
+    </section>
+
     <section class="card video" aria-labelledby="h-video">
     <header class="card-head">
       <h2 id="h-video" data-i18n="cam.media">Obraz i dźwięk</h2>
