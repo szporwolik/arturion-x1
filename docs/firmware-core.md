@@ -430,9 +430,9 @@ address from the stream origin plus `/capture` when the field is empty.
 
 `GET /api/snapshot` fetches the still image from the camera named in
 `/config.json` (`cam.snapshot`, or `cam.url` origin + `/capture`) and streams it
-back over the rover's own origin. Browsers may only read pixels from a
-same-origin image, so this relay is what lets the panel stamp snapshots with the
-frame, reticle, title and ISO timestamp — cameras do not send CORS headers.
+back over the rover's own origin. It is the fallback for cameras that send no
+CORS header; the current navcam does send one, so the panel reads its pixels
+directly and only falls back to this relay for other cameras.
 
 - Responds `409` when no camera address is stored and `502` when the camera does
   not answer within the 4 s connect / 6 s read budget.
@@ -443,40 +443,42 @@ frame, reticle, title and ISO timestamp — cameras do not send CORS headers.
 
 ## Navcam (camera head)
 
-The camera is a Seeed Studio XIAO ESP32S3 Sense running the **stock
-CameraWebServer example from the Arduino ESP32 core 4.0.0**, not firmware
-written here. The files live in `firmware/navcam` (Apache-2.0, © Espressif),
-changed in five places: the camera model, the Wi-Fi credentials from a
-git-ignored `secrets.h`, the initial 640×480 frame size, a small `/` page instead
-of the upstream 147 kB UI, and a pin file reduced to the XIAO block. Only what
-runs is vendored; provenance and the full licence text sit next to the code in
-`THIRD-PARTY.md` and `LICENSE-APACHE-2.0.txt`. See `firmware/navcam/README.md`
-for the upstream links, the build and the settings.
+The camera is a Seeed Studio XIAO ESP32S3 Sense running our own firmware
+(`firmware/navcam/src/main.cpp`): no third-party source in the repository, only
+the `esp_camera` and `ESP_I2S` libraries of the Arduino ESP32 core. Three small
+servers, each in its own task, so a long-lived response never blocks a short one:
 
-Measured on the board (2026-12-02):
-
-| | |
+| Address | What it returns |
 |---|---|
-| stream | `http://<camera-ip>:81/stream`, MJPEG, 640×480, ~25 fps, ~500 kB/s |
-| still | `http://<camera-ip>/capture`, one JPEG, 15–21 kB |
-| page | `http://<camera-ip>/`, 835 bytes: the stream plus the two addresses |
+| `:81/stream` | MJPEG 640×480, paced to 15 fps |
+| `:80/capture` | one JPEG still |
+| `:82/audio.wav` | endless WAV, 16 kHz mono, chunked |
+| `:80/status` | firmware, address, RSSI, uptime, fps, frames, mic level |
+| `:80/` | a small page: stream, addresses, live mic level |
 
-Two things the panel has to live with:
+Every answer carries `Access-Control-Allow-Origin: *`. The panel therefore reads
+pixels and sound **directly** from the camera: the brightness histogram, the
+motion trace and the three audio plots no longer depend on `/api/snapshot`, and
+the rover's control loop is not touched while they run.
 
-- the **stream is on port 81**, one above the page server; `/stream` on port 80
-  answers 404;
-- there is no `Access-Control-Allow-Origin` header, so the brightness histogram
-  and the motion trace read pixels through `/api/snapshot` (the relay above)
-  rather than from the camera directly. The stream itself is an `<img>`, which
-  needs no CORS.
+Details that cost time and are worth keeping:
 
-The microphones were checked and work: PDM on GPIO42 (CLK) / GPIO41 (DATA),
-16 kHz mono. Quiet room 13–36 counts RMS (peak 45–270), a sound 200–1700
-(peak 2 400–29 000), with a **constant offset of about 1 630 counts** that has to
-be subtracted or every level reads ~1 750 no matter what happens in the room.
-There is still no audio endpoint, so the panel's audio button stays disabled;
-writing one is our code, with no third-party licence involved.
+- the stream must be **paced from the start of the frame cycle**; measuring the
+  interval from the end of the previous write adds the write (~30 ms) to every
+  frame and halves the rate;
+- `setNoDelay(true)` on every streaming socket, or Nagle adds ~40 ms per frame;
+- a client that connects and never reads would hold the port forever, so both
+  streaming handlers drop a client whose write fails or takes over two seconds;
+- `NetworkClient::availableForWrite()` returned 0 on this board even while data
+  was flowing, so stall detection uses the **duration of the write** instead;
+- the audio answer is **chunked**: a browser given a `Content-Length`, or a WAV
+  header that claims a size, waits for data that will never end and gives up;
+- the microphones carry a constant offset of about 1 630 counts; the mean of
+  every 16 ms block is subtracted, otherwise the level reads the offset.
 
+Measured on the board (2026-12-02): 14–15 fps video at ~30 ms per frame, stills
+15–22 kB (16 back-to-back requests during video + sound, no failures), sound at
+real-time 32 kB/s, 11–15 fps with both streams open, heap steady near 208 kB.
 ## Current limitations
 
 - Motor outputs use the proposed TB6612FNG pin map from section 6 of the engineering notes;
@@ -485,11 +487,9 @@ writing one is our code, with no third-party licence involved.
 - No servo, lighting, ultrasonic or bump hardware is driven yet; related
   fields are placeholders in telemetry.
 - No encoders, so no measured speed is reported.
-- The camera is linked by the browser directly (MJPEG `<img>`, and the rover
-  relays stills through `/api/snapshot`); the core never proxies video.
+- The camera is linked by the browser directly (MJPEG `<img>`, stills and sound
+  from the camera's own endpoints); the core never proxies video.
 - The camera has no fixed address; reserve one in the router, because the panel
   is configured with the IP the camera got over DHCP.
-- No audio: the camera firmware has no audio endpoint, so the panel's audio
-  player stays idle and the three sound plots stay flat.
 - Control is plain HTTP/WS on a trusted local network. Do not expose it to the
   internet.

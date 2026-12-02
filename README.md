@@ -112,41 +112,36 @@ documented in [docs/firmware-core.md](docs/firmware-core.md). Opening
 `mission-control/index.html` without a rover runs the same panel in a clearly
 labelled simulation mode.
 
-## Camera (navcam)
+## Camera and microphone (navcam)
 
-The camera head is a **Seeed Studio XIAO ESP32S3 Sense**. It does not run
-firmware written here: it runs the camera web server that ships with the
-Arduino ESP32 core, built for this board, so there was nothing to invent and
-nothing to maintain. It already provides the MJPEG stream and single JPEG stills
-the panel needs.
+The camera head is a **Seeed Studio XIAO ESP32S3 Sense** running our own firmware
+from [firmware/navcam](firmware/navcam). No third-party source code sits in the
+repository: the camera and the microphones are reached through the libraries of
+the Arduino ESP32 core (`esp_camera`, `ESP_I2S`), and the pin numbers come from
+the pin tables Seeed publishes for the expansion board
+([camera](https://wiki.seeedstudio.com/xiao_esp32s3_camera_usage/),
+[microphone](https://wiki.seeedstudio.com/xiao_esp32s3_sense_mic/)).
 
-- **Project used** — `CameraWebServer` from the Arduino ESP32 core:
-  <https://github.com/espressif/arduino-esp32/tree/4.0.0/libraries/ESP32/examples/Camera/CameraWebServer>
-  (Apache-2.0, © Espressif Systems), with the Espressif camera driver
-  <https://github.com/espressif/esp32-camera>.
-- **Seeed's tutorial** for this exact board, including the camera pinout and the
-  PSRAM requirement: <https://wiki.seeedstudio.com/xiao_esp32s3_camera_usage/>.
-- **Our copy** lives in [firmware/navcam](firmware/navcam). Only what the rover
-  runs is vendored: the upstream browser UI (147 kB) and the pin maps of twenty
-  other boards are left out. Five changes are marked `ARTURION-X1` — camera
-  model, Wi-Fi credentials from a git-ignored `secrets.h`, 640×480 start, a small
-  page instead of the upstream UI, and a XIAO-only pin file. Which file belongs
-  to whom, and the full Apache-2.0 text, are listed in
-  [firmware/navcam/THIRD-PARTY.md](firmware/navcam/THIRD-PARTY.md).
-- Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/navcam/README.md).
+It serves the panel directly:
 
-Measured on the board: 640×480 MJPEG at about 25 frames/s (~500 kB/s), stills
-15–21 kB. The panel points at `http://<camera-ip>:81/stream` and
-`http://<camera-ip>/capture`; both addresses are stored on the rover, so every
-device opening the panel inherits them. The camera has no audio endpoint and no
-CORS header, so the brightness and motion plots read pixels through the rover's
-`/api/snapshot` relay instead of the camera directly.
+| Address | What it returns |
+|---|---|
+| `:81/stream` | MJPEG 640×480, paced to 15 fps |
+| `:80/capture` | one JPEG still |
+| `:82/audio.wav` | endless WAV, 16 kHz mono from the PDM microphones |
+| `:80/status` | firmware, address, RSSI, fps, microphone level |
 
-The microphones on the Sense board were checked and work (PDM on GPIO42/GPIO41,
-16 kHz mono), but the upstream firmware does not stream them: quiet room measures
-13–36 counts RMS, a sound 200–1700, with a constant offset of about 1 630 counts
-that any level meter has to subtract first. Streaming audio would be our own code
-to write, not somebody else's to copy.
+All answers carry `Access-Control-Allow-Origin: *`, so the panel reads pixels
+and sound straight from the camera — the brightness histogram, the motion trace
+and the three audio plots work without loading the rover's control loop. The
+microphone samples carry a constant offset of about 1 630 counts; the firmware
+subtracts the mean of every 16 ms block, without which the level meter would
+only ever show the offset.
+
+Measured on the board: 14–15 fps video at ~30 ms per frame on the wire, stills
+15–22 kB with no failure in 16 back-to-back requests during video and sound
+streaming, sound at real-time 32 kB/s, and 11–15 fps with both streams open.
+Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/navcam/README.md).
 
 ## Development roadmap
 

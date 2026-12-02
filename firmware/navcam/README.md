@@ -1,35 +1,37 @@
-# navcam — the camera head
+# navcam — the camera and microphone head
 
-The camera is a **Seeed Studio XIAO ESP32S3 Sense** plugged into USB. It does not
-run firmware written for this project: it runs the camera web server that ships
-with the Arduino ESP32 core, built for this board. That server already speaks
-exactly what the panel needs — an MJPEG stream and single JPEG stills — so there
-was nothing to invent.
+The camera is a **Seeed Studio XIAO ESP32S3 Sense** plugged into USB. It runs our
+own firmware, written for this project, in `src/main.cpp` and `src/config.h`.
+No third-party source code lives in the repository: the camera and the
+microphone are reached through the libraries that come with the Arduino ESP32
+core (`esp_camera`, `ESP_I2S`), which PlatformIO pulls in at build time.
 
-## Where the code comes from
+The pin numbers in `src/config.h` are the ones Seeed publishes for the Sense
+expansion board — facts, not code:
+<https://wiki.seeedstudio.com/xiao_esp32s3_camera_usage/> and
+<https://wiki.seeedstudio.com/xiao_esp32s3_sense_mic/>.
 
-- **The project we use** — `CameraWebServer` from the Arduino ESP32 core:
-  <https://github.com/espressif/arduino-esp32/tree/4.0.0/libraries/ESP32/examples/Camera/CameraWebServer>
-  Apache-2.0, © Espressif Systems.
-- **Espressif camera driver** behind it — <https://github.com/espressif/esp32-camera>.
-- **Seeed's tutorial** for this exact board (wiring, PSRAM setting, Arduino IDE
-  equivalent of everything below): <https://wiki.seeedstudio.com/xiao_esp32s3_camera_usage/>.
-- **Board** — <https://www.seeedstudio.com/XIAO-ESP32S3-Sense-p-5639.html>.
+## What it serves
 
-Only what the rover actually runs is copied into `src/`. The upstream example
-also carries a 147 kB browser UI and the pin maps of about twenty other boards;
-neither is used here, so neither is vendored. Which file is whose, and what was
-changed, is listed in [THIRD-PARTY.md](THIRD-PARTY.md), together with the full
-Apache-2.0 text in [LICENSE-APACHE-2.0.txt](LICENSE-APACHE-2.0.txt). Five things
-differ from upstream, each marked `ARTURION-X1` in the code:
+Three small servers, each in its own task, so a long-lived response can never
+block a short one:
 
-| File | Change | Why |
-|---|---|---|
-| `src/board_config.h` | `CAMERA_MODEL_XIAO_ESP32S3` selected instead of `ESP_EYE` | correct pins for the XIAO Sense camera |
-| `src/CameraWebServer.ino` | Wi-Fi credentials read from `src/secrets.h` | no password in the repository |
-| `src/CameraWebServer.ino` | stream starts at `FRAMESIZE_VGA` (640×480) instead of QVGA | the panel's target size |
-| `src/app_httpd.cpp` | `/` serves a small page instead of the upstream UI | the panel is the UI; drops `camera_index.h` |
-| `src/camera_pins.h` | reduced to the XIAO block plus the two microphone pins | readable pinout, no dead boards |
+| Address | What it returns |
+|---|---|
+| `:80/` | a small page with the picture, the addresses and the microphone level |
+| `:80/status` | JSON: firmware, address, RSSI, uptime, fps, frame count, mic level |
+| `:80/capture` | one JPEG still, 640×480 — the panel's snapshots and its plots |
+| `:81/stream` | MJPEG, the live picture in the panel, paced to 15 fps |
+| `:82/audio.wav` | endless WAV, 16 kHz mono, chunked so a browser plays it |
+
+Every answer carries `Access-Control-Allow-Origin: *`. That is what lets the
+panel read pixels (brightness histogram, motion trace) and sound (spectrogram,
+spectrum, oscillogram) **straight from the camera**, instead of asking the rover
+to relay them and steal frames from its control loop.
+
+The camera's audio carries a constant offset of about 1 630 counts on this
+board; the firmware subtracts the mean of every 16 ms block before sending, so
+the level meter and the spectrum show the room, not the offset.
 
 ## Build and flash
 
@@ -38,82 +40,49 @@ cd firmware/navcam
 cp src/secrets.h.example src/secrets.h    # then edit: network name and password
 pio run                                   # build
 pio run -t upload                         # flash
-pio device monitor -b 115200              # shows the address it got from DHCP
+pio device monitor -b 115200              # prints the address it got from DHCP
 ```
 
 `secrets.h` is git-ignored. If the upload cannot open the port, hold **BOOT**,
 tap **RST**, release **BOOT**, then upload again — the same dance the core board
 needs.
 
-The serial monitor ends with:
+The serial monitor ends with the addresses:
 
 ```
-WiFi connected
-Camera Ready! Use 'http://192.168.x.x' to connect
+Adres: http://192.168.x.x
+mDNS: http://arturion-x1-navcam.local
+Gotowe: / , /status , /capture na porcie 80, /stream na 81, /audio.wav na 82
 ```
-
-Write that address down; the panel needs it. The stream is on the next port up,
-so the addresses are `http://192.168.x.x:81/stream` and
-`http://192.168.x.x/capture`.
-
-## Endpoints it serves
-
-The example runs **two** small web servers: the pages on port 80 and the stream
-on port 81.
-
-| Path | What it returns |
-|---|---|
-| `/stream` on port **81** | MJPEG stream, the live picture in the panel |
-| `/capture` on port 80 | one JPEG still, used for snapshots |
-| `/` | a small page with the stream and the two addresses above |
-| `/control?var=…&val=…` | sensor settings (frame size, flip, brightness…) |
-
-Leave `/resolution` alone: it is the upstream window-crop debug endpoint, and
-calling it with the wrong parameters wrecks the sensor window until the next
-reboot (a still then answers HTTP 500).
-
-Measured on this board with the antenna fitted: **640×480, ~25 frames/s,
-~500 kB/s**, single JPEG 15–21 kB.
-
-There is **no audio endpoint** and no CORS header. The panel therefore reads
-pixels through the rover's relay (`/api/snapshot`), not directly from the camera.
-
-## Microphone — works, not streamed
-
-The two PDM microphones on the Sense board are wired to **GPIO42 (CLK)** and
-**GPIO41 (DATA)**. Checked on the hardware with a temporary sketch outside this
-repository (16 kHz, mono, 16-bit, `I2S_MODE_PDM_RX`):
-
-| State | AC RMS | AC peak |
-|---|---:|---:|
-| quiet room | 13–36 counts | 45–270 |
-| a sound in the room | 200–1700 counts | 2 400–29 000 |
-
-Two findings worth remembering before anyone writes an audio endpoint:
-
-- The samples carry a **constant offset of about 1 630 counts**. Raw RMS without
-  subtracting it reads a flat ~1 750 whatever the room does — that number is the
-  offset, not the sound. Any level meter or spectrum must remove the mean first.
-- The upstream firmware has no audio endpoint at all, so the panel's audio
-  button stays disabled until someone adds one. That is our own code to write,
-  with no third-party licence attached.
 
 ## Pointing the panel at it
 
 Settings (gear icon) → **Kamera**:
 
-- stream address: `http://192.168.x.x:81/stream`
-- still address: `http://192.168.x.x/capture`
+- stream: `http://192.168.x.x:81/stream`
+- still: `http://192.168.x.x/capture`
+- sound: `http://192.168.x.x:82/audio.wav`
 
-Both are stored on the rover (`/api/config`), so every device that opens the
-panel inherits them.
+All three are stored on the rover (`/api/config`), so every device that opens
+the panel inherits them.
+
+## Measured on the board (2026-12-02)
+
+| | |
+|---|---|
+| video | 640×480 MJPEG, 14–15 fps while paced, ~30 ms per frame on the wire |
+| stills | 15–22 kB per JPEG, no failures in 16 back-to-back requests during video + sound |
+| sound | 32 kB/s, real-time 16 kHz mono, quiet room 9–36 counts RMS |
+| load | 11–15 fps with video *and* sound streaming; heap steady at ~208 kB free |
 
 ## What it does not do yet
 
-- No pan/tilt: the servos are driven from the core board through the PCA9685,
-  not from the camera board. The camera sliders in the panel move those servos.
-- No microphone stream (see above), even though the microphones themselves work.
+- No pan/tilt: those servos are driven by the core board through the PCA9685.
+  The camera sliders in the panel move them, not this board.
+- No resolution control from a browser: the frame size is a build constant
+  (`FRAMESIZE_VGA` in `src/main.cpp`). Reflash to change it.
+- One viewer per stream, one listener per sound port. A second viewer waits
+  until the first disconnects; both ports drop a client that stops reading after
+  two seconds so a closed tab cannot lock them.
 - No fixed address: it takes whatever DHCP gives it. Reserve the address in the
-  router if the panel keeps losing the camera.
-- No settings UI: the upstream page was dropped, so frame size and flipping are
-  set in the sketch, not in a browser.
+  router, or use `http://arturion-x1-navcam.local` where mDNS works.
