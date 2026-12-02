@@ -256,108 +256,6 @@
       </figure>
     </section>
 
-    <section class="card power" id="card-power" aria-labelledby="h-power">
-      <header class="card-head">
-        <h2 id="h-power" data-i18n="power.title">Zasilanie</h2>
-        <span class="tag" id="power-bus" title="Co odpowiada na magistrali I²C. Trzy INA219 to trzy mierzone obwody." data-i18n-title="power.busHelp">—</span>
-      </header>
-
-      <div class="power-grid" id="power-grid">
-        <article class="power-cell" data-power="drive" data-status="offline">
-          <header class="power-head">
-            <i class="power-swatch" aria-hidden="true"></i>
-            <span class="power-name" data-i18n="power.drive">Napęd</span>
-            <span class="power-pill" data-power-pill>—</span>
-          </header>
-          <p class="power-reading"><output data-power-ma>—</output><span class="power-unit">mA</span></p>
-          <dl class="power-facts">
-            <div><dt data-i18n="power.volt">Napięcie</dt><dd data-power-mv>—</dd></div>
-            <div><dt data-i18n="power.watt">Moc</dt><dd data-power-mw>—</dd></div>
-            <div><dt data-i18n="power.peak">Szczyt</dt><dd data-power-peak>—</dd></div>
-            <div><dt data-i18n="power.energy">Energia</dt><dd data-power-wh>—</dd></div>
-            <div><dt data-i18n="power.charge">Ładunek</dt><dd data-power-mah>—</dd></div>
-          </dl>
-          <figure class="scope power-scope"
-                  title="Prąd w ostatnich sekundach. Kreskowana linia to próg przeciążenia." data-i18n-title="power.plotHelp">
-            <canvas data-power-canvas role="img" aria-label="Prąd" data-i18n-aria="power.plotAria"></canvas>
-            <figcaption data-power-caption>—</figcaption>
-          </figure>
-          <footer class="power-foot">
-            <span class="power-limit" data-power-limit>—</span>
-            <button class="linkish" type="button" data-power-peak-reset data-i18n="power.resetPeak">zeruj szczyt</button>
-            <button class="linkish" type="button" data-power-energy-reset data-i18n="power.resetEnergy">zeruj energię</button>
-          </footer>
-        </article>
-
-        <article class="power-cell" data-power="arm" data-status="offline">
-          <header class="power-head">
-            <i class="power-swatch" aria-hidden="true"></i>
-            <span class="power-name" data-i18n="power.arm">Manipulator</span>
-            <span class="power-pill" data-power-pill>—</span>
-          </header>
-          <p class="power-reading"><output data-power-ma>—</output><span class="power-unit">mA</span></p>
-          <dl class="power-facts">
-            <div><dt data-i18n="power.volt">Napięcie</dt><dd data-power-mv>—</dd></div>
-            <div><dt data-i18n="power.watt">Moc</dt><dd data-power-mw>—</dd></div>
-            <div><dt data-i18n="power.peak">Szczyt</dt><dd data-power-peak>—</dd></div>
-            <div><dt data-i18n="power.energy">Energia</dt><dd data-power-wh>—</dd></div>
-            <div><dt data-i18n="power.charge">Ładunek</dt><dd data-power-mah>—</dd></div>
-          </dl>
-          <figure class="scope power-scope"
-                  title="Prąd w ostatnich sekundach. Kreskowana linia to próg przeciążenia." data-i18n-title="power.plotHelp">
-            <canvas data-power-canvas role="img" aria-label="Prąd" data-i18n-aria="power.plotAria"></canvas>
-            <figcaption data-power-caption>—</figcaption>
-          </figure>
-          <footer class="power-foot">
-            <span class="power-limit" data-power-limit>—</span>
-            <button class="linkish" type="button" data-power-peak-reset data-i18n="power.resetPeak">zeruj szczyt</button>
-            <button class="linkish" type="button" data-power-energy-reset data-i18n="power.resetEnergy">zeruj energię</button>
-          </footer>
-        </article>
-
-        <article class="power-cell" data-power="navcam" data-status="offline">
-          <header class="power-head">
-            <i class="power-swatch" aria-hidden="true"></i>
-            <span class="power-name" data-i18n="power.navcam">Kamera</span>
-            <span class="power-pill" data-power-pill>—</span>
-          </header>
-          <p class="power-reading"><output data-power-ma>—</output><span class="power-unit">mA</span></p>
-          <dl class="power-facts">
-            <div><dt data-i18n="power.volt">Napięcie</dt><dd data-power-mv>—</dd></div>
-            <div><dt data-i18n="power.watt">Moc</dt><dd data-power-mw>—</dd></div>
-            <div><dt data-i18n="power.peak">Szczyt</dt><dd data-power-peak>—</dd></div>
-            <div><dt data-i18n="power.energy">Energia</dt><dd data-power-wh>—</dd></div>
-            <div><dt data-i18n="power.charge">Ładunek</dt><dd data-power-mah>—</dd></div>
-          </dl>
-          <figure class="scope power-scope"
-                  title="Prąd w ostatnich sekundach. Kreskowana linia to próg przeciążenia." data-i18n-title="power.plotHelp">
-            <canvas data-power-canvas role="img" aria-label="Prąd" data-i18n-aria="power.plotAria"></canvas>
-            <figcaption data-power-caption>—</figcaption>
-          </figure>
-          <footer class="power-foot">
-            <span class="power-limit" data-power-limit>—</span>
-            <button class="linkish" type="button" data-power-peak-reset data-i18n="power.resetPeak">zeruj szczyt</button>
-            <button class="linkish" type="button" data-power-energy-reset data-i18n="power.resetEnergy">zeruj energię</button>
-          </footer>
-        </article>
-      </div>
-
-      <div class="power-controls">
-        <div class="chips" id="power-range" role="group" data-i18n-aria="power.range"
-             aria-label="Zakres historii">
-          <button class="chip" type="button" data-range="15">15 s</button>
-          <button class="chip" type="button" data-range="30">30 s</button>
-          <button class="chip on" type="button" data-range="60">60 s</button>
-          <button class="chip" type="button" data-range="120">120 s</button>
-        </div>
-        <button class="chip" id="power-pause" type="button" data-i18n="power.pause">Wstrzymaj</button>
-        <span class="power-alarm" id="power-alarm" hidden>
-          <b id="power-alarm-text">—</b>
-          <button class="ghost" id="power-alarm-reset" type="button" data-i18n="power.clearAlarm">Skasuj alarm</button>
-        </span>
-      </div>
-    </section>
-
     <section class="card proximity" id="card-prox" aria-labelledby="h-prox">
       <header class="card-head">
         <h2 id="h-prox" data-i18n="prox.title">Odległość</h2>
@@ -740,6 +638,108 @@
           </svg>
           <figcaption data-i18n="rover.armSide">ramię i kamera z boku</figcaption>
         </figure>
+      </div>
+    </section>
+
+    <section class="card power" id="card-power" aria-labelledby="h-power">
+      <header class="card-head">
+        <h2 id="h-power" data-i18n="power.title">Zasilanie</h2>
+        <span class="tag" id="power-bus" title="Co odpowiada na magistrali I²C. Trzy INA219 to trzy mierzone obwody." data-i18n-title="power.busHelp">—</span>
+      </header>
+
+      <div class="power-grid" id="power-grid">
+        <article class="power-cell" data-power="drive" data-status="offline">
+          <header class="power-head">
+            <i class="power-swatch" aria-hidden="true"></i>
+            <span class="power-name" data-i18n="power.drive">Napęd</span>
+            <span class="power-pill" data-power-pill>—</span>
+          </header>
+          <p class="power-reading"><output data-power-ma>—</output><span class="power-unit">mA</span></p>
+          <dl class="power-facts">
+            <div><dt data-i18n="power.volt">Napięcie</dt><dd data-power-mv>—</dd></div>
+            <div><dt data-i18n="power.watt">Moc</dt><dd data-power-mw>—</dd></div>
+            <div><dt data-i18n="power.peak">Szczyt</dt><dd data-power-peak>—</dd></div>
+            <div><dt data-i18n="power.energy">Energia</dt><dd data-power-wh>—</dd></div>
+            <div><dt data-i18n="power.charge">Ładunek</dt><dd data-power-mah>—</dd></div>
+          </dl>
+          <figure class="scope power-scope"
+                  title="Prąd w ostatnich sekundach. Kreskowana linia to próg przeciążenia." data-i18n-title="power.plotHelp">
+            <canvas data-power-canvas role="img" aria-label="Prąd" data-i18n-aria="power.plotAria"></canvas>
+            <figcaption data-power-caption>—</figcaption>
+          </figure>
+          <footer class="power-foot">
+            <span class="power-limit" data-power-limit>—</span>
+            <button class="linkish" type="button" data-power-peak-reset data-i18n="power.resetPeak">zeruj szczyt</button>
+            <button class="linkish" type="button" data-power-energy-reset data-i18n="power.resetEnergy">zeruj energię</button>
+          </footer>
+        </article>
+
+        <article class="power-cell" data-power="arm" data-status="offline">
+          <header class="power-head">
+            <i class="power-swatch" aria-hidden="true"></i>
+            <span class="power-name" data-i18n="power.arm">Manipulator</span>
+            <span class="power-pill" data-power-pill>—</span>
+          </header>
+          <p class="power-reading"><output data-power-ma>—</output><span class="power-unit">mA</span></p>
+          <dl class="power-facts">
+            <div><dt data-i18n="power.volt">Napięcie</dt><dd data-power-mv>—</dd></div>
+            <div><dt data-i18n="power.watt">Moc</dt><dd data-power-mw>—</dd></div>
+            <div><dt data-i18n="power.peak">Szczyt</dt><dd data-power-peak>—</dd></div>
+            <div><dt data-i18n="power.energy">Energia</dt><dd data-power-wh>—</dd></div>
+            <div><dt data-i18n="power.charge">Ładunek</dt><dd data-power-mah>—</dd></div>
+          </dl>
+          <figure class="scope power-scope"
+                  title="Prąd w ostatnich sekundach. Kreskowana linia to próg przeciążenia." data-i18n-title="power.plotHelp">
+            <canvas data-power-canvas role="img" aria-label="Prąd" data-i18n-aria="power.plotAria"></canvas>
+            <figcaption data-power-caption>—</figcaption>
+          </figure>
+          <footer class="power-foot">
+            <span class="power-limit" data-power-limit>—</span>
+            <button class="linkish" type="button" data-power-peak-reset data-i18n="power.resetPeak">zeruj szczyt</button>
+            <button class="linkish" type="button" data-power-energy-reset data-i18n="power.resetEnergy">zeruj energię</button>
+          </footer>
+        </article>
+
+        <article class="power-cell" data-power="navcam" data-status="offline">
+          <header class="power-head">
+            <i class="power-swatch" aria-hidden="true"></i>
+            <span class="power-name" data-i18n="power.navcam">Kamera</span>
+            <span class="power-pill" data-power-pill>—</span>
+          </header>
+          <p class="power-reading"><output data-power-ma>—</output><span class="power-unit">mA</span></p>
+          <dl class="power-facts">
+            <div><dt data-i18n="power.volt">Napięcie</dt><dd data-power-mv>—</dd></div>
+            <div><dt data-i18n="power.watt">Moc</dt><dd data-power-mw>—</dd></div>
+            <div><dt data-i18n="power.peak">Szczyt</dt><dd data-power-peak>—</dd></div>
+            <div><dt data-i18n="power.energy">Energia</dt><dd data-power-wh>—</dd></div>
+            <div><dt data-i18n="power.charge">Ładunek</dt><dd data-power-mah>—</dd></div>
+          </dl>
+          <figure class="scope power-scope"
+                  title="Prąd w ostatnich sekundach. Kreskowana linia to próg przeciążenia." data-i18n-title="power.plotHelp">
+            <canvas data-power-canvas role="img" aria-label="Prąd" data-i18n-aria="power.plotAria"></canvas>
+            <figcaption data-power-caption>—</figcaption>
+          </figure>
+          <footer class="power-foot">
+            <span class="power-limit" data-power-limit>—</span>
+            <button class="linkish" type="button" data-power-peak-reset data-i18n="power.resetPeak">zeruj szczyt</button>
+            <button class="linkish" type="button" data-power-energy-reset data-i18n="power.resetEnergy">zeruj energię</button>
+          </footer>
+        </article>
+      </div>
+
+      <div class="power-controls">
+        <div class="chips" id="power-range" role="group" data-i18n-aria="power.range"
+             aria-label="Zakres historii">
+          <button class="chip" type="button" data-range="15">15 s</button>
+          <button class="chip" type="button" data-range="30">30 s</button>
+          <button class="chip on" type="button" data-range="60">60 s</button>
+          <button class="chip" type="button" data-range="120">120 s</button>
+        </div>
+        <button class="chip" id="power-pause" type="button" data-i18n="power.pause">Wstrzymaj</button>
+        <span class="power-alarm" id="power-alarm" hidden>
+          <b id="power-alarm-text">—</b>
+          <button class="ghost" id="power-alarm-reset" type="button" data-i18n="power.clearAlarm">Skasuj alarm</button>
+        </span>
       </div>
     </section>
 

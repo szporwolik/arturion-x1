@@ -1587,9 +1587,9 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 
 .power-grid {
   display: grid;
-  /* auto-fit, not three fixed columns: on a narrow middle column the cells wrap
-     into rows instead of squeezing into slivers. */
-  grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+  /* The card lives in the narrow right column, above telemetry: three stacked
+     cells read better there than two-and-a-half squeezed side by side. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-bottom: 10px;
 }
