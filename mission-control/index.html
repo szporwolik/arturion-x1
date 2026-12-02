@@ -255,7 +255,7 @@
           <span class="hud-corner bl"></span><span class="hud-corner br"></span>
           <span class="hud-title"><b>ARTURION</b><i>-X1</i></span>
           <span class="hud-cam" id="hud-cam">—</span>
-          <span class="hud-label" id="hud-label">CAM-01 · MJPEG · ~100°</span>
+          <span class="hud-label" id="hud-label">CAM-01 · MJPEG</span>
           <span class="hud-time" id="hud-time">—</span>
           <span class="hud-reticle"></span>
         </div>
@@ -345,10 +345,10 @@
             <button class="chip" type="button" data-size="2" data-i18n="camview.size2">Wysoka</button>
           </div>
           <div class="chips" id="cam-zoom" role="group" data-i18n-aria="camview.zoom"
-               aria-label="Powiększenie" title="Kamera czyta mniejszy fragment matrycy w tym samym rozmiarze obrazu — kadr się zwęża, a szczegóły zostają." data-i18n-title="camview.zoomHelp">
+               aria-label="Powiększenie" title="Powiększenie robi przeglądarka: wycina środek obrazu i skaluje go z powrotem. Więcej × to mniej prawdziwych pikseli, więc obraz mięknie." data-i18n-title="camview.zoomHelp">
             <button class="chip" type="button" data-zoom="1">1×</button>
             <button class="chip" type="button" data-zoom="2">2×</button>
-            <button class="chip" type="button" data-zoom="3">3×</button>
+            <button class="chip" type="button" data-zoom="4">4×</button>
           </div>
         </div>
       </aside>
@@ -660,23 +660,6 @@
       </label>
       <p class="field-help" data-i18n="cam.settingsHelp">Ustawienia zapisują się w łaziku, więc każde urządzenie w tej sieci dostanie je samo. Kamera nie jest wymagana do jazdy.</p>
 
-      <label class="field">
-        <span class="field-label" data-i18n="cam.fovLabel">Kąt widzenia przy 1× (poziomo) [°]</span>
-        <input id="cam-fov-input" type="number" min="5" max="179" step="0.1" inputmode="decimal">
-      </label>
-      <p class="field-help" data-i18n="cam.fovHelp">Postaw kamerę metr od ściany, zmierz, jaką szerokość obejmuje obraz, i policz: 2 · arctan(szerokość / (2 · odległość)). Wartość obowiązuje przy 1×; zoom przeliczy resztę.</p>
-      <p class="field-note" id="cam-fov-state">—</p>
-      <div class="fov-calc">
-        <label class="field">
-          <span class="field-label" data-i18n="cam.fovDistance">Odległość [cm]</span>
-          <input id="cam-fov-dist" type="number" min="1" step="1" inputmode="numeric" placeholder="100">
-        </label>
-        <label class="field">
-          <span class="field-label" data-i18n="cam.fovWidth">Szerokość kadru [cm]</span>
-          <input id="cam-fov-width" type="number" min="1" step="1" inputmode="numeric" placeholder="140">
-        </label>
-        <button class="ghost" id="cam-fov-calc" type="button" data-i18n="cam.fovCalc">Przelicz</button>
-      </div>
       <div class="row-actions">
         <button class="ghost" id="cam-unlink" type="button" data-i18n="cam.unlink">Odłącz</button>
         <button class="primary" id="cam-connect" type="button" data-i18n="cam.link">Podłącz</button>

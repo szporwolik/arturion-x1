@@ -94,8 +94,6 @@ const els = {
   hudTime: el('hud-time'),
   hudCam: el('hud-cam'),
   hudLabel: el('hud-label'),
-  camFovNote: el('cam-fov'), camFovInput: el('cam-fov-input'), camFovState: el('cam-fov-state'),
-  camFovDist: el('cam-fov-dist'), camFovWidth: el('cam-fov-width'), camFovCalc: el('cam-fov-calc'),
   scope: el('cam-scope'), scopeImage: el('scope-image'), scopeFft: el('scope-fft'), scopeOsc: el('scope-osc'),
   cutHigh: el('cut-high'), cutLow: el('cut-low'),
   audioGainMode: el('audio-gain-mode'), audioFilter: el('audio-filter'),
@@ -236,10 +234,6 @@ const state = {
   camView: camViewDefaults(),
   camViewFromConfig: false,
   camTele: null,          // last /status from the camera, for language switches
-  // Horizontal field of view of the whole sensor, in degrees. 100 is a guess
-  // until somebody measures it; the number is only used to draw an angle.
-  camFov: Number(store.get('cam.fov', 100)) || 100,
-  camFovMeasured: store.get('cam.fovMeasured', false) === true,
   audioPlaying: false,
   // Sound is on by default: the panel takes the microphone as soon as the
   // camera is live, and the button remembers an operator who turned it off.
@@ -292,15 +286,27 @@ function cameraPoseText() {
     + ` · ${t('cam.poseTilt', { value: pct(state.servos[SERVO_TILT]) })}`;
 }
 
-/* ------------------------------------------------------------- field of view */
+/* ------------------------------------------------------------------- zoom */
 
 // The display zoom is the panel's own: the frame arrives at one size and the
-// canvas takes the middle 1/1, 1/2 or 1/3 of it and scales it back up. Nothing
+// canvas takes the middle 1/1, 1/2 or 1/4 of it and scales it back up. Nothing
 // is asked of the camera, so it works on this sensor (which does not survive
-// cropping its own window) — what it cannot do is invent detail that was never
-// sent, which is why the HUD keeps saying what the lens really sees.
+// cropping its own window). What it cannot do is invent detail that was never
+// sent, which is why the ceiling is 4x: at 320x240 that is already only 80x60
+// real pixels, and 8x would be a 40x30 mosaic.
+const ZOOM_STEPS = [1, 2, 4];
+
+// Anything that is not one of the steps (an older saved profile says 3) snaps to
+// the nearest one, so a chip is always lit and the crop always matches the chip.
+function nearestZoom(value) {
+  return ZOOM_STEPS.reduce(
+    (best, step) => (Math.abs(step - value) < Math.abs(best - value) ? step : best),
+    1,
+  );
+}
+
 function displayZoom() {
-  return clamp(Number(state.camView.zoom) || 1, 1, 3);
+  return nearestZoom(Number(state.camView.zoom) || 1);
 }
 
 // The centre window of a w×h picture for the current display zoom.
@@ -312,112 +318,15 @@ function zoomWindow(w, h) {
   return { sx: Math.round((w - sw) / 2), sy: Math.round((h - sh) / 2), sw, sh };
 }
 
-// How much of the sensor width the camera's own window covers. The panel does
-// not ask for a crop any more, but /status still reports one, so it is read
-// rather than assumed.
-function cameraCropBase() {
-  const reported = Number(state.camTele && state.camTele.crop);
-  return Number.isFinite(reported) && reported > 0.01 && reported <= 1.001
-    ? clamp(reported, 0.01, 1)
-    : 1;
-}
-
-// How much of the sensor width the picture shows. Two crops multiply: what the
-// camera's own window covers and what the panel then cuts away for its display
-// zoom.
-function camCropFactor() {
-  return clamp(cameraCropBase() / displayZoom(), 0.01, 1);
-}
-
-// Half the width of a centred crop maps to the same fraction of tan(angle):
-// a lens is rectilinear, so tan(half angle) is proportional to the distance
-// from the optical axis on the sensor. That is why a 2x crop halves the tangent
-// and not the angle, and why the numbers below are not a simple division.
-function camFovDegrees() {
-  const full = clamp(state.camFov, 5, 179);
-  const crop = camCropFactor();
-  const halfH = Math.atan((Math.tan((full * Math.PI) / 360)) * crop);
-  const h = (2 * halfH * 180) / Math.PI;
-  // The frame is 4:3, so the vertical angle follows from the same focal length.
-  const v = (2 * Math.atan(Math.tan(halfH) * (3 / 4)) * 180) / Math.PI;
-  return { h, v, crop };
-}
-
-function fovShort(deg) {
-  const approx = state.camFovMeasured ? '' : '~';
-  return `${approx}${Math.round(deg)}°`;
-}
-
-// Horizontal angle at an arbitrary zoom: chip tooltips show what each button
-// would buy before it is pressed.
-function fovAtZoom(zoom) {
-  const full = clamp(state.camFov, 5, 179);
-  const crop = cameraCropBase() / clamp(zoom, 1, 3);
-  return (2 * Math.atan(Math.tan((full * Math.PI) / 360) * crop) * 180) / Math.PI;
-}
-
-// The one line that goes on the picture and into every snapshot.
+// The one line that goes on the picture and into every snapshot. The zoom rides
+// along only when there is one, because at 1x it would just be noise.
 function camLabelText() {
-  const { h } = camFovDegrees();
-  return `CAM-01 · MJPEG · ${fovShort(h)}`;
+  const zoom = displayZoom();
+  return zoom > 1.001 ? `CAM-01 · MJPEG · ${zoom}×` : 'CAM-01 · MJPEG';
 }
 
-function renderFov() {
-  const { h, v } = camFovDegrees();
+function renderCamLabel() {
   if (els.hudLabel) els.hudLabel.textContent = camLabelText();
-  if (els.camFovNote) {
-    els.camFovNote.textContent = t('camview.fovNow', { h: fovShort(h), v: fovShort(v) });
-  }
-  if (els.camFovNote) els.camFovNote.dataset.measured = state.camFovMeasured ? 'true' : 'false';
-  if (els.camFovInput && document.activeElement !== els.camFovInput) {
-    els.camFovInput.value = String(Math.round(state.camFov * 10) / 10);
-  }
-  if (els.camFovState) {
-    els.camFovState.textContent = t(state.camFovMeasured ? 'cam.fovMeasured' : 'cam.fovEstimate');
-    els.camFovState.dataset.kind = state.camFovMeasured ? 'ok' : 'warn';
-  }
-}
-
-// One measurement, done with a ruler: at distance d the picture covers width w,
-// so half of it sits at an angle atan((w/2)/d).
-function fovFromGeometry(widthCm, distanceCm) {
-  const w = Number(widthCm);
-  const d = Number(distanceCm);
-  if (!Number.isFinite(w) || !Number.isFinite(d) || w <= 0 || d <= 0) return null;
-  return (2 * Math.atan(w / (2 * d)) * 180) / Math.PI;
-}
-
-function setCameraFov(deg, measured) {
-  if (!Number.isFinite(deg) || deg < 5 || deg > 179) return false;
-  state.camFov = Math.round(deg * 10) / 10;
-  if (measured) state.camFovMeasured = true;
-  renderCamView();   // the zoom chips carry the angle in their tooltips
-  renderFov();
-  pushConfig();
-  // The camera keeps its own copy of nothing here: this is the panel's number,
-  // stored on the rover so every device draws the same angle.
-  store.set('cam.fov', state.camFov);
-  store.set('cam.fovMeasured', state.camFovMeasured);
-  log(t('log.fov', { deg: state.camFov }));
-  return true;
-}
-
-function setupCameraFov() {
-  els.camFovInput?.addEventListener('change', () => {
-    const deg = Number(els.camFovInput.value);
-    if (!setCameraFov(deg, true)) {
-      log(t('cam.fovBad'), 'warn');
-      renderFov();
-    }
-  });
-  els.camFovCalc?.addEventListener('click', () => {
-    const deg = fovFromGeometry(els.camFovWidth?.value, els.camFovDist?.value);
-    if (!deg) {
-      log(t('cam.fovCalcBad'), 'warn');
-      return;
-    }
-    setCameraFov(deg, true);
-  });
 }
 
 /* ------------------------------------------------------------------ logging */
@@ -534,12 +443,6 @@ function applyServerConfig(cfg) {
     state.camViewFromConfig = true;
     changed = true;
   }
-  if (cfg.cam && Number.isFinite(Number(cfg.cam.fov)) && Number(cfg.cam.fov) > 5
-      && Number(cfg.cam.fov) < 180) {
-    state.camFov = Number(cfg.cam.fov);
-    state.camFovMeasured = cfg.cam.fovMeasured !== false;
-    changed = true;
-  }
   if (cfg.cam && typeof cfg.cam.snapshot === 'string') {
     state.snapshotUrl = cfg.cam.snapshot;
     store.set('cam.snapshot', cfg.cam.snapshot);
@@ -570,8 +473,6 @@ function pushConfig(delay = 900) {
         url: state.camUrl,
         snapshot: state.snapshotUrl,
         audio: state.audioUrl,
-        fov: state.camFov,
-        fovMeasured: state.camFovMeasured,
         view: state.camView,
       },
       pad: { id: state.padId, mapping: state.mapping },
@@ -1426,7 +1327,7 @@ function megaText(free, total) {
 
 function applyCamTelemetry(st) {
   state.camTele = st;
-  renderFov();
+  renderCamView();   // the zoom chips quote how many pixels each step uses
   els.cIp.textContent = st.ip || '—';
   els.cSsid.textContent = st.ssid || '—';
   const level = signalLevel(Number(st.rssi));
@@ -4359,16 +4260,19 @@ function renderCamView() {
     }
   }
   if (els.camZoom) {
-    // The zoom is the panel's own crop, so the camera has no say in whether the
-    // buttons work; its own window crop (zoomOk) is simply not used any more.
+    // The zoom is the panel's own crop of the frame, so the camera has no say
+    // in whether the buttons work. The tooltip says how many real pixels each
+    // step would be made of, because that is the whole cost of a display zoom.
+    const streamW = Number(state.camTele && state.camTele.w);
     for (const chip of els.camZoom.querySelectorAll('[data-zoom]')) {
-      chip.classList.toggle('on', Number(chip.dataset.zoom) === Number(view.zoom));
-      chip.disabled = false;
       const chipZoom = Number(chip.dataset.zoom);
-      chip.title = t('camview.zoomChip', { zoom: chipZoom, fov: fovShort(fovAtZoom(chipZoom)) });
+      chip.classList.toggle('on', chipZoom === Number(view.zoom));
+      chip.disabled = !ZOOM_STEPS.includes(chipZoom);
+      const px = streamW > 0 ? Math.round(streamW / chipZoom) : '—';
+      chip.title = t('camview.zoomChip', { zoom: chipZoom, px });
     }
   }
-  renderFov();
+  renderCamLabel();
 }
 
 let camViewTimer = null;
@@ -4714,9 +4618,8 @@ function setLang(lang, { persist = true, push = true } = {}) {
   monitorCache.buttons = -1;
   renderAll();
   // The zoom chips build their tooltips from a template, so they have to be
-  // rebuilt in the new language or an English panel keeps saying "widzi 62°".
+  // rebuilt in the new language.
   renderCamView();
-  renderFov();
   refreshPadUi();
   updateMonitor(state.pad);
   updateAudioState();
@@ -5063,7 +4966,6 @@ function boot() {
   refreshPadUi();
   syncSliders();
   setupCamView();
-  setupCameraFov();
   setupAudioSettings();
   renderAll();
 

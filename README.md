@@ -115,11 +115,13 @@ the right. The camera card also takes snapshots and plays the module's audio str
 and holds a small picture column next to the frame: five presets (auto, night, dark,
 sun, manual), four sliders, seven colour-filter chips, two more chips that toggle the
 picture's orientation (mirror and upside down), and a stream group with three sizes
-(low, medium, high - low by default) and 1x-3x digital zoom done in the browser: the panel
+(low, medium, high - low by default) and 1x/2x/4x digital zoom done in the browser: the panel
 crops the middle of the frame it already has and scales it up, so the camera is never asked
-to do anything and the picture can be set up from the panel instead of a reflash. The card
-header next to the
-picture state shows the stream's frames per second and its real pixel size, and the
+to do anything, the switch is instant, and 4x is the ceiling because that is already an 80x60
+crop out of a 320x240 stream (a saved snapshot is the cropped region at the camera's full
+resolution, never an enlarged one). The card
+header next to the picture state shows the stream's frames per second and its real
+pixel size, and the
 shutter is the first button in the picture panel itself, above the presets, saving a
 snapshot at the camera's full 1600x1200.
 Above the frame two plots describe the picture itself — a brightness histogram and a
@@ -173,7 +175,7 @@ It serves the panel directly:
 | `:80/capture` | one JPEG still at 1600×1200, whatever the stream size |
 | `:82/audio.wav` | endless WAV, 16 kHz mono from the PDM microphones |
 | `:80/status` | firmware, address, RSSI, fps, microphone level |
-| `:80/settings` | picture settings: presets, brightness, contrast, saturation, sharpness, colour effect, mirror, flip, stream size, zoom |
+| `:80/settings` | picture settings: presets, brightness, contrast, saturation, sharpness, colour effect, mirror, flip and stream size (`zoom` is accepted but unused — the panel zooms in the browser) |
 
 The camera picks its own network: it tries the home Wi-Fi for 12 seconds and
 falls back to the rover's access point at `192.168.4.2`. At home the panel finds

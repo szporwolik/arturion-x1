@@ -289,32 +289,27 @@ The panel is served by the core and works without any installation:
   keyboard on the ceiling), and after the fix a reload of the panel leaves the
   camera at `mirror=0, flip=1` and the chip `Do góry nogami` lit, because the
   panel adopts what the camera reports instead of overwriting it.
-- **Field of view in degrees**: the picture answers "how much does the camera
-  see" instead of leaving it to guesswork. The panel holds one number — the
-  horizontal angle at 1×, stored on the rover as `cam.fov` — and derives the
-  rest from how much of the frame is actually shown: `h = 2·atan(tan(h₀/2) · crop)`,
-  with `crop = camera window ÷ sensor width × 1/display zoom`. The camera window
-  comes from `/status`, so it is measured from the sensor's own registers rather
-  than assumed; the display zoom is the browser's crop, so the two multiply. A
-  rectilinear lens maps distance
-  on the sensor to `tan` of the angle, which is why zoom narrows the angle
-  *faster* than the crop factor: 100° → 62° → 43° at 1×/2×/3×. Vertical follows
-  from the 4:3 frame (`2·atan(tan(h/2) · 3/4)`), so 100° horizontal is 84°
-  vertical. The angle is on the HUD plate (`CAM-01 · MJPEG · 70°`), burned into
-  every snapshot by the same function, and carried by the zoom chips' tooltips,
-  which say what each button would buy before it is pressed (`2× — widzi 39°`).
-  The separate `widzi ~100° × ~84°` line under the chips was dropped: the plate
-  over the picture already says the horizontal angle the moment you look at it,
-  and the panel had one line too many. Until somebody
-  measures it the number is 100° with a tilde (`~100°`) in amber, because a
-  datasheet angle for this module does not exist — Seeed publishes resolution
-  and never a lens angle. Calibration lives in the settings dialog: hold the
-  camera a measured distance from a wall, type the distance and the width the
-  picture covers, press `Przelicz`, and the panel does `2·arctan(w/(2·d))` (140 cm
-  at 100 cm is 70°). The tilde disappears and the amber turns to normal colour.
+- **Zoom by cropping in the browser**: three chips, `1×`, `2×` and `4×`. The
+  panel takes the middle 1/1, 1/2 or 1/4 of the frame it already has and scales
+  it back up into the same canvas, so the picture itself is all that changes —
+  the camera is never asked to do anything, nothing extra travels over Wi-Fi, and
+  the switch is instant. Each chip's tooltip quotes the pixels that step would be
+  made of at the current stream size (`4× — 80 px obrazu`), which is the honest
+  cost and the reason 4× is the ceiling: at 320×240 that is already a 80×60 crop,
+  and 8× would be a 40×30 mosaic. The HUD plate and every burned-in snapshot say
+  `CAM-01 · MJPEG · 2×` when a zoom is on and just `CAM-01 · MJPEG` at 1×, and a
+  photograph is always the cropped region at full sensor resolution (400×300 at
+  4× from a 1600×1200 still) rather than an enlarged one. There is no angle in
+  degrees anywhere any more: an earlier version carried a field-of-view figure
+  with a `Przelicz` calibration (measure the frame width at a known distance), and
+  it earned its removal — the number was a guess with a tilde in front of it, it
+  needed measuring with a ruler, and it told nobody anything the pixel count does
+  not tell better. A saved profile that still says `zoom: 3` snaps to the nearest
+  chip, so a chip is always lit and the crop always matches it.
 - **Stream size, zoom and fps**: under those groups sits `Strumień` — three size
   chips (`Niska`, `Średnia`, `Wysoka`, default Niska) and three zoom chips
-  (`1×`, `2×`, `3×`) — sent to the camera as `size` and `zoom`. The card header
+  (`1×`, `2×`, `4×`). Only `size` goes to the camera; the zoom is the panel's own
+  crop. The card header
   next to `OBRAZ JEST` carries the stream's own numbers, read from the camera's
   `/status`: frames per second and the **real** pixel size (`17 kl./s ·
   320×240 px`), so a child can see what the picture really is rather than guess.
@@ -331,11 +326,10 @@ The panel is served by the core and works without any installation:
   and reboots the board. That is a freeze with a crash for afters, so the crop is
   now compiled out (`CAM_ZOOM_ALLOWED 0` in the navcam config) and the zoom moved
   to where it costs nothing: the panel crops the frame it already has and scales
-  the middle 1/1, 1/2 or 1/3 of it back up into the same canvas. The chips work
-  again, the camera is never asked to do anything (`zoom` is not even in the
-  `/settings` query any more), and the FOV, the plots and the HUD all follow the
-  cropped picture — `~100° → ~62° → ~43°` at 1×/2×/3×. What a display zoom cannot
-  do is invent detail: the pixels were never sent, so 3× looks softer, and the
+  the middle 1/1, 1/2 or 1/4 of it back up into the same canvas, so the camera is
+  never asked to do anything and `zoom` is not even in the `/settings` query any
+  more. What a display zoom cannot
+  do is invent detail: the pixels were never sent, so 4× looks softer, and the
   saved photograph is the cropped region at native resolution rather than an
   enlarged one. The camera code stays behind the flag for the day a sensor
   revision survives it. A new watchdog covers the general case —
