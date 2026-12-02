@@ -35,7 +35,7 @@ $env:OTA_PASSWORD = "the same password as in secrets.h"
 cd firmware/core
 pio run -e core-ota -t upload          # uses arturion-x1.local
 # if this computer cannot resolve .local:
-pio run -e core-ota -t upload --upload-port 192.168.1.50
+pio run -e core-ota -t upload --upload-port arturion-x1.local
 ```
 
 The old image stays in the other application slot until the new one has booted,
@@ -610,7 +610,8 @@ measured 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
 - The camera is linked by the browser directly (its MJPEG stream is parsed by
   the panel and drawn to a canvas; stills and sound come from the camera's own
   endpoints); the rover never touches the video.
-- The camera has no fixed address; reserve one in the router, because the panel
-  is configured with the IP the camera got over DHCP.
+- Both boards have DHCP reservations on the home network: `arturion-x1.local` for the
+  rover and `arturion-x1-cam01.local` for the camera. The panel still addresses the camera by
+  name, so the numbers are only a fallback for a device without mDNS.
 - Control is plain HTTP/WS on a trusted local network. Do not expose it to the
   internet.

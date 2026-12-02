@@ -85,7 +85,7 @@ $env:OTA_PASSWORD = "the same password as in secrets.h"
 cd firmware/navcam
 pio run -e navcam-ota -t upload                  # uses arturion-x1-cam01.local
 # if this computer cannot resolve .local:
-pio run -e navcam-ota -t upload --upload-port 192.168.1.60
+pio run -e navcam-ota -t upload --upload-port arturion-x1-cam01.local
 ```
 
 The video and sound tasks stop sending when the update starts, so the upload
@@ -164,5 +164,6 @@ explicit addresses; a value typed there wins over the default.
 - One viewer per stream, one listener per sound port. A second viewer waits
   until the first disconnects; both ports drop a client that stops reading after
   two seconds so a closed tab cannot lock them.
-- No fixed address: it takes whatever DHCP gives it. Reserve the address in the
-  router, or use `http://arturion-x1-cam01.local` where mDNS works.
+- Fixed address at home: a DHCP reservation in the router (`arturion-x1-cam01.local`), so the
+  IP does not move between boots. The panel still uses the name, so this is a
+  fallback rather than something to configure.
