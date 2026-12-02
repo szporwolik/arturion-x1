@@ -44,6 +44,83 @@ body {
     linear-gradient(180deg, #080c12 0%, #05080c 100%);
 }
 
+/* Hand-over notice: another panel holds the sticks. It covers the whole page
+ * because a panel that cannot act must not look like one that can. */
+.takeover {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(4, 7, 11, 0.88);
+  backdrop-filter: blur(7px);
+}
+.takeover[hidden] { display: none; }
+.takeover-card {
+  max-width: 520px;
+  width: 100%;
+  padding: 26px 28px 24px;
+  border: 1px solid rgba(239, 83, 80, 0.5);
+  border-radius: 14px;
+  background: rgba(11, 17, 25, 0.97);
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.7), inset 0 0 30px rgba(239, 83, 80, 0.07);
+}
+.takeover-eyebrow {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--bad);
+}
+.takeover-card h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  letter-spacing: 0.02em;
+  color: var(--sand);
+}
+.takeover-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: rgba(8, 13, 20, 0.7);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.takeover-who b {
+  color: var(--sand);
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.takeover-help {
+  margin: 0 0 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #9fb2c4;
+}
+.takeover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.takeover-actions .primary { flex: 1 1 200px; }
+.takeover-actions .danger {
+  border-color: rgba(239, 83, 80, 0.6);
+  color: #ff9d9a;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.takeover-actions .danger:hover { background: rgba(239, 83, 80, 0.14); }
+
 /* The header stays pinned while the dashboard scrolls. */
 .top-stack { position: sticky; top: 0; z-index: 30; }
 
@@ -461,6 +538,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .card-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  row-gap: 4px;
   gap: 10px;
   margin-bottom: 12px;
   padding-bottom: 10px;
@@ -553,6 +632,44 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Telemetry ---------------------------------------------------------------- */
 
+/* The card carries two machines — the rover's own board and the camera — so
+   each group gets a sub-heading: a number can never be read against the wrong
+   unit. The chip on the right says which one is answering. */
+.readouts-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 9px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line-soft);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #9db0c4;
+}
+.readouts-head:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
+.readouts-head .dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(224, 122, 63, 0.55);
+}
+.readouts-chip {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: #0a1119;
+  color: var(--dim);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+}
+.readouts-chip.on { color: var(--ok); border-color: rgba(73, 215, 165, 0.4); }
+.readouts-chip.off { color: var(--warn); border-color: rgba(242, 193, 78, 0.4); }
+
 .readouts { margin: 0; display: grid; gap: 6px; }
 .readouts > div {
   display: flex;
@@ -632,13 +749,18 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) 214px;
   gap: 12px;
+  /* The picture keeps its own 4:3 shape; only the settings column is stretched
+     to the picture's height. Stretching both would let the aspect ratio drive
+     the frame width from the column height, which blew the card out of its
+     grid track. */
   align-items: start;
 }
 
 .cam-set {
-  display: grid;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  align-content: start;
   padding: 12px;
   border: 1px solid var(--line-soft);
   border-radius: 10px;
@@ -652,6 +774,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   color: var(--dim);
 }
 .cam-set-group { display: grid; gap: 6px; }
+/* The orientation chips are the mirror/flip pair; they share the filter look
+   but get a hairline so the group does not read as more colours. */
+.cam-set-group + .cam-set-group { margin-top: 2px; }
 .cam-set-label {
   font-family: var(--mono);
   font-size: 9.5px;
@@ -659,6 +784,19 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   text-transform: uppercase;
   color: #4f6072;
 }
+/* The field of view under the zoom chips: a measured number, or an amber one
+   that says out loud it is still a guess. */
+.cam-set-note {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: #7d90a3;
+}
+.cam-set-note[data-measured="false"] { color: #c9a45c; }
+/* Same signal in the settings dialog: amber while the angle is only a guess. */
+.field-note[data-kind="warn"] { color: var(--warn); }
+.field-note[data-kind="ok"] { color: var(--ok); }
 .cam-set .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .cam-set .chip {
   padding: 5px 8px;
@@ -671,48 +809,79 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   cursor: pointer;
 }
 .cam-set .chip:hover { border-color: #33506b; color: var(--sand); }
+.cam-set .chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  border-color: var(--line);
+  color: #6d7a88;
+}
 .cam-set .chip.on {
   color: #0d0703;
   background: linear-gradient(180deg, #f0a96e, var(--accent));
   border-color: #8d4a2a;
   font-weight: 700;
 }
+/* A row is its label and value on one line, the slider underneath at full
+   width. The old three-column row had room for neither: in a 214 px settings
+   column "Częstotliwość" needs 76 px of text and got a 62 px box (clipped), and
+   a gain readout like "auto +24 dB / ×15.8" left the slider 50 px of travel. */
 .cam-set-row {
   display: grid;
-  grid-template-columns: 62px minmax(0, 1fr) 18px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px;
+  column-gap: 6px;
+  row-gap: 3px;
   font-family: var(--mono);
   font-size: 10px;
   color: #9fb2c4;
 }
-.cam-set-row input[type="range"] { width: 100%; }
-.cam-set-row b { color: var(--sand); text-align: right; font-weight: 700; }
-.cam-set-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--mono);
-  font-size: 10px;
-  color: #9fb2c4;
+.cam-set-row > span { grid-area: 1 / 1; }
+.cam-set-row > b { grid-area: 1 / 2; }
+.cam-set-row > input[type="range"] { grid-area: 2 / 1 / 3 / 3; width: 100%; }
+.cam-set-row b {
+  color: var(--sand);
+  text-align: right;
+  font-weight: 700;
+  white-space: nowrap;
+  min-width: 30px;
 }
-.cam-set-note {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  color: #4f6072;
+/* The gain readout carries two lines: dB and the plain multiplier, so "+6 dB"
+   and "×2" are read together. */
+.cam-set-row b.gain-value { line-height: 1.15; }
+.cam-set-row b.gain-value i {
+  display: block;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 500;
+  color: #6f8296;
+  letter-spacing: 0.02em;
 }
-.cam-set-note[data-state="ok"] { color: #6fbf8f; }
-.cam-set-note[data-state="local"] { color: var(--warn); }
+/* The card header carries the stream's own numbers: frames per second and the
+   real pixel size. */
+.tag.stream {
+  letter-spacing: 0.06em;
+  color: #6f8296;
+  text-transform: none;
+}
+.tag.stream + .tag { margin-left: 0; }
 
 @media (max-width: 1320px) {
   .cam-view { grid-template-columns: minmax(0, 1fr); }
-  .cam-set { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
-  .cam-set h3, .cam-set-note, .cam-set-toggle { grid-column: 1 / -1; }
+  /* The picture is capped by height (54vh), so on a wide card it ends up
+     narrower than the column. Centring it reads as a picture with margins
+     instead of a picture glued to the left with a hole beside it; the width is
+     tied to that same cap (54vh x 4/3 = 72vh) so the frame is exactly 4:3 and
+     never letterboxes. */
+  .cam-view .frame { justify-self: center; width: min(100%, 72vh); }
+  .cam-set {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    align-items: start;
+  }
+  .cam-set h3 { grid-column: 1 / -1; }
 }
 
 .card.video .frame,
-.card.video .sig-scope,
 .card.video .cam-scope { flex: 0 0 auto; }
 
 .frame {
@@ -888,77 +1057,159 @@ input[type="text"]:focus, select:focus {
   box-shadow: 0 0 0 3px rgba(184, 93, 54, 0.16);
 }
 
-/* Camera tools ------------------------------------------------------------- */
+/* Panel buttons ------------------------------------------------------------ */
 
-.cam-tools {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line-soft);
-}
-.cam-tools button {
+/* One control at the top of a settings panel, full width, icon then label: the
+   shutter at the top of the picture panel and the sound switch at the top of
+   the sound panel. A control that belongs to a panel lives in that panel, on
+   the same left edge as the sliders it sits above. */
+.panel-toggle {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
-  padding: 7px 15px;
+  padding: 7px 12px;
   font-size: 12px;
 }
-/* Icons follow the button text, staying muted until the control is used. */
-.cam-tools button svg { flex: 0 0 auto; opacity: .55; transition: opacity .15s ease; }
-.cam-tools button:hover svg { opacity: .85; }
-.cam-tools button.on svg { opacity: 1; }
-.cam-tools button[disabled] svg { opacity: .35; }
-.cam-tools button.on {
+.panel-toggle svg { flex: 0 0 auto; opacity: .6; transition: opacity .15s ease; }
+.panel-toggle:hover svg,
+.panel-toggle.on svg { opacity: 1; }
+/* The accent fill is a status light, so only the sound switch uses it: the
+   shutter is an action, not a state. */
+.panel-toggle.on {
   color: #1a0d06;
   background: linear-gradient(180deg, #f0a96e, var(--accent));
   border-color: #8d4a2a;
   font-weight: 700;
 }
-.cam-tools button[disabled] { opacity: .4; }
-.volume {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-.volume input[type="range"] { width: 110px; }
-#audio-state[data-state="ok"] { color: var(--ok); }
-#audio-state[data-state="warn"] { color: var(--warn); }
+/* No camera still to fetch: the shutter greys out instead of fetching an
+   error page and calling it a photograph. */
+.panel-toggle[disabled] { opacity: .4; cursor: default; }
+/* The sound switch is its own status light: speaker while silent, pause bars
+   while it plays, plus the accent fill from `.on`. */
+#btn-audio .ico-stop { display: none; }
+#btn-audio[aria-pressed="true"] .ico-play { display: none; }
+#btn-audio[aria-pressed="true"] .ico-stop { display: block; }
 
 /* Image scope -------------------------------------------------------------- */
 
 .img-scope {
   display: grid;
   gap: 6px;
-  margin-top: 8px;
 }
 .img-scope .scope canvas { height: 58px; }
-.img-scope[data-state="live"] .scope-idle { display: none; }
 
 /* Signal plot -------------------------------------------------------------- */
 
-.sig-scope {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line-soft);
+/* The card above the picture holds the link strength of both devices: the
+   rover's own radio and the camera's, sampled once a second, so driving away
+   from the router visibly sinks the lines into the red. */
+.card.charts .sig-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 11px;
 }
+.sig-item { display: inline-flex; align-items: center; gap: 7px; }
+.sig-dot {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 7px rgba(224, 122, 63, 0.5);
+}
+.sig-item[data-series="cam"] .sig-dot {
+  background: var(--cool);
+  box-shadow: 0 0 7px rgba(120, 176, 214, 0.5);
+}
+.sig-name {
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #93a7bb;
+}
+.sig-value {
+  color: var(--sand);
+  font-variant-numeric: tabular-nums;
+}
+.sig-value[data-kind="ok"] { color: var(--ok); }
+.sig-value[data-kind="warn"] { color: var(--warn); }
+.sig-value[data-kind="bad"] { color: var(--bad); }
+
+.card.charts .sig-scope { margin: 0; padding: 0; border: 0; }
 .scope.sig-scope canvas { height: 92px; }
+/* The two plots that describe the picture (brightness histogram and motion)
+   sit above the frame, inside the image-and-sound card, split from the picture
+   by the same hairline the rest of the panel uses between groups. */
+.card.video .img-scope {
+  margin: 0 0 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
 
 /* Audio scope -------------------------------------------------------------- */
 
 .cam-scope {
   display: grid;
   gap: 8px;
+}
+
+/* Plots on the left, knobs on the right — the same split as the picture card
+   above, so the two settings columns line up and the eye reads one column of
+   controls. The plots stack inside their left column, each across its whole
+   width: side by side they shared about 400 px and each got a 127 px sliver of
+   a 660 px card, which is too narrow to read a spectrum in. */
+.audio-deck {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 214px;
+  gap: 12px;
+  align-items: start;
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--line-soft);
+}
+.audio-deck .cam-scope {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+/* A column of one: every plot spans the plot column. The height comes from the
+   viewport, not from the leftover card space — a fraction of a card whose
+   height the plots themselves decide has nothing to resolve against, and the
+   first attempt grew until the card was two metres tall. */
+.audio-deck .scope-row {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: auto;
+}
+.audio-deck .scope canvas { height: clamp(92px, 13vh, 132px); }
+/* The knob panel hugs its two groups instead of stretching to the height of
+   three stacked plots, which would leave a tall empty box beside them. */
+.audio-deck .audio-set { align-self: start; }
+/* Same width at which the picture card folds its settings under the frame: the
+   override has to sit after the base rule above, or the base wins on order. */
+@media (max-width: 1320px) {
+  .audio-deck { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The spectrogram scrolls itself, so anything drawn on top of it would smear
+   with the picture. The filter shading is a DOM layer instead: it stays put
+   while the history slides underneath. */
+.scope-stage { position: relative; display: block; }
+.band-cut {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(6, 10, 15, 0.62) 0 5px,
+    rgba(6, 10, 15, 0.34) 5px 10px
+  );
+  border-block: 1px dashed rgba(232, 140, 80, 0.8);
 }
 /* The plots size themselves from the row, not from the idle hint: keeping the
  * hint outside the grid lets auto-fit collapse the unused tracks, so the plots
@@ -987,7 +1238,6 @@ input[type="text"]:focus, select:focus {
   text-transform: uppercase;
   color: #6d8296;
 }
-.scope-idle { grid-column: 1 / -1; margin: 0; }
 
 /* Rover views -------------------------------------------------------------- */
 .views { display: grid; gap: 10px; }
@@ -1215,6 +1465,16 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 
 .row-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
 
+/* Two measured numbers and a button: the field-of-view calibration. */
+.fov-calc {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 10px;
+  align-items: end;
+}
+.fov-calc .field { margin-bottom: 0; }
+.fov-calc .ghost { grid-column: 1 / -1; margin-top: 8px; }
+
 .map-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .check {
   display: flex;
@@ -1339,12 +1599,23 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 
 @media (max-width: 1240px) {
   .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .card.video { grid-column: 1 / -1; order: -1; }
+  /* The middle column is a wrapper now, so the "full width, first" rule has to
+     name it rather than the video card inside it. */
+  .col-mid { grid-column: 1 / -1; order: -1; }
+  /* The middle column spans the page here, so the card is wide again: give the
+     picture its settings column back instead of leaving a wide empty margin,
+     and let the 54vh height cap decide how big the picture itself gets. */
+  .cam-view { grid-template-columns: minmax(0, 1fr) 214px; }
+  .cam-view .frame { justify-self: center; }
   .topbar-center { display: none; }
 }
 
 @media (max-width: 820px) {
   .grid { grid-template-columns: 1fr; padding: 10px; }
+  /* One column for the picture again: 214px of settings next to a 200px picture
+     is not a layout, it is a squeeze. */
+  .cam-view { grid-template-columns: minmax(0, 1fr); }
+  .cam-view .frame { justify-self: center; width: min(100%, 72vh); }
   .top-stack { position: static; }
   /* The status strip becomes a column: the emergency stop gets the full width,
    * which is the easiest thing to hit on a phone. */

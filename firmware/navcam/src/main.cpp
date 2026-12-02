@@ -27,6 +27,7 @@
 #include <ESPmDNS.h>
 #include <ESP_I2S.h>
 #include <ArduinoOTA.h>
+#include <esp_heap_caps.h>
 #include <esp_ota_ops.h>
 #include <lwip/sockets.h>
 
@@ -66,6 +67,13 @@ static volatile uint32_t g_streamFps = 0;   // frames per second, video clients
 static volatile uint32_t g_frames = 0;      // frames sent since boot
 static volatile float g_captureMs = 0;      // average camera call
 static volatile float g_writeMs = 0;        // average socket write
+static volatile uint32_t g_frameBytes = 0;  // average JPEG size
+static volatile bool g_viewer = false;      // someone is watching the stream
+
+// The network we ended up on. Declared up here because /status reports it and
+// it also drives the reconnect loop.
+static String g_ssid;
+static String g_pass;
 
 // Set while an over-the-air update is running: the video task stops sending so
 // the update gets the radio, and the picture simply freezes in the panel until
@@ -92,6 +100,40 @@ struct ViewSettings {
 };
 
 static ViewSettings g_view;
+
+// ------------------------------------------------------------- stream format
+
+// Two more numbers from the panel: how many pixels travel over Wi-Fi, and how
+// much of the sensor the picture looks at. Both are handled by the sensor
+// itself, so nothing is scaled or re-encoded on the ESP32.
+struct StreamSettings {
+  int size = 0;   // 0 Niska, 1 Średnia, 2 Wysoka — see CAM_SIZE_COUNT
+  int zoom = 1;   // 1..CAM_ZOOM_MAX
+};
+
+static StreamSettings g_stream;
+static bool g_zoomOk = true;    // the sensor accepted a cropped window
+static volatile uint16_t g_streamW = 0;   // what the last frame really measured
+static volatile uint16_t g_streamH = 0;
+// How much of the sensor width the running window covers, measured from the
+// registers rather than assumed from the zoom number. The panel turns it into
+// an angle: field of view = 2*atan(tan(full/2) * crop).
+static volatile float g_windowCrop = 1.0f;
+static volatile uint16_t g_windowW = 0;
+
+static framesize_t streamFramesize() {
+  switch (g_stream.size) {
+    case 1: return FRAMESIZE_VGA;
+    case 2: return FRAMESIZE_SVGA;
+    default: return FRAMESIZE_QVGA;
+  }
+}
+
+// One lock for everything that talks to the sensor. A frame is taken and given
+// back inside it, so a rebuild can never free a buffer the stream still holds;
+// a rebuild holds it while the camera is closed, which freezes the picture for
+// a fraction of a second instead of tearing it.
+static SemaphoreHandle_t g_camGate = nullptr;
 
 static void applyView() {
   sensor_t *s = esp_camera_sensor_get();
@@ -158,7 +200,70 @@ static void applyViewPreset(const char *name) {
 
 // -------------------------------------------------------------------- camera
 
-static bool startCamera() {
+// Rows and columns of the sensor window have to land on whole sensor steps,
+// otherwise the picture tears along the edges.
+#define CAM_X_ALIGN 8
+#define CAM_Y_ALIGN 4
+
+static int alignDown(int value, int step) { return value - (value % step); }
+
+// One 16-bit sensor register, read back through the driver's own accessor.
+static bool sensorReg16(sensor_t *s, uint16_t reg, int &out) {
+  if (s->get_reg == nullptr) return false;
+  const int hi = s->get_reg(s, reg, 0xff);
+  const int lo = s->get_reg(s, reg + 1, 0xff);
+  if (hi < 0 || lo < 0) return false;
+  out = (hi << 8) | lo;
+  return true;
+}
+
+// Digital zoom done where it costs nothing: the sensor keeps reading at the
+// resolution the driver just programmed and simply stops at new corners. A
+// smaller window with the same number of output pixels means the JPEG is no
+// bigger than before, so the viewer gets a genuinely closer look instead of an
+// enlarged blur. The window registers are read back rather than assumed,
+// because they differ between sensors and between binned and unbinned modes.
+static bool applyZoomWindow(int zoom) {
+  sensor_t *s = esp_camera_sensor_get();
+  if (s == nullptr || s->set_res_raw == nullptr || s->get_reg == nullptr) return false;
+
+  int sx, sy, ex, ey, ox, oy, hts, vts, outW, outH;
+  if (!sensorReg16(s, 0x3800, sx) || !sensorReg16(s, 0x3802, sy)
+      || !sensorReg16(s, 0x3804, ex) || !sensorReg16(s, 0x3806, ey)
+      || !sensorReg16(s, 0x3808, outW) || !sensorReg16(s, 0x380A, outH)
+      || !sensorReg16(s, 0x380C, hts) || !sensorReg16(s, 0x380E, vts)
+      || !sensorReg16(s, 0x3810, ox) || !sensorReg16(s, 0x3812, oy)) {
+    return false;
+  }
+
+  const int fullW = ex - sx + 1;
+  const int fullH = ey - sy + 1;
+  const int winW = alignDown(fullW / zoom, CAM_X_ALIGN);
+  const int winH = alignDown(fullH / zoom, CAM_Y_ALIGN);
+  if (winW < 32 || winH < 16) return false;
+
+  const int nsx = sx + alignDown((fullW - winW) / 2, CAM_X_ALIGN);
+  const int nsy = sy + alignDown((fullH - winH) / 2, CAM_Y_ALIGN);
+  // Never ask the sensor to invent pixels: the output may shrink, not grow.
+  int outX = alignDown(outW < winW ? outW : winW, 4);
+  int outY = alignDown(outH < winH ? outH : winH, 4);
+  if (outX < 32 || outY < 16) return false;
+
+  const bool scale = (outX != winW) || (outY != winH);
+  if (s->set_res_raw(s, nsx, nsy, nsx + winW - 1, nsy + winH - 1, ox, oy, hts, vts,
+                     outX, outY, scale, false) != 0) {
+    return false;
+  }
+  g_windowCrop = static_cast<float>(winW) / static_cast<float>(fullW);
+  g_windowW = static_cast<uint16_t>(winW);
+  Serial.printf("Zoom %dx: okno %dx%d, wyjscie %dx%d\n", zoom, winW, winH, outX, outY);
+  return true;
+}
+
+// Opens the camera at one picture size. The driver sizes its frame buffers for
+// whatever is asked here, so a new size — or a full-resolution still — means
+// closing and opening the camera rather than turning a register.
+static bool startCamera(framesize_t fs, int zoom) {
   camera_config_t c = {};
   c.ledc_channel = LEDC_CHANNEL_0;
   c.ledc_timer = LEDC_TIMER_0;
@@ -180,11 +285,15 @@ static bool startCamera() {
   c.pin_pclk = CAM_PCLK_GPIO;
   c.xclk_freq_hz = CAM_XCLK_HZ;
   c.pixel_format = PIXFORMAT_JPEG;
-  c.frame_size = FRAMESIZE_VGA;
+  c.frame_size = fs;
   c.jpeg_quality = CAM_JPEG_QUALITY;
   c.fb_count = psramFound() ? 2 : 1;
   c.fb_location = psramFound() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM;
   c.grab_mode = CAMERA_GRAB_LATEST;
+  // Room for the whole JPEG. A buffer that is too small truncates the picture
+  // instead of reporting an error, and a detailed 2 MP frame is a few hundred
+  // kilobytes, so the slot is sized from the picture, not from a fixed guess.
+  c.jpeg_buffer_size = static_cast<size_t>(resolution[fs].width) * resolution[fs].height / 2;
 
   if (esp_camera_init(&c) != ESP_OK) return false;
 
@@ -197,9 +306,82 @@ static bool startCamera() {
     g_view.flip = 1;
     g_view.saturation = -2;
   }
-  s->set_framesize(s, FRAMESIZE_VGA);
+  s->set_framesize(s, fs);
   applyView();
+
+  g_zoomOk = true;
+  g_windowCrop = 1.0f;
+  g_windowW = 0;
+  if (zoom > 1 && !applyZoomWindow(zoom)) {
+    // A sensor that refuses the crop still shows a picture; the panel is told
+    // (zoomOk) and greys the zoom buttons out instead of pretending.
+    g_zoomOk = false;
+    g_windowCrop = 1.0f;
+    s->set_framesize(s, fs);   // put the full window back after a half-written crop
+  }
   return true;
+}
+
+// ---------------------------------------------------------------- camera health
+
+// A sensor can stop answering without the board noticing: a brownout on the
+// 3.3 V rail, a ribbon that moved, the ESP-IDF driver wedging after a long run.
+// esp_camera then returns NULL frames for ever, which from the panel looks like
+// a camera that is simply gone. So failures are counted, and after a short run
+// of them the driver is torn down and started again; if that does not help
+// either, the board restarts, because a camera that cannot see is no camera.
+static volatile int g_captureFails = 0;
+static volatile bool g_cameraOk = false;
+static volatile uint32_t g_cameraRecoveries = 0;
+
+static bool cameraUnhealthy() { return g_captureFails >= CAM_FAILS_BEFORE_RECOVER; }
+
+static void cameraNoteResult(bool ok) {
+  if (ok) {
+    g_captureFails = 0;
+    return;
+  }
+  g_captureFails += 1;
+}
+
+// Called from the streaming task, which is the only place that asks for frames
+// continuously. Runs the recovery itself and never reboots while an update is
+// being written. The caller must not hold the gate: the recovery needs it for
+// the whole teardown, and a frame in flight would otherwise outlive it.
+static void cameraRecoverIfNeeded() {
+  if (!cameraUnhealthy() || g_otaActive) return;
+  if (g_camGate == nullptr || xSemaphoreTake(g_camGate, pdMS_TO_TICKS(3000)) != pdTRUE) return;
+  g_captureFails = 0;
+  g_cameraRecoveries += 1;
+  Serial.printf("Kamera nie daje klatek — restart sterownika (próba %u)\n",
+                static_cast<unsigned>(g_cameraRecoveries));
+  esp_camera_deinit();
+  delay(50);
+  g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
+  const bool gaveUp = !g_cameraOk && g_cameraRecoveries >= CAM_RECOVERIES_BEFORE_REBOOT;
+  xSemaphoreGive(g_camGate);
+  if (!g_cameraOk) {
+    Serial.println("Kamera nie wstała po restarcie sterownika");
+    if (gaveUp) {
+      Serial.println("Restartuję kamerę, żeby spróbować od nowa");
+      delay(200);
+      ESP.restart();
+    }
+  }
+}
+
+// Rebuilds the camera for the current size and zoom. Called from the page
+// server, so it may wait for the stream to finish the frame it is writing.
+static bool applyStreamGeometry() {
+  if (g_camGate == nullptr || xSemaphoreTake(g_camGate, pdMS_TO_TICKS(5000)) != pdTRUE) return false;
+  esp_camera_deinit();
+  delay(20);
+  g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
+  xSemaphoreGive(g_camGate);
+  Serial.printf("Strumień: %ux%u, zoom %dx%s\n", resolution[streamFramesize()].width,
+                resolution[streamFramesize()].height, g_stream.zoom,
+                g_zoomOk ? "" : " (zoom niedostępny)");
+  return g_cameraOk;
 }
 
 // ---------------------------------------------------------------- microphone
@@ -298,6 +480,44 @@ static void handleStatus() {
   j += String((int)g_micRms);
   j += F(",\"heap\":");
   j += String(ESP.getFreeHeap());
+  j += F(",\"heapTotal\":");
+  j += String(ESP.getHeapSize());
+  j += F(",\"heapMin\":");
+  j += String(ESP.getMinFreeHeap());
+  j += F(",\"psramFree\":");
+  j += String(ESP.getFreePsram());
+  j += F(",\"psramTotal\":");
+  j += String(ESP.getPsramSize());
+  j += F(",\"ssid\":\"");
+  j += g_ssid;
+  j += F("\",\"viewer\":");
+  j += g_viewer ? F("true") : F("false");
+  j += F(",\"frameBytes\":");
+  j += String((uint32_t)g_frameBytes);
+  j += F(",\"quality\":");
+  j += String(CAM_JPEG_QUALITY);
+  j += F(",\"targetFps\":");
+  j += String(STREAM_TARGET_FPS);
+  j += F(",\"size\":");
+  j += String(g_stream.size);
+  j += F(",\"zoom\":");
+  j += String(g_stream.zoom);
+  j += F(",\"zoomOk\":");
+  j += g_zoomOk ? F("true") : F("false");
+  j += F(",\"crop\":");
+  j += String((double)g_windowCrop, 3);
+  j += F(",\"winW\":");
+  j += String((unsigned)g_windowW);
+  j += F(",\"w\":");
+  j += String((unsigned)g_streamW);
+  j += F(",\"h\":");
+  j += String((unsigned)g_streamH);
+  j += F(",\"crop\":");
+  j += String((double)g_windowCrop, 3);
+  j += F(",\"winW\":");
+  j += String((unsigned)g_windowW);
+  j += F(",\"tempC\":");
+  j += String(temperatureRead(), 1);
   j += F("}");
   sendText(pagesServer, 200, "application/json", j);
 }
@@ -338,7 +558,28 @@ static void handleSettings() {
     if (strcmp(g_view.preset, "manual") != 0) strncpy(g_view.preset, "manual", sizeof(g_view.preset));
     touched = true;
   }
+
+  // Picture size and zoom change how the sensor is opened, so they get their
+  // own request once the values are in: a rebuild costs a fraction of a second
+  // and should not happen for a slider.
+  bool geometry = false;
+  if (pagesServer.hasArg("size")) {
+    const int value = constrain(pagesServer.arg("size").toInt(), 0, CAM_SIZE_COUNT - 1);
+    if (value != g_stream.size) {
+      g_stream.size = value;
+      geometry = true;
+    }
+  }
+  if (pagesServer.hasArg("zoom")) {
+    const int value = constrain(pagesServer.arg("zoom").toInt(), 1, CAM_ZOOM_MAX);
+    if (value != g_stream.zoom) {
+      g_stream.zoom = value;
+      geometry = true;
+    }
+  }
+
   if (touched) applyView();
+  if (geometry) applyStreamGeometry();
 
   String j = F("{\"preset\":\"");
   j += g_view.preset;
@@ -356,27 +597,140 @@ static void handleSettings() {
   j += String(g_view.mirror);
   j += F(",\"flip\":");
   j += String(g_view.flip);
+  j += F(",\"size\":");
+  j += String(g_stream.size);
+  j += F(",\"zoom\":");
+  j += String(g_stream.zoom);
+  j += F(",\"zoomOk\":");
+  j += g_zoomOk ? F("true") : F("false");
   j += F("}");
   sendText(pagesServer, 200, "application/json", j);
 }
 
-static void handleCapture() {  camera_fb_t *fb = esp_camera_fb_get();
-  auto client = pagesServer.client();
-  if (fb == nullptr) {
+// One frame at whatever size the stream is running, with no rebuild and no
+// wait: this is what the panel's brightness and motion plots read when they
+// cannot take pixels from the live canvas. `/capture` is the opposite — it
+// opens the camera at full resolution for a photograph — and using that for
+// plots would freeze the video once a second.
+static void handlePreview() {
+  bool served = false;
+  if (g_camGate != nullptr && xSemaphoreTake(g_camGate, pdMS_TO_TICKS(3000)) == pdTRUE) {
+    camera_fb_t *fb = esp_camera_fb_get();
+    if (fb != nullptr) {
+      auto client = pagesServer.client();
+      client.setNoDelay(true);
+      limitSendTimeout(client, 3000);
+      client.printf(
+        "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n"
+        "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        static_cast<unsigned>(fb->len));
+      client.write(fb->buf, fb->len);
+      esp_camera_fb_return(fb);
+      served = true;
+    }
+    xSemaphoreGive(g_camGate);
+  }
+  cameraNoteResult(served);
+  if (!served) sendText(pagesServer, 503, "text/plain; charset=utf-8", "camera busy");
+}
+
+// A still is worth a short freeze of the stream: the camera is opened at its
+// full resolution, given a few frames to settle its exposure, and then put back
+// to the size the panel is watching. The JPEG is copied out before the camera
+// is closed again, so the copy can be sent slowly without holding the sensor.
+static void handleCapture() {
+  uint8_t *jpeg = nullptr;
+  size_t jpegLen = 0;
+
+  if (g_camGate != nullptr && xSemaphoreTake(g_camGate, pdMS_TO_TICKS(5000)) == pdTRUE) {
+    framesize_t maxFs = FRAMESIZE_UXGA;
+    sensor_t *s = esp_camera_sensor_get();
+    if (s != nullptr) {
+      const camera_sensor_info_t *info = esp_camera_sensor_get_info(&s->id);
+      if (info != nullptr) maxFs = info->max_size;
+    }
+    // Above UXGA the sensor interpolates; a still that is only bigger on paper
+    // is not worth the memory.
+    if (maxFs > FRAMESIZE_UXGA) maxFs = FRAMESIZE_UXGA;
+
+    esp_camera_deinit();
+    delay(20);
+    if (startCamera(maxFs, g_stream.zoom)) {
+      camera_fb_t *fb = nullptr;
+      for (int i = 0; i < 3; i++) {           // let the auto-exposure catch up
+        fb = esp_camera_fb_get();
+        if (fb != nullptr) esp_camera_fb_return(fb);
+      }
+      fb = esp_camera_fb_get();
+      if (fb != nullptr) {
+        jpeg = static_cast<uint8_t *>(heap_caps_malloc(fb->len, MALLOC_CAP_SPIRAM));
+        if (jpeg == nullptr) jpeg = static_cast<uint8_t *>(malloc(fb->len));
+        if (jpeg != nullptr) {
+          memcpy(jpeg, fb->buf, fb->len);
+          jpegLen = fb->len;
+        }
+        esp_camera_fb_return(fb);
+      }
+      esp_camera_deinit();
+      delay(20);
+    }
+    g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
+    xSemaphoreGive(g_camGate);
+    Serial.printf("Zdjęcie: %u B przy %ux%u\n", (unsigned)jpegLen,
+                  resolution[maxFs].width, resolution[maxFs].height);
+  }
+
+  if (jpeg == nullptr) {
     sendText(pagesServer, 503, "text/plain; charset=utf-8", "camera busy");
     return;
   }
+
+  auto client = pagesServer.client();
   client.setNoDelay(true);
-  limitSendTimeout(client, 3000);
+  limitSendTimeout(client, 8000);
   client.printf(
     "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n"
     "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
-    static_cast<unsigned>(fb->len));
-  client.write(fb->buf, fb->len);
-  esp_camera_fb_return(fb);
+    static_cast<unsigned>(jpegLen));
+  client.write(jpeg, jpegLen);
+  free(jpeg);
 }
 
 // ------------------------------------------------------------------- streaming
+
+// The real size of a JPEG, straight from its frame header. The driver fills
+// camera_fb_t::width/height from the framesize it was asked for, which is what
+// the sensor was told, not what a cropped window actually produced.
+static bool jpegSize(const uint8_t *buf, size_t len, uint16_t &width, uint16_t &height) {
+  if (len < 16 || buf[0] != 0xFF || buf[1] != 0xD8) return false;
+  size_t i = 2;
+  while (i + 9 < len) {
+    if (buf[i] != 0xFF) {
+      i++;
+      continue;
+    }
+    const uint8_t marker = buf[i + 1];
+    // Standalone markers carry no length; the scan itself has no more headers.
+    if (marker == 0x01 || marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7)) {
+      i += 2;
+      continue;
+    }
+    if (marker == 0xDA || marker == 0xD9) return false;
+    const size_t segLen = (static_cast<size_t>(buf[i + 2]) << 8) | buf[i + 3];
+    // SOF0–SOF15, minus the three markers that are not frame headers.
+    if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+      const uint16_t h = static_cast<uint16_t>((buf[i + 5] << 8) | buf[i + 6]);
+      const uint16_t w = static_cast<uint16_t>((buf[i + 7] << 8) | buf[i + 8]);
+      if (w == 0 || h == 0) return false;
+      width = w;
+      height = h;
+      return true;
+    }
+    if (segLen < 2) return false;
+    i += 2 + segLen;
+  }
+  return false;
+}
 
 // A response that never ends cannot go through WebServer::send(), which would
 // want a length first, so the status line and headers are written by hand.
@@ -396,11 +750,20 @@ static void handleStream() {
   uint32_t windowStart = millis();
   uint32_t windowFrames = 0;
   bool firstPart = true;
+  g_viewer = true;
 
   while (client.connected()) {
     // During an over-the-air update the radio belongs to the update: the panel
     // keeps the last picture on screen until the camera restarts.
     if (g_otaActive) break;
+
+    // The gate stays held from taking a frame to giving it back, so a rebuild
+    // (a new size, a zoom, a full-resolution still) can never close the camera
+    // under a buffer the socket is still writing from.
+    if (xSemaphoreTake(g_camGate, pdMS_TO_TICKS(3000)) != pdTRUE) {
+      delay(5);
+      continue;
+    }
 
     const uint32_t cycleStart = millis();
 
@@ -411,9 +774,15 @@ static void handleStream() {
     camera_fb_t *fb = esp_camera_fb_get();
     const uint32_t capEnd = micros();
     if (fb == nullptr) {
+      xSemaphoreGive(g_camGate);
+      cameraNoteResult(false);
+      // A wedged sensor is not going to heal by waiting: tear the driver down
+      // and start it again, right here in the loop that needs it.
+      cameraRecoverIfNeeded();
       delay(5);
       continue;
     }
+    cameraNoteResult(true);
 
     // One write for the boundary and the headers, one for the JPEG. The
     // trailing CRLF belongs to the next boundary, so a frame costs two writes
@@ -428,13 +797,24 @@ static void handleStream() {
     const uint32_t bodyStart = micros();
     const size_t bodyWritten = client.write(fb->buf, fb->len);
     const uint32_t bodyMs = (micros() - bodyStart) / 1000;
+    // The driver reports the size it was asked for, which is not the size a
+    // cropped window produces, so the numbers behind the frame come from the
+    // JPEG itself.
+    uint16_t frameW = 0, frameH = 0;
+    const size_t frameBytes = fb->len;
+    if (jpegSize(fb->buf, frameBytes, frameW, frameH)) {
+      g_streamW = frameW;
+      g_streamH = frameH;
+    }
     esp_camera_fb_return(fb);
-    if (bodyWritten != fb->len) break;      // the viewer went away mid-frame
+    xSemaphoreGive(g_camGate);
+    if (bodyWritten != frameBytes) break;   // the viewer went away mid-frame
     if (bodyMs > 2000) break;               // wedged socket, stop holding the port
     const uint32_t writeEnd = micros();
 
     g_captureMs = g_captureMs * 0.8f + (capEnd - capStart) / 1000.0f * 0.2f;
     g_writeMs = g_writeMs * 0.8f + (writeEnd - capEnd) / 1000.0f * 0.2f;
+    g_frameBytes = (uint32_t)((float)g_frameBytes * 0.8f + (float)bodyWritten * 0.2f);
 
     windowFrames++;
     g_frames = g_frames + 1;
@@ -450,6 +830,7 @@ static void handleStream() {
   }
   client.stop();
   g_streamFps = 0;
+  g_viewer = false;
 }
 
 static void handleAudio() {
@@ -596,9 +977,6 @@ static void audioTask(void *) {
 
 // ------------------------------------------------------------------ lifecycle
 
-static String g_ssid;   // the network we ended up on, for reconnects
-static String g_pass;
-
 // Firmware updates from the computer, no cable and no BOOT/RST: espota speaks
 // UDP 3232 with the password from secrets.h. Two reasons it gets its own task
 // at priority 3: the video task would otherwise outlive it on this core, and a
@@ -695,16 +1073,41 @@ static bool joinNetwork() {
   return true;
 }
 
+// Why the last boot ended is the first thing to know when a rover behaves badly
+// after a power blip: a brownout reads differently from a panic or a watchdog.
+static const char *resetReasonName(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_POWERON: return "power-on";
+    case ESP_RST_EXT: return "external pin";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "task watchdog";
+    case ESP_RST_WDT: return "other watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_SDIO: return "sdio";
+    default: return "unknown";
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   delay(1200);
   Serial.println();
+  Serial.printf("Reset: %s\n", resetReasonName(esp_reset_reason()));
   Serial.println("ARTURION-X1 " NAVCAM_HOSTNAME " " NAVCAM_FW_VERSION);
 
-  if (!startCamera()) {
-    Serial.println("Kamera nie wystartowała — sprawdź taśmę i złącze B2B.");
+  g_camGate = xSemaphoreCreateMutex();
+  if (g_camGate == nullptr) Serial.println("Brak muteksu kamery — strumień bez zabezpieczenia");
+
+  g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
+  if (!g_cameraOk) {
+    Serial.println("Kamera nie wystartowała — sprawdzę jeszcze raz za chwilę.");
   } else {
-    Serial.println("Kamera gotowa: 640x480 JPEG.");
+    Serial.printf("Kamera gotowa: %ux%u JPEG, zoom %dx.\n",
+                  resolution[streamFramesize()].width, resolution[streamFramesize()].height,
+                  g_stream.zoom);
   }
   if (!startMic()) {
     Serial.println("Mikrofon nie wystartował — sprawdź płytkę rozszerzeń.");
@@ -728,6 +1131,7 @@ void setup() {
   pagesServer.on("/status", handleStatus);
   pagesServer.on("/settings", handleSettings);
   pagesServer.on("/capture", handleCapture);
+  pagesServer.on("/preview", handlePreview);
   pagesServer.onNotFound([]() {
     sendText(pagesServer, 404, "text/plain; charset=utf-8", "nie ma takiej strony");
   });
@@ -767,10 +1171,26 @@ void loop() {
     }
   }
 
+  // A camera that never started at boot gets another chance: the ribbon can be
+  // reseated, the rail can recover. Ten seconds between tries keeps the log
+  // readable and the radio free.
+  static uint32_t lastCamRetry = 0;
+  if (!g_cameraOk && millis() - lastCamRetry > 10000) {
+    lastCamRetry = millis();
+    Serial.println("Kamera niepracująca — próbuję ją uruchomić ponownie");
+    if (g_camGate != nullptr && xSemaphoreTake(g_camGate, pdMS_TO_TICKS(3000)) == pdTRUE) {
+      esp_camera_deinit();
+      g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
+      xSemaphoreGive(g_camGate);
+    }
+    if (g_cameraOk) Serial.println("Kamera wstała przy ponownej próbie");
+  }
+
   static uint32_t lastBeat = 0;
   if (millis() - lastBeat > 10000) {
     lastBeat = millis();
-    Serial.printf("fps=%u  mic=%d  wifi=%d dBm  heap=%u\n", (unsigned)g_streamFps,
-                  (int)g_micRms, WiFi.RSSI(), (unsigned)ESP.getFreeHeap());
+    Serial.printf("fps=%u  mic=%d  wifi=%d dBm  heap=%u  kamera=%s\n", (unsigned)g_streamFps,
+                  (int)g_micRms, WiFi.RSSI(), (unsigned)ESP.getFreeHeap(),
+                  g_cameraOk ? "ok" : "brak");
   }
 }

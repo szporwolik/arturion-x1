@@ -84,6 +84,19 @@ void WebController::loop() {
     stopAll("command timeout");
   }
 
+  // A panel that stopped talking (Wi-Fi drop, sleeping laptop, frozen tab)
+  // cannot keep the sticks even while its socket still looks open: the next
+  // newest panel takes over, and if there is none the control is simply free.
+  if (controlOwner_ != 255 && millis() - ownerSeenMs_ > CONTROL_OWNER_TIMEOUT_MS) {
+    const uint8_t silent = controlOwner_;
+    const uint8_t next = newestClient(silent);
+    controlOwner_ = 255;
+    if (armed_) stopAll("control link lost");
+    Serial.printf("[ctrl] client %u went silent\n", silent);
+    if (next != 255) grantControl(next, "silent owner");
+    else tellOthersWhoHasControl(255);
+  }
+
   const uint32_t now = millis();
   if (now - lastTelemetryMs_ >= TELEMETRY_PERIOD_MS) {
     lastTelemetryMs_ = now;
@@ -133,7 +146,8 @@ void WebController::stopAll(const char* reason) {
   doc["armed"] = false;
   String out;
   serializeJson(doc, out);
-  ws_.broadcastTXT(out);
+  // A stop is exactly the wrong moment to block on a wedged socket.
+  sendEveryone(out);
 }
 
 void WebController::handleStatus() {
@@ -331,6 +345,9 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
       if (client < WEBSOCKETS_SERVER_CLIENT_MAX) {
         clientSeenMs_[client] = millis();
         clientMisses_[client] = 0;
+        clientConnectMs_[client] = millis();
+        clientIp_[client] = ip ? ip : "";
+        clientName_[client] = "";
       }
       JsonDocument doc;
       doc["type"] = "hello";
@@ -341,6 +358,10 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
       String out;
       serializeJson(doc, out);
       ws_.sendTXT(client, out);
+      // The panel that just opened takes the sticks: the child holding the new
+      // phone should not have to hunt for a button, and the panel that loses it
+      // is told so, by name, instead of quietly doing nothing.
+      grantControl(client, "new panel");
       break;
     }
     case WStype_DISCONNECTED:
@@ -348,10 +369,17 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
       if (client < WEBSOCKETS_SERVER_CLIENT_MAX) {
         clientSeenMs_[client] = 0;
         clientMisses_[client] = 0;
+        clientConnectMs_[client] = 0;
+        clientIp_[client] = "";
+        clientName_[client] = "";
       }
       if (client == controlOwner_) {
         controlOwner_ = 255;
         if (armed_) stopAll("control link lost");
+        // Hand the sticks to the most recently opened panel that is still here.
+        const uint8_t next = newestClient(255);
+        if (next != 255) grantControl(next, "previous owner left");
+        else tellOthersWhoHasControl(255);
       }
       break;
     case WStype_TEXT: {
@@ -397,6 +425,12 @@ void WebController::handleCommand(uint8_t client, const char* type,
   }
 
   if (strcmp(type, "hello") == 0) {
+    // A panel may introduce itself: the name is what the other panels show in
+    // their hand-over notice, so it is worth accepting at any time.
+    const char* name = doc["name"] | "";
+    if (client < WEBSOCKETS_SERVER_CLIENT_MAX && name[0]) {
+      clientName_[client] = String(name).substring(0, 32);
+    }
     JsonDocument reply;
     reply["type"] = "hello";
     reply["fw"] = FW_VERSION;
@@ -410,31 +444,22 @@ void WebController::handleCommand(uint8_t client, const char* type,
   }
 
   if (strcmp(type, "claim") == 0) {
-    // A panel that vanished without closing its socket (Wi-Fi drop, closed tab,
-    // sleeping laptop) must not lock out the next one. Owners send a heartbeat,
-    // so silence for a few seconds means the claim can be taken over.
-    const bool stale = controlOwner_ != 255
-        && (millis() - ownerSeenMs_ > CONTROL_OWNER_TIMEOUT_MS);
-    if (controlOwner_ == 255 || controlOwner_ == client || stale) {
-      if (stale) {
-        Serial.printf("[ctrl] client %u took over from silent client %u\n", client,
-                      controlOwner_);
-        controlOwner_ = client;
-        ownerSeenMs_ = millis();
-        if (armed_) stopAll("control link lost");
-      }
-      controlOwner_ = client;
-      ownerSeenMs_ = millis();
-      JsonDocument reply;
-      reply["type"] = "claimed";
-      reply["client"] = client;
-      String out;
-      serializeJson(reply, out);
-      ws_.sendTXT(client, out);
-      Serial.printf("[ctrl] client %u claimed control\n", client);
-    } else {
-      sendError(client, "another client owns control");
+    const char* name = doc["name"] | "";
+    bool named = false;
+    if (client < WEBSOCKETS_SERVER_CLIENT_MAX && name[0]) {
+      const String wanted = String(name).substring(0, 32);
+      named = clientName_[client] != wanted;
+      clientName_[client] = wanted;
     }
+    // Asking for the sticks always works: two children arguing over the rover
+    // must be able to settle it, and the panel that lets go is told who took
+    // over. The drive itself is stopped first, so nothing keeps moving under a
+    // panel that no longer has control.
+    grantControl(client, "claim");
+    // A panel introduces itself in the same frame it claims, which arrives a
+    // moment after the connect-time hand-over: announce again so the other
+    // panels' notice shows the name and not just an address.
+    if (named && client == controlOwner_) tellOthersWhoHasControl(client);
     return;
   }
 
@@ -443,7 +468,18 @@ void WebController::handleCommand(uint8_t client, const char* type,
       controlOwner_ = 255;
       if (armed_) stopAll("control released");
       sendAck(client, "release");
+      const uint8_t next = newestClient(client);
+      if (next != 255) grantControl(next, "owner released");
+      else tellOthersWhoHasControl(255);
     }
+    return;
+  }
+
+  // Emergency stop belongs to everybody: a panel that is only watching must
+  // still be able to stop the rover, and reaching it must not need control.
+  if (strcmp(type, "stop") == 0) {
+    stopAll("operator stop");
+    sendAck(client, "stopped");
     return;
   }
 
@@ -494,12 +530,6 @@ void WebController::handleCommand(uint8_t client, const char* type,
     return;
   }
 
-  if (strcmp(type, "stop") == 0) {
-    stopAll("operator stop");
-    sendAck(client, "stopped");
-    return;
-  }
-
   if (strcmp(type, "clear") == 0) {
     fault_ = false;
     faultText_ = "";
@@ -543,6 +573,64 @@ void WebController::handleCommand(uint8_t client, const char* type,
   sendError(client, "unknown command");
 }
 
+void WebController::grantControl(uint8_t client, const char* why) {
+  const bool changed = (controlOwner_ != client);
+  controlOwner_ = client;
+  ownerSeenMs_ = millis();
+
+  if (changed) {
+    // Whatever the previous panel had moving stops here: control changing hands
+    // is not a reason for the wheels to keep turning.
+    if (armed_) stopAll("control taken over");
+    tellOthersWhoHasControl(client);
+    Serial.printf("[ctrl] %s: client %u now owns control\n", why, client);
+  }
+
+  // Always confirm, so a panel that asks again is not left waiting.
+  JsonDocument reply;
+  reply["type"] = "claimed";
+  reply["client"] = client;
+  String out;
+  serializeJson(reply, out);
+  ws_.sendTXT(client, out);
+}
+
+// Tells every panel except the owner who holds the sticks. The name comes from
+// the panel itself, the address from the socket, so the notice can say
+// "Szymon-laptop (192.168.1.20)" instead of "somebody".
+void WebController::tellOthersWhoHasControl(uint8_t newOwner) {
+  JsonDocument doc;
+  doc["type"] = "owner";
+  if (newOwner == 255) {
+    doc["name"] = "";
+    doc["ip"] = "";
+    doc["client"] = -1;
+  } else {
+    doc["name"] = clientName_[newOwner];
+    doc["ip"] = clientIp_[newOwner];
+    doc["client"] = newOwner;
+  }
+  String out;
+  serializeJson(doc, out);
+  for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
+    if (i == newOwner || !ws_.clientIsConnected(i)) continue;
+    ws_.sendTXT(i, out);
+  }
+}
+
+uint8_t WebController::newestClient(uint8_t exceptClient) {
+  uint8_t best = 255;
+  uint32_t bestMs = 0;
+  for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
+    if (i == exceptClient || !ws_.clientIsConnected(i)) continue;
+    if (best == 255 || clientConnectMs_[i] >= bestMs) {
+      bestMs = clientConnectMs_[i];
+      best = i;
+    }
+  }
+  return best;
+}
+
 void WebController::broadcastTelemetry() {
   JsonDocument doc;
   doc["type"] = "telemetry";
@@ -563,6 +651,9 @@ void WebController::broadcastTelemetry() {
   doc["ssid"] = wifiStatus().ssid;
   doc["clients"] = static_cast<int>(ws_.connectedClients());
   doc["control"] = controlOwner_ == 255 ? -1 : static_cast<int>(controlOwner_);
+  // Who that is, so a panel that is only watching can name the one that drives.
+  doc["controlName"] = controlOwner_ == 255 ? "" : clientName_[controlOwner_];
+  doc["controlIp"] = controlOwner_ == 255 ? "" : clientIp_[controlOwner_];
   doc["fw"] = FW_VERSION;
 
   JsonObject heap = doc["heap"].to<JsonObject>();
@@ -597,11 +688,15 @@ void WebController::broadcastTelemetry() {
 
   String out;
   serializeJson(doc, out);
-  // broadcastTXT writes to every client in turn and blocks when one of them has
-  // stopped reading (frozen tab, sleeping laptop, dead Wi-Fi): the whole control
-  // loop then stalls, the 300 ms drive watchdog fires and HTTP responses get cut.
-  // So send by hand, skip anyone who has gone quiet, and drop a client that
-  // refuses three frames in a row.
+  sendEveryone(out);
+}
+
+// One frame to every client that is still listening. broadcastTXT writes to
+// them in turn and blocks when one has stopped reading (frozen tab, sleeping
+// laptop, dead Wi-Fi): the control loop then stalls, the 300 ms drive watchdog
+// fires and HTTP responses get cut. So send by hand, skip anyone who has gone
+// quiet, and drop a client that refuses three frames in a row.
+void WebController::sendEveryone(String& out) {
   const uint32_t now = millis();
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
     if (!ws_.clientIsConnected(i)) continue;

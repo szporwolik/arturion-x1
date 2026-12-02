@@ -8,7 +8,7 @@
 
 #pragma once
 
-#define NAVCAM_FW_VERSION "0.3.0"
+#define NAVCAM_FW_VERSION "0.1.16"
 
 // --------------------------------------------------------------------- camera
 // The OV2640/OV3660 on the Sense expansion board, wired to fixed GPIOs.
@@ -42,6 +42,18 @@
 #define CAM_VIEW_MAX      2
 #define CAM_EFFECT_COUNT  7
 
+// ------------------------------------------------------------- stream format
+// How many pixels the panel lets through the air. The number the panel sends is
+// the index into this list: 0 Niska (QVGA), 1 Średnia (VGA), 2 Wysoka (SVGA).
+// Every size is the sensor's own 4:3 window, so switching never changes what is
+// in the picture, only how much detail travels.
+#define CAM_SIZE_COUNT 3
+
+// Digital zoom levels the panel offers. Zooming is done inside the sensor: a
+// smaller readout window, the same number of output pixels, so it costs neither
+// bandwidth nor processor time here.
+#define CAM_ZOOM_MAX 3
+
 // ---------------------------------------------------------------- microphone
 // Two PDM microphones on the expansion board.
 #define MIC_PDM_CLK_GPIO   42
@@ -62,7 +74,7 @@
 #define PORT_AUDIO   82
 
 // Video pacing. The sensor can do ~25 fps at 640x480, which is 500 kB/s over
-// Wi-Fi shared with the rover's telemetry; 15 fps is plenty for driving.
+// Wi-Fi shared with the rover's telemetry; 18 fps is plenty for driving.
 #define STREAM_TARGET_FPS 18
 
 // How long to wait for the router before starting over.
@@ -70,3 +82,9 @@
 
 // How long to look for the home network before falling back to the rover's AP.
 #define WIFI_HOME_TIMEOUT_MS 12000
+
+// Camera health. A sensor that returns no frame for a short run of tries is
+// presumed wedged: the driver is restarted, and if that happens repeatedly the
+// board reboots rather than sit there blind.
+#define CAM_FAILS_BEFORE_RECOVER   40   // ~ half a second of failed frames
+#define CAM_RECOVERIES_BEFORE_REBOOT 3

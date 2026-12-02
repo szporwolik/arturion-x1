@@ -14,6 +14,22 @@ WebController g_web(g_drive);
 uint32_t g_lastStatMs = 0;
 uint32_t g_lastWifiMs = 0;
 
+const char* resetReasonName(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_POWERON: return "power-on";
+    case ESP_RST_EXT: return "external pin";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "task watchdog";
+    case ESP_RST_WDT: return "other watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_SDIO: return "sdio";
+    default: return "unknown";
+  }
+}
+
 void mountFilesystem() {
   // The custom partition table names the data partition "littlefs", so the
   // label has to be passed explicitly; "spiffs" stays as a fallback.
@@ -33,7 +49,10 @@ void mountFilesystem() {
 void setup() {
   Serial.begin(115200);
   delay(200);
-  Serial.printf("\n[boot] %s firmware %s\n", HOSTNAME, FW_VERSION);
+  // Why the last boot ended matters after a power blip: a brownout looks
+  // different from a panic or a watchdog reset in this line.
+  Serial.printf("\n[boot] %s firmware %s (reset: %s)\n", HOSTNAME, FW_VERSION,
+                resetReasonName(esp_reset_reason()));
 
   g_drive.begin();
   mountFilesystem();

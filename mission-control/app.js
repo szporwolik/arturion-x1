@@ -14,6 +14,10 @@ const WS_PORT = 81;
 const SEND_PERIOD_MS = 40;
 const UI_PERIOD_MS = 100;
 const TELEMETRY_STALE_MS = 3000;
+// A socket can stay "open" while nothing arrives: the access point dropped the
+// client, the rover lost the router, the laptop went to sleep. Six seconds of
+// silence with an open socket is a dead link, whatever the socket thinks.
+const LINK_SILENCE_MS = 6000;
 const MAX_RECONNECT_ATTEMPTS = 4;
 
 const SERVO_COUNT = 6;
@@ -57,7 +61,6 @@ const el = (id) => document.getElementById(id);
 
 const els = {
   link: el('pill-link'),
-  signal: el('pill-signal'),
   padPill: el('pill-pad'),
   statusline: el('statusline'),
   statusText: el('status-text'),
@@ -81,25 +84,37 @@ const els = {
   camAddr: el('cam-addr'), camConnect: el('cam-connect'), camUnlink: el('cam-unlink'),
   camSnapshot: el('cam-snapshot'), camAudioUrl: el('cam-audio-url'),
   snapshotBtn: el('btn-snapshot'), audioBtn: el('btn-audio'),
-  camPresets: el('cam-presets'), camEffects: el('cam-effects'), camMirror: el('cam-mirror'),
-  camViewState: el('cam-view-state'),
+  camPresets: el('cam-presets'), camEffects: el('cam-effects'), camOrient: el('cam-orient'),
+  camSize: el('cam-size'), camZoom: el('cam-zoom'), camStream: el('cam-stream'),
   camBrightness: el('cam-brightness'), camContrast: el('cam-contrast'),
   camSaturation: el('cam-saturation'), camSharpness: el('cam-sharpness'),
   valCamBrightness: el('val-cam-brightness'), valCamContrast: el('val-cam-contrast'),
   valCamSaturation: el('val-cam-saturation'), valCamSharpness: el('val-cam-sharpness'),
-  audioVolume: el('audio-volume'), audioState: el('audio-state'), audio: el('cam-audio'),
+  audioVolume: el('audio-volume'), valAudioVolume: el('val-audio-volume'), audio: el('cam-audio'),
   hudTime: el('hud-time'),
   hudCam: el('hud-cam'),
+  hudLabel: el('hud-label'),
+  camFovNote: el('cam-fov'), camFovInput: el('cam-fov-input'), camFovState: el('cam-fov-state'),
+  camFovDist: el('cam-fov-dist'), camFovWidth: el('cam-fov-width'), camFovCalc: el('cam-fov-calc'),
   scope: el('cam-scope'), scopeImage: el('scope-image'), scopeFft: el('scope-fft'), scopeOsc: el('scope-osc'),
+  cutHigh: el('cut-high'), cutLow: el('cut-low'),
+  audioGainMode: el('audio-gain-mode'), audioFilter: el('audio-filter'),
+  audioGain: el('audio-gain'), valAudioGain: el('val-audio-gain'),
+  audioCutoff: el('audio-cutoff'), valAudioCutoff: el('val-audio-cutoff'),
+  audioWidth: el('audio-width'), valAudioWidth: el('val-audio-width'), rowAudioWidth: el('row-audio-width'),
   imgScope: el('img-scope'), scopeHist: el('scope-hist'), scopeMotion: el('scope-motion'),
   capHist: el('cap-hist'), capMotion: el('cap-motion'),
-  scopeSignal: el('scope-signal'), capSignal: el('cap-signal'),
+  scopeSignal: el('scope-signal'), sigRover: el('sig-rover'), sigCam: el('sig-cam'),
   configState: el('config-state'),
   telemSource: el('telemetry-source'),
   tIp: el('t-ip'), tSsid: el('t-ssid'), tRssi: el('t-rssi'), tHeap: el('t-heap'),
   tFs: el('t-fs'), tCpu: el('t-cpu'), tTemp: el('t-temp'),
   tClients: el('t-clients'), tVolt: el('t-volt'), rowVolt: el('row-volt'),
   tFw: el('t-fw'), tUptime: el('t-uptime'),
+  unitMainChip: el('unit-main-chip'),
+  camTeleChip: el('cam-tele-chip'),
+  cIp: el('c-ip'), cSsid: el('c-ssid'), cRssi: el('c-rssi'), cUptime: el('c-uptime'),
+  cHeap: el('c-heap'), cPsram: el('c-psram'), cTemp: el('c-temp'), cFw: el('c-fw'),
   faultBanner: el('fault-banner'), faultText: el('fault-text'), faultClear: el('fault-clear'),
   log: el('log'),
   roverState: null,
@@ -113,6 +128,9 @@ const els = {
   bumpers: ['bump-fl', 'bump-fr', 'bump-rl', 'bump-rr'].map((id) => el(id)),
   settingsBtn: el('btn-settings'), settingsDialog: el('settings-dialog'),
   settingsClose: el('settings-close'),
+  takeover: el('takeover'), takeoverName: el('takeover-name'),
+  takeoverClaim: el('takeover-claim'), takeoverStop: el('takeover-stop'),
+  panelName: el('panel-name'),
   roverHost: el('rover-host'), roverDetected: el('rover-detected'),
   roverConnect: el('rover-connect'), roverAutodetect: el('rover-autodetect'),
   padDevice: el('pad-device'), padNote: el('pad-note'),
@@ -185,6 +203,8 @@ const state = {
   status: 'offline',
   claimed: false,
   claimRetryMs: 0,
+  passive: false,         // another panel holds control: this one only watches
+  controlHolder: null,    // { name, ip } of that panel, for the notice
   lastHeartbeatMs: 0,
   armed: false,
   fault: '',
@@ -206,15 +226,26 @@ const state = {
   servos: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
   servoSent: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
   lastServoSendMs: 0,
-  servoReleased: true,
+  servosHeld: true,
   camUrl: store.get('cam.url', '') || '',
   snapshotUrl: store.get('cam.snapshot', '') || '',
   audioUrl: store.get('cam.audio', '') || '',
   camSrc: '',
   camHost: '',
+  camWanted: false,       // a camera should be on screen (auto or typed)
   camView: camViewDefaults(),
   camViewFromConfig: false,
+  camTele: null,          // last /status from the camera, for language switches
+  camZoomOk: true,        // the camera can crop its own window for zoom
+  // Horizontal field of view of the whole sensor, in degrees. 100 is a guess
+  // until somebody measures it; the number is only used to draw an angle.
+  camFov: Number(store.get('cam.fov', 100)) || 100,
+  camFovMeasured: store.get('cam.fovMeasured', false) === true,
   audioPlaying: false,
+  // Sound is on by default: the panel takes the microphone as soon as the
+  // camera is live, and the button remembers an operator who turned it off.
+  audioWanted: store.get('cam.audioOn', true) !== false,
+  audioFailures: 0,
   camLive: false,
   seq: 0,
   lastDriveMs: 0,
@@ -260,6 +291,110 @@ const camAudioUrl = () => state.audioUrl || autoCamUrl('audio');
 function cameraPoseText() {
   return `${t('cam.posePan', { value: pct(state.servos[SERVO_PAN]) })}`
     + ` · ${t('cam.poseTilt', { value: pct(state.servos[SERVO_TILT]) })}`;
+}
+
+/* ------------------------------------------------------------- field of view */
+
+// How much of the sensor width the running window covers. The camera measures
+// it from its own registers (crop = window / full window); before the first
+// answer the chosen zoom is the best guess, because a centred crop of 1/zoom is
+// exactly what the firmware does.
+function camCropFactor() {
+  const crop = Number(state.camTele && state.camTele.crop);
+  if (Number.isFinite(crop) && crop > 0.01 && crop <= 1.001) return clamp(crop, 0.01, 1);
+  const zoom = Number(state.camView.zoom) || 1;
+  return 1 / clamp(zoom, 1, 3);
+}
+
+// Half the width of a centred crop maps to the same fraction of tan(angle):
+// a lens is rectilinear, so tan(half angle) is proportional to the distance
+// from the optical axis on the sensor. That is why a 2x crop halves the tangent
+// and not the angle, and why the numbers below are not a simple division.
+function camFovDegrees() {
+  const full = clamp(state.camFov, 5, 179);
+  const crop = camCropFactor();
+  const halfH = Math.atan((Math.tan((full * Math.PI) / 360)) * crop);
+  const h = (2 * halfH * 180) / Math.PI;
+  // The frame is 4:3, so the vertical angle follows from the same focal length.
+  const v = (2 * Math.atan(Math.tan(halfH) * (3 / 4)) * 180) / Math.PI;
+  return { h, v, crop };
+}
+
+function fovShort(deg) {
+  const approx = state.camFovMeasured ? '' : '~';
+  return `${approx}${Math.round(deg)}°`;
+}
+
+// Horizontal angle at an arbitrary zoom: chip tooltips show what each button
+// would buy before it is pressed.
+function fovAtZoom(zoom) {
+  const full = clamp(state.camFov, 5, 179);
+  const crop = 1 / clamp(zoom, 1, 3);
+  return (2 * Math.atan(Math.tan((full * Math.PI) / 360) * crop) * 180) / Math.PI;
+}
+
+// The one line that goes on the picture and into every snapshot.
+function camLabelText() {
+  const { h } = camFovDegrees();
+  return `CAM-01 · MJPEG · ${fovShort(h)}`;
+}
+
+function renderFov() {
+  const { h, v } = camFovDegrees();
+  if (els.hudLabel) els.hudLabel.textContent = camLabelText();
+  if (els.camFovNote) {
+    els.camFovNote.textContent = t('camview.fovNow', { h: fovShort(h), v: fovShort(v) });
+  }
+  if (els.camFovNote) els.camFovNote.dataset.measured = state.camFovMeasured ? 'true' : 'false';
+  if (els.camFovInput && document.activeElement !== els.camFovInput) {
+    els.camFovInput.value = String(Math.round(state.camFov * 10) / 10);
+  }
+  if (els.camFovState) {
+    els.camFovState.textContent = t(state.camFovMeasured ? 'cam.fovMeasured' : 'cam.fovEstimate');
+    els.camFovState.dataset.kind = state.camFovMeasured ? 'ok' : 'warn';
+  }
+}
+
+// One measurement, done with a ruler: at distance d the picture covers width w,
+// so half of it sits at an angle atan((w/2)/d).
+function fovFromGeometry(widthCm, distanceCm) {
+  const w = Number(widthCm);
+  const d = Number(distanceCm);
+  if (!Number.isFinite(w) || !Number.isFinite(d) || w <= 0 || d <= 0) return null;
+  return (2 * Math.atan(w / (2 * d)) * 180) / Math.PI;
+}
+
+function setCameraFov(deg, measured) {
+  if (!Number.isFinite(deg) || deg < 5 || deg > 179) return false;
+  state.camFov = Math.round(deg * 10) / 10;
+  if (measured) state.camFovMeasured = true;
+  renderCamView();   // the zoom chips carry the angle in their tooltips
+  renderFov();
+  pushConfig();
+  // The camera keeps its own copy of nothing here: this is the panel's number,
+  // stored on the rover so every device draws the same angle.
+  store.set('cam.fov', state.camFov);
+  store.set('cam.fovMeasured', state.camFovMeasured);
+  log(t('log.fov', { deg: state.camFov }));
+  return true;
+}
+
+function setupCameraFov() {
+  els.camFovInput?.addEventListener('change', () => {
+    const deg = Number(els.camFovInput.value);
+    if (!setCameraFov(deg, true)) {
+      log(t('cam.fovBad'), 'warn');
+      renderFov();
+    }
+  });
+  els.camFovCalc?.addEventListener('click', () => {
+    const deg = fovFromGeometry(els.camFovWidth?.value, els.camFovDist?.value);
+    if (!deg) {
+      log(t('cam.fovCalcBad'), 'warn');
+      return;
+    }
+    setCameraFov(deg, true);
+  });
 }
 
 /* ------------------------------------------------------------------ logging */
@@ -308,6 +443,8 @@ function setPill(pill, labelKey, value, kind, title) {
 
 let reconnectTimer = null;
 let reconnectAttempt = 0;
+let reconnectSlow = false;   // settled into the slow retry beat
+let linkCheck = null;        // silent-socket watchdog
 
 function wsUrlFor(host) {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -374,6 +511,12 @@ function applyServerConfig(cfg) {
     state.camViewFromConfig = true;
     changed = true;
   }
+  if (cfg.cam && Number.isFinite(Number(cfg.cam.fov)) && Number(cfg.cam.fov) > 5
+      && Number(cfg.cam.fov) < 180) {
+    state.camFov = Number(cfg.cam.fov);
+    state.camFovMeasured = cfg.cam.fovMeasured !== false;
+    changed = true;
+  }
   if (cfg.cam && typeof cfg.cam.snapshot === 'string') {
     state.snapshotUrl = cfg.cam.snapshot;
     store.set('cam.snapshot', cfg.cam.snapshot);
@@ -404,6 +547,8 @@ function pushConfig(delay = 900) {
         url: state.camUrl,
         snapshot: state.snapshotUrl,
         audio: state.audioUrl,
+        fov: state.camFov,
+        fovMeasured: state.camFovMeasured,
         view: state.camView,
       },
       pad: { id: state.padId, mapping: state.mapping },
@@ -447,17 +592,26 @@ async function syncConfig() {
   els.configState.textContent = t('config.stored');
 }
 
+// A dropped link is a thing a child fixes by walking back towards the rover or
+// by switching the rover off and on again, and that can take a minute. So the
+// panel never stops trying: after a few quick attempts it settles into a slow
+// beat and says so once, instead of giving up and leaving a dead page.
 function scheduleReconnect() {
   if (reconnectTimer || !state.host) return;
-  if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
+  const slow = reconnectAttempt >= MAX_RECONNECT_ATTEMPTS;
+  if (slow && !reconnectSlow) {
+    reconnectSlow = true;
     log(t('log.notReachable'), 'warn');
-    return;
   }
-  const delay = Math.min(10000, 1500 * Math.pow(1.6, reconnectAttempt));
+  const delay = slow ? 10000 : Math.min(10000, 1500 * Math.pow(1.6, reconnectAttempt));
   reconnectAttempt += 1;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    if (state.status === 'offline' && state.host && !document.hidden) connect(state.host);
+    if (state.status === 'offline' && state.host && !document.hidden) {
+      connect(state.host);
+    } else if (state.status === 'offline') {
+      scheduleReconnect();
+    }
   }, delay);
 }
 
@@ -501,9 +655,12 @@ function connect(host) {
   socket.onopen = () => {
     clearTimeout(openTimer);
     reconnectAttempt = 0;
+    reconnectSlow = false;
     state.status = 'online';
     state.lastTelemetryMs = Date.now();
-    send({ type: 'claim' });
+    // The rover hands control to the newest panel, so this claim both introduces
+    // the panel by name and proves it is here.
+    send({ type: 'claim', name: panelName() });
     log(t('log.linkOk'));
     renderAll();
     syncImgStats();
@@ -527,7 +684,11 @@ function connect(host) {
     if (state.status !== 'offline' && !suspended) log(t('log.linkLost'), 'bad');
     if (state.status !== 'offline' && suspended) log(t('log.suspended'), 'warn');
     state.status = 'offline';
-    releaseServos();
+    // With no link there is nobody to be locked out by, so the notice goes and
+    // the camera comes back: a panel in simulation still shows the picture.
+    dropPassive();
+    if (state.camWanted && !state.camLive) resumeCamera();
+    holdServos();
     renderAll();
     syncImgStats();
     if (!suspended) scheduleReconnect();
@@ -966,9 +1127,14 @@ function handleMessage(raw) {
       log(t('log.fw', { fw: msg.fw || '?' }));
       break;
     case 'claimed':
+      if (!state.claimed) log(t('log.claimed'));
       state.claimed = true;
       state.claimRetryMs = 0;
-      log(t('log.claimed'));
+      setPassive(false);
+      break;
+    case 'owner':
+      // Someone else took the sticks: from now on this panel only watches.
+      setPassive(true, { name: msg.name || '', ip: msg.ip || '' });
       break;
     case 'ack':
       if (msg.what === 'armed') log(t('log.armed'));
@@ -991,6 +1157,151 @@ function handleMessage(raw) {
     default:
       break;
   }
+}
+
+/* ------------------------------------------------------------- control owner */
+
+// The rover gives the sticks to the newest panel, so a second phone on the same
+// rover is a real possibility. This panel then turns into a spectator: shown a
+// full-page notice naming who drives, and silent on every channel that costs
+// the link something (camera polls, stills, the video stream, the sound). The
+// WebSocket stays open — the rover pushes, and a takeover has to reach us the
+// moment it happens.
+function setPassive(on, holder) {
+  const next = !!on;
+  if (next && holder) state.controlHolder = holder;
+  if (state.passive === next) {
+    // Same state: only the owner's name may have arrived since, and the notice
+    // is refreshed once instead of on every telemetry frame.
+    if (next && els.takeoverName && els.takeoverName.textContent !== holderLabel(state.controlHolder)) {
+      renderTakeover();
+    }
+    return;
+  }
+  state.passive = next;
+  if (next) {
+    state.controlHolder = holder || state.controlHolder;
+    // Losing control also means not being the owner any more: without this the
+    // panel keeps believing it holds the sticks and never refreshes the name of
+    // the one that took them.
+    state.claimed = false;
+    // Nothing may be held from a panel that no longer drives.
+    state.deadman.pad = false;
+    state.deadman.key = false;
+    state.armed = false;
+    state.padVector = { t: 0, s: 0 };
+    state.input = { t: 0, s: 0, source: 'none' };
+    suspendCamera();
+    if (state.audioPlaying) stopAudio();
+    clearInterval(camTeleTimer);
+    camTeleTimer = 0;
+    stopImgStats();
+    log(t('log.controlTaken', { who: holderLabel(state.controlHolder) }), 'warn');
+  } else {
+    state.controlHolder = null;
+    startCamTelemetry();
+    syncImgStats();
+    resumeCamera();
+    log(t('log.controlMine'));
+  }
+  renderTakeover();
+  renderAll();
+}
+
+function holderLabel(holder) {
+  if (!holder) return '—';
+  const name = (holder.name || '').trim();
+  const ip = (holder.ip || '').trim();
+  if (name && ip) return `${name} · ${ip}`;
+  return name || ip || '—';
+}
+
+// Drops the notice without starting anything: used when the link itself is
+// gone, because then there is no other panel to defer to.
+function dropPassive() {
+  if (!state.passive) return;
+  state.passive = false;
+  state.controlHolder = null;
+  renderTakeover();
+}
+
+function renderTakeover() {
+  if (!els.takeover) return;
+  const wasHidden = els.takeover.hidden;
+  els.takeover.hidden = !state.passive;
+  document.body.dataset.passive = state.passive ? 'true' : 'false';
+  if (state.passive) {
+    els.takeoverName.textContent = holderLabel(state.controlHolder);
+    if (wasHidden && els.takeoverClaim) els.takeoverClaim.focus();
+  }
+}
+
+// The camera and the microphone accept one viewer each, so a panel that is only
+// watching has to let go of them: otherwise the panel that does have control
+// sits behind "kamera nie odpowiada" and the spectator stole it.
+function suspendCamera() {
+  clearTimeout(camTimer);
+  clearTimeout(camRetryTimer);
+  camRetryTimer = null;
+  camRetryDelay = CAM_RETRY_MIN_MS;
+  streamStop();
+  setCamLive(false);
+  els.cam.onload = null;
+  els.cam.onerror = null;
+  els.cam.removeAttribute('src');
+  els.cam.hidden = true;
+  els.camCanvas.hidden = true;
+  els.camEmpty.hidden = false;
+  els.camEmptyTitle.textContent = t('cam.emptyTitle');
+  els.camState.textContent = t('cam.passive');
+  els.camState.removeAttribute('data-i18n');
+  syncImgStats();
+}
+
+function resumeCamera() {
+  if (!state.camWanted) return;
+  const url = state.camSrc || camStreamUrl();
+  if (url) linkCamera(url, false);
+}
+
+function stopAudio() {
+  els.audio.pause();
+  stopPump();
+  state.audioPlaying = false;
+  stopScope();
+  updateAudioState();
+}
+
+// The name this panel shows to the others. A browser cannot read the machine's
+// hostname, so the settings field wins and a browser/OS guess is the fallback.
+function panelNameGuess() {
+  const ua = navigator.userAgent || '';
+  const os = /Windows/i.test(ua) ? 'Windows'
+    : /Android/i.test(ua) ? 'Android'
+      : /iPhone|iPad|iPod/i.test(ua) ? 'iOS'
+        : /Mac OS X/i.test(ua) ? 'macOS'
+          : /Linux/i.test(ua) ? 'Linux' : '';
+  const br = /Edg\//.test(ua) ? 'Edge'
+    : /OPR\//.test(ua) ? 'Opera'
+      : /Firefox\//.test(ua) ? 'Firefox'
+        : /Chrome\//.test(ua) ? 'Chrome'
+          : /Safari\//.test(ua) ? 'Safari' : '';
+  if (br && os) return `${br} · ${os}`;
+  return br || os || 'panel';
+}
+
+function panelName() {
+  const custom = String(store.get('panel.name', '') || '').trim();
+  return (custom || panelNameGuess()).slice(0, 32);
+}
+
+function claimControl() {
+  if (state.status !== 'online') {
+    log(t('log.claimOffline'), 'warn');
+    return;
+  }
+  send({ type: 'claim', name: panelName() });
+  log(t('log.claimSent'));
 }
 
 /* ---------------------------------------------------------------- telemetry */
@@ -1045,7 +1356,126 @@ function applyTelemetry(tm) {
   els.tFw.textContent = tm.fw || '—';
 
   els.telemSource.textContent = t('tele.live');
+  if (els.unitMainChip && tm.mode) els.unitMainChip.textContent = tm.mode;
+  // The rover names the panel that holds the sticks. If it is not us, this one
+  // is a spectator — decided here too, so a panel that was already open when
+  // another took over still learns about it even if it missed the notice.
+  if (Number.isFinite(Number(tm.control)) && Number(tm.control) >= 0 && !state.claimed) {
+    setPassive(true, { name: tm.controlName || '', ip: tm.controlIp || '' });
+  }
   renderAll();
+}
+
+/* ------------------------------------------------------ camera telemetry */
+
+// The camera is a separate machine: the rover never sees its numbers, so the
+// panel asks the camera's own /status directly. Two seconds is plenty for
+// reading; anything faster only spends radio time the video wants.
+const CAM_STATUS_PERIOD_MS = 2000;
+const CAM_STATUS_TIMEOUT_MS = 4000;
+
+function camTelemetryDash() {
+  // Dropping the last reading is what breaks the camera line in the signal
+  // plot: no data, no line, rather than a straight slope that never happened.
+  // The picture numbers (fps, frame size, timings, mic level, slot) stay in the
+  // camera's own /status for debugging; the panel keeps the rows a child can
+  // make sense of: where it is, how strong the link is, how much memory is left.
+  state.camTele = null;
+  for (const key of ['cIp', 'cSsid', 'cRssi', 'cUptime', 'cHeap', 'cPsram', 'cTemp', 'cFw']) {
+    if (els[key]) els[key].textContent = '—';
+  }
+  if (els.camTeleChip) {
+    els.camTeleChip.textContent = t('cam.offline');
+    els.camTeleChip.className = 'readouts-chip off';
+  }
+  if (els.camStream) els.camStream.textContent = '—';
+  state.camZoomOk = true;
+  renderCamView();
+}
+
+function megaText(free, total) {
+  const f = Number(free);
+  const t2 = Number(total);
+  if (!Number.isFinite(f) || !Number.isFinite(t2) || t2 <= 0) return '—';
+  const using = t2 - f;
+  const pct = Math.round((using / t2) * 100);
+  return `${(using / 1048576).toFixed(1)}/${(t2 / 1048576).toFixed(1)} MB (${pct}%)`;
+}
+
+function applyCamTelemetry(st) {
+  state.camTele = st;
+  renderFov();
+  els.cIp.textContent = st.ip || '—';
+  els.cSsid.textContent = st.ssid || '—';
+  const level = signalLevel(Number(st.rssi));
+  els.cRssi.textContent = level ? `${t(level.key)} · ${st.rssi} dBm` : '—';
+  els.cUptime.textContent = formatUptime(Number(st.uptime));
+
+  const heapTotal = Number(st.heapTotal);
+  const heap = Number(st.heap);
+  const heapKnown = Number.isFinite(heap) && Number.isFinite(heapTotal) && heapTotal > 0;
+  els.cHeap.textContent = usageText(heapKnown ? { used: heapTotal - heap, total: heapTotal } : heap);
+  els.cHeap.title = Number.isFinite(Number(st.heapMin))
+    ? t('tele.camHeapMin', { value: `${Math.round(Number(st.heapMin) / 1024)} kB` })
+    : '';
+
+  els.cPsram.textContent = megaText(st.psramFree, st.psramTotal);
+  els.cTemp.textContent = Number.isFinite(Number(st.tempC)) ? `${Number(st.tempC).toFixed(1)} °C` : '—';
+  els.cFw.textContent = st.fw || '—';
+
+  // The stream's own numbers live in the card header, where a child looks when
+  // the video feels slow: frames per second and the real pixel size, which a
+  // zoomed window makes smaller than the chosen size.
+  if (els.camStream) {
+    const fps = Number(st.fps);
+    const pxW = Number(st.w);
+    const pxH = Number(st.h);
+    const parts = [];
+    parts.push(Number.isFinite(fps) && fps > 0 ? `${Math.round(fps)} ${t('camview.fpsUnit')}` : '—');
+    if (pxW > 0 && pxH > 0) parts.push(`${pxW}×${pxH} px`);
+    els.camStream.textContent = parts.join(' · ');
+  }
+  const zoomOk = st.zoomOk !== false;
+  if (zoomOk !== state.camZoomOk) {
+    state.camZoomOk = zoomOk;
+    renderCamView();
+  }
+
+  if (els.camTeleChip) {
+    els.camTeleChip.textContent = t('tele.camOk');
+    els.camTeleChip.className = 'readouts-chip on';
+  }
+}
+
+async function pollCamTelemetry() {
+  if (document.hidden) return;
+  const origin = camOrigin();
+  if (!origin) {
+    camTelemetryDash();
+    return;
+  }
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const kill = ctrl ? setTimeout(() => ctrl.abort(), CAM_STATUS_TIMEOUT_MS) : 0;
+  try {
+    const res = await fetch(`${origin}/status`, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+    if (!res.ok) throw new Error(String(res.status));
+    applyCamTelemetry(await res.json());
+  } catch {
+    camTelemetryDash();
+  } finally {
+    if (kill) clearTimeout(kill);
+  }
+}
+
+let camTeleTimer = 0;
+
+function startCamTelemetry() {
+  camTelemetryDash();
+  if (camTeleTimer) clearInterval(camTeleTimer);
+  camTeleTimer = 0;
+  if (state.passive) return;   // a watching panel leaves the camera alone
+  camTeleTimer = setInterval(pollCamTelemetry, CAM_STATUS_PERIOD_MS);
+  pollCamTelemetry();
 }
 
 function setBar(bar, valueEl, value, bidirectional = false) {
@@ -1081,15 +1511,9 @@ function signalLevel(rssi) {
   return SIGNAL_LEVELS.find((level) => rssi >= level.lo) || SIGNAL_LEVELS[SIGNAL_LEVELS.length - 1];
 }
 
-function signalKind(rssi) {
-  const level = signalLevel(rssi);
-  return level ? level.kind : 'off';
-}
-
 /* ---------------------------------------------------------------- rendering */
 
 function renderPills() {
-  const tm = state.telemetry || {};
   const online = state.status === 'online';
   const linkKind = online ? 'ok' : state.status === 'connecting' ? 'warn' : (state.host ? 'bad' : 'warn');
   const linkKey = online ? 'value.link.online'
@@ -1098,11 +1522,8 @@ function renderPills() {
   setPill(els.link, 'pill.link', t(linkKey), linkKind,
     state.host ? `${t('rover.addrLabel')}: ${state.host}` : t('log.noAddress'));
 
-  const rssi = online ? tm.rssi : 0;
-  const level = signalLevel(rssi);
-  setPill(els.signal, 'pill.signal', level ? t(level.key) : '—',
-    level ? level.kind : 'off', level ? `${rssi} dBm` : '');
-
+  // The link strength lives in the charts card and in the telemetry rows now;
+  // a third place in the header only made the strip busier.
   setPill(els.padPill, 'pill.pad', state.padName || t('pad.none'), state.pad ? 'ok' : 'off',
     state.pad ? state.pad.id : t('pad.waiting'));
 }
@@ -1329,6 +1750,7 @@ function renderAll() {
   renderLights();
   renderStatus();
   renderRover();
+  renderTakeover();
 }
 
 /* --------------------------------------------------------------- deadman */
@@ -1339,6 +1761,8 @@ function activeDeadman() {
 
 function setDeadman(source, held) {
   if (state.deadman[source] === held) return;
+  // A panel that does not hold control has no deadman to offer.
+  if (state.passive) return;
   // A latched fault blocks the drive until it is cleared on purpose; the rover
   // refuses `arm` in that state and the panel refuses to pretend otherwise.
   if (held && state.fault) {
@@ -1489,7 +1913,7 @@ function pollPad() {
   setDeadman('pad', driveMode);
 
   // Buttons keep working in every mode, including with a latched fault.
-  if (presses.includes(bound.stop)) toggleStop();
+  if (presses.includes(bound.stop)) emergencyStop();
   if (presses.includes(bound.clear)) clearFault();
   if (presses.includes(bound.lights)) toggleLight('front');
   if (presses.includes(bound.beacon)) toggleLight('beacon');
@@ -1542,8 +1966,8 @@ function setServo(id, value, { fromSlider = false } = {}) {
   }
   const v = clamp(value, 0, 1);
   if (Math.abs(v - state.servos[id]) < 0.0005) return;
-  if (state.servoReleased) {
-    state.servoReleased = false;
+  if (state.servosHeld) {
+    state.servosHeld = false;
     log(t('log.servoActive'));
   }
   state.servos[id] = v;
@@ -1553,8 +1977,9 @@ function setServo(id, value, { fromSlider = false } = {}) {
 }
 
 function flushServos(force = false) {
-  if (state.status !== 'online' || state.fault) {
+  if (state.status !== 'online' || state.fault || state.passive) {
     // While a fault stands the rover refuses servo frames; do not queue them.
+    // A passive panel is not allowed to move the arm either.
     state.servoSent = state.servos.slice();
     return;
   }
@@ -1744,20 +2169,17 @@ function emergencyStop() {
   state.simDuty = { left: 0, right: 0 };
   state.fault = state.fault || 'operator stop';
   renderDuty(0, 0, 0, 0);
-  releaseServos();
+  holdServos();
   renderAll();
   log(t(online ? 'log.estop' : 'log.simStop'), 'bad');
 }
 
-function toggleStop() {
-  emergencyStop();
-}
-
-// The main STOP also drops servo torque. The firmware stops the drive today;
-// releasing the PCA9685 outputs is wired when that driver lands.
-function releaseServos() {
-  if (state.servoReleased) return;
-  state.servoReleased = true;
+// The main STOP also freezes the arm: the panel stops sending joint targets, so
+// the PCA9685 keeps repeating the last pulse and the joints hold where they are.
+// Holding is not the same as letting go — the servos keep their torque.
+function holdServos() {
+  if (state.servosHeld) return;
+  state.servosHeld = true;
   log(t('log.servoRelease'), 'warn');
 }
 
@@ -1805,12 +2227,14 @@ function normalizeCamera(raw) {
 
 function directStillUrl() {
   if (state.snapshotUrl) return state.snapshotUrl;
-  if (!state.camUrl) return autoCamUrl('snapshot');
-  try {
-    return `${new URL(state.camUrl).origin}/capture`;
-  } catch {
-    return '';
-  }
+  // The candidate list names the still endpoint "still"; asking it for
+  // "snapshot" returned undefined and quietly turned the image plots off.
+  if (!state.camUrl) return autoCamUrl('still');
+  // The still lives on the pages port, not on the stream port: pageOriginOf()
+  // drops the ":81" a stream address carries, so a hand-typed stream address
+  // still leads to the right /capture.
+  const origin = pageOriginOf(state.camUrl || camStreamUrl());
+  return origin ? `${origin}/capture` : '';
 }
 
 // The rover relays the camera still over its own origin, so the panel can read
@@ -1978,7 +2402,7 @@ function decorateSnapshot(ctx, w, h, stamp) {
   const camPlate = plateOf(camFont);
   ctx.font = `${camFont}px ${SNAP_FONT}`;
   ctx.textAlign = 'left';
-  const cam = 'CAM-01 · MJPEG';
+  const cam = camLabelText();
   const lamp = Math.max(3, Math.round(4 * s));
   const lampGap = Math.round(5 * s);
   const camW = lamp + lampGap + textWidth(cam);
@@ -2057,6 +2481,8 @@ function setCamLive(value) {
   if (value) {
     updateHudClock();
     if (!hudClock) hudClock = setInterval(updateHudClock, 1000);
+    // Sound is on by default; this is the moment there is something to listen to.
+    startAudioWanted();
   } else if (hudClock) {
     clearInterval(hudClock);
     hudClock = null;
@@ -2085,15 +2511,10 @@ async function takeSnapshot() {
     return;
   }
 
-  // 1. The frame on screen, when the browser allows reading its pixels.
-  if (state.camLive && img && img.naturalWidth > 0) {
-    if (await snapshotFrom(img, img.naturalWidth, img.naturalHeight, name)) {
-      log(t('log.snapshotFrame', { file: name }));
-      return;
-    }
-  }
-
-  // 2. A still served from an origin the browser may read.
+  // 1. The camera's own still first: it is taken at the sensor's full
+  //    resolution and through the current lens settings, so a saved picture is
+  //    always better than the frame that happens to be on screen. The rover's
+  //    relay counts as the same still — it is the same frame, wrapped.
   let raw = null;
   for (const url of sources) {
     try {
@@ -2116,6 +2537,15 @@ async function takeSnapshot() {
     return;
   }
 
+  // 2. The frame on screen, when the browser allows reading its pixels and the
+  //    still could not be fetched.
+  if (state.camLive && img && img.naturalWidth > 0) {
+    if (await snapshotFrom(img, img.naturalWidth, img.naturalHeight, name)) {
+      log(t('log.snapshotFrame', { file: name }));
+      return;
+    }
+  }
+
   // 3. Last resort: open the still image so the operator can save it.
   const tab = window.open(directStillUrl() || sources[0], '_blank', 'noopener');
   if (tab) log(t('log.snapshotTab'), 'warn');
@@ -2126,39 +2556,104 @@ function updateAudioState() {
   const hasUrl = !!camAudioUrl();
   els.audioBtn.disabled = !hasUrl;
   els.audioBtn.classList.toggle('on', state.audioPlaying);
+  // The button is the state: lit with a pause icon while the sound runs, dim
+  // with a speaker while it does not. The plots beside it show what is arriving,
+  // so the old "dźwięk włączony" caption was saying the same thing twice.
   els.audioBtn.title = hasUrl ? camAudioUrl() : t('cam.audioNone');
-  els.audioState.textContent = !hasUrl
-    ? t('cam.audioNone')
-    : t(state.audioPlaying ? 'cam.audioOn' : 'cam.audioOff');
-  els.audioState.dataset.state = !hasUrl ? 'off' : (state.audioPlaying ? 'ok' : 'warn');
+  els.audioBtn.setAttribute('aria-pressed', state.audioPlaying ? 'true' : 'false');
+}
+
+/* Sound on by default, without fighting the browser. A page that has not been
+   touched yet may not make noise, and starting the pump against a suspended
+   audio clock would queue blocks for a clock that never advances. So the panel
+   asks once, and if the context says "not yet" it waits for the first click or
+   key and starts then — the same gesture that arms the sticks. */
+let audioGestureArmed = false;
+
+function armAudioGesture() {
+  if (audioGestureArmed) return;
+  audioGestureArmed = true;
+  const go = async () => {
+    window.removeEventListener('pointerdown', go, true);
+    window.removeEventListener('keydown', go, true);
+    audioGestureArmed = false;
+    if (!state.audioWanted || state.audioPlaying) return;
+    if (scope.audio && scope.audio.state !== 'running') {
+      try {
+        await scope.audio.resume();
+      } catch { /* stay armed below if it still refuses */ }
+    }
+    if (scope.audio && scope.audio.state !== 'running') {
+      armAudioGesture();
+      return;
+    }
+    toggleAudio();
+  };
+  window.addEventListener('pointerdown', go, true);
+  window.addEventListener('keydown', go, true);
+}
+
+async function startAudioWanted() {
+  if (!state.audioWanted || state.audioPlaying || !camAudioUrl()) return;
+  // Two failures in a row is a camera that has no sound to give: stop asking on
+  // every reconnect and leave the button to the operator.
+  if (state.audioFailures >= 2) return;
+  if (!scope.audio) await prepareScopeSource();
+  if (!scope.audio) {
+    // No readable samples (no CORS): the element can still play, but only after
+    // a gesture, since that is a media element and not a Web Audio graph.
+    armAudioGesture();
+    return;
+  }
+  if (scope.audio.state !== 'running') {
+    try {
+      await scope.audio.resume();
+    } catch { /* handled by the check below */ }
+  }
+  if (scope.audio.state !== 'running') {
+    armAudioGesture();
+    return;
+  }
+  await toggleAudio();
 }
 
 async function toggleAudio() {
-  const audio = els.audio;
   if (!camAudioUrl()) {
     log(t('cam.audioNone'), 'warn');
     return;
   }
   if (state.audioPlaying) {
-    audio.pause();
-    state.audioPlaying = false;
-    stopScope();
-    updateAudioState();
+    stopAudio();
     log(t('log.audioOff'));
     return;
   }
   // The analyser needs readable samples, which a cross-origin camera only
-  // provides with CORS; decide before the element starts loading.
+  // provides with CORS; decide before any stream starts loading.
   if (!scope.audio) await prepareScopeSource();
-  if (audio.src !== camAudioUrl()) audio.src = camAudioUrl();
-  if (audio.ended) audio.currentTime = 0;
-  audio.volume = Number(els.audioVolume.value) / 100;
-  try {
-    await audio.play();
+  let started = false;
+  if (scope.audio) {
+    started = await startAudioStream();
+  } else {
+    // No readable samples (no CORS, or no Web Audio): the element still plays,
+    // so the rover keeps its ears even when the plots stay empty.
+    const audio = els.audio;
+    if (audio.src !== camAudioUrl()) audio.src = camAudioUrl();
+    if (audio.ended) audio.currentTime = 0;
+    audio.volume = audioVolumeFraction();
+    try {
+      await audio.play();
+      started = true;
+    } catch {
+      started = false;
+    }
+  }
+  if (started) {
     state.audioPlaying = true;
+    state.audioFailures = 0;
     log(t('log.audioOn'));
-  } catch {
+  } else {
     state.audioPlaying = false;
+    state.audioFailures += 1;
     log(t('log.audioFail'), 'warn');
   }
   updateAudioState();
@@ -2170,17 +2665,23 @@ async function toggleAudio() {
 /* --------------------------------------------------------------- image plots */
 
 // Two plots computed in the browser from the camera picture: how bright the
-// scene is, and how much it changes between frames. Both read the same still,
-// polled slowly enough that watching them never starves the rover.
+// scene is, and how much it changes between frames. While the video runs they
+// are fed straight from the canvas that already holds the last decoded frame —
+// no timer, no request, one frame of delay — so they follow the picture instead
+// of trailing behind it. Only when there is no canvas (the plain <img> fallback,
+// or a stream that has not delivered yet) does a slow poll of the camera's
+// cheap `/preview` keep them alive.
 const IMGSTAT_W = 64;
 const IMGSTAT_H = 48;
 const IMGSTAT_BINS = 32;
 const IMGSTAT_POINTS = 60;
 const IMGSTAT_FONT = '9px "JetBrains Mono", ui-monospace, monospace';
-// The camera's own still costs the rover nothing; the relay blocks its loop
-// while it copies a frame, so it is polled less often.
-const IMGSTAT_DIRECT_MS = 700;
-const IMGSTAT_RELAY_MS = 2000;
+const IMGSTAT_STREAM_MS = 150;    // how often the live canvas is sampled
+const IMGSTAT_FALLBACK_MS = 1000; // /preview poll without a live canvas
+// The motion figure was tuned on frames a third of a second apart; sampling the
+// canvas six times a second would make the same scene look six times calmer, so
+// every sample is normalised back to that reference interval.
+const IMGSTAT_MOTION_REF_MS = 350;
 
 const imgStats = {
   running: false,
@@ -2198,6 +2699,7 @@ const imgStats = {
   source: '',
   misses: 0,
   camUrl: '',
+  lastSampleMs: 0,
 };
 
 function prepareImgStats() {
@@ -2211,41 +2713,55 @@ function prepareImgStats() {
   }
 }
 
-// Cheapest still first: a camera that sends CORS headers is read directly and
-// the rover is not involved at all.
-function imgStatsSources() {
-  const sources = snapshotSources().slice().reverse();
-  if (imgStats.source) {
-    const index = sources.indexOf(imgStats.source);
-    if (index > 0) sources.unshift(sources.splice(index, 1)[0]);
-  }
-  return sources;
+// While the video runs, its canvas is the cheapest source there is: the pixels
+// are already decoded here, and a still request to the camera would steal a
+// frame from the stream and radio time from the link. The camera's `/preview`
+// is the same frame at the streaming size and costs nothing extra, which is
+// what the fallback uses when no canvas is being drawn.
+function imgStatsStreamFresh() {
+  return streamWatch.frames > 0 && performance.now() - streamWatch.lastFrameMs < 1500;
+}
+
+function imgStatsPreviewUrl() {
+  const origin = camOrigin();
+  return origin ? `${origin}/preview` : '';
 }
 
 async function imgStatsFrame() {
-  // While the video runs, its canvas is the cheapest source there is: the
-  // pixels are already decoded here, and a still request to the camera would
-  // steal a frame from the stream and radio time from the link.
-  if (streamWatch.frames > 0 && performance.now() - streamWatch.lastFrameMs < 1500) {
+  if (imgStatsStreamFresh()) {
     imgStats.source = 'stream';
-    return { source: els.camCanvas };
+    return { source: els.camCanvas, interval: IMGSTAT_STREAM_MS };
   }
-  for (const url of imgStatsSources()) {
-    try {
-      const res = await fetch(url, { cache: 'no-store' });
-      if (!res.ok) throw new Error(String(res.status));
-      const frame = await loadFrame(await res.blob());
-      if (!frame) continue;
-      imgStats.source = url;
-      return frame;
-    } catch {
-      /* try the next source */
-    }
+  const url = imgStatsPreviewUrl();
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error(String(res.status));
+    const frame = await loadFrame(await res.blob());
+    if (!frame) return null;
+    imgStats.source = url;
+    return { ...frame, interval: IMGSTAT_FALLBACK_MS };
+  } catch {
+    imgStats.source = '';
+    return null;
   }
-  return null;
 }
 
-function sampleImgStats(frame) {
+// Fed from the streaming task: no timer, no request, one frame of delay.
+function sampleStreamedImage() {
+  if (!imgStats.running || imgStats.busy || state.passive || document.hidden) return;
+  const now = performance.now();
+  if (now - imgStats.lastSampleMs < IMGSTAT_STREAM_MS) return;
+  const interval = imgStats.lastSampleMs ? now - imgStats.lastSampleMs : IMGSTAT_STREAM_MS;
+  imgStats.lastSampleMs = now;
+  imgStats.source = 'stream';
+  imgStats.misses = 0;
+  sampleImgStats({ source: els.camCanvas }, interval);
+  if (els.imgScope) els.imgScope.dataset.state = 'live';
+  drawImgStats();
+}
+
+function sampleImgStats(frame, intervalMs = IMGSTAT_MOTION_REF_MS) {
   const ctx = imgStats.scratchCtx;
   if (!ctx) return;
   ctx.drawImage(frame.source, 0, 0, IMGSTAT_W, IMGSTAT_H);
@@ -2267,8 +2783,11 @@ function sampleImgStats(frame) {
   imgStats.previous = pixels;
   imgStats.bins = bins;
   imgStats.mean = sum / count;
-  // A mean pixel change of 32/255 between two stills is already a busy scene.
-  imgStats.current = previous ? Math.min(1, delta / count / 32) : 0;
+  // A mean pixel change of 32/255 across a third of a second is already a busy
+  // scene; shorter intervals are scaled up so the reading means the same thing
+  // whatever the sampling rate.
+  const factor = Math.max(0.3, Math.min(8, intervalMs / IMGSTAT_MOTION_REF_MS));
+  imgStats.current = previous ? Math.min(1, (delta / count / 32) * factor) : 0;
   imgStats.motion.push(imgStats.current);
   if (imgStats.motion.length > IMGSTAT_POINTS) imgStats.motion.shift();
 }
@@ -2322,12 +2841,13 @@ function drawMotionPlot() {
   const base = h - 13;
   const top = 10;
   const samples = imgStats.motion;
-  const peak = Math.max(0.06, ...samples);
+  // Motion is plotted on its own fixed 0..100% scale, the same one the caption
+  // prints, so the height and the number always agree.
   const step = IMGSTAT_POINTS > 1 ? w / (IMGSTAT_POINTS - 1) : w;
   const offset = IMGSTAT_POINTS - samples.length;
   const points = samples.map((value, index) => {
     const x = (offset + index) * step;
-    return [x, base - Math.min(1, value / peak) * (base - top)];
+    return [x, base - clamp(value, 0, 1) * (base - top)];
   });
 
   if (points.length > 1) {
@@ -2393,6 +2913,12 @@ async function imgStatsTick() {
     scheduleImgStats(1000);
     return;
   }
+  // Live frames feed the plots straight from the canvas; the timer only keeps
+  // the fallback poll honest and must not add requests on top of the stream.
+  if (imgStatsStreamFresh()) {
+    scheduleImgStats(1000);
+    return;
+  }
   if (imgStats.busy) {
     scheduleImgStats(300);
     return;
@@ -2408,7 +2934,8 @@ async function imgStatsTick() {
 
   if (frame) {
     imgStats.misses = 0;
-    sampleImgStats(frame);
+    imgStats.lastSampleMs = performance.now();
+    sampleImgStats(frame, frame.interval || IMGSTAT_MOTION_REF_MS);
     els.imgScope.dataset.state = 'live';
     drawImgStats();
   } else {
@@ -2423,12 +2950,7 @@ async function imgStatsTick() {
     }
   }
 
-  const delay = imgStats.source === 'stream'
-    ? 350
-    : (!imgStats.source
-      ? IMGSTAT_RELAY_MS
-      : (imgStats.source === '/api/snapshot' ? IMGSTAT_RELAY_MS : IMGSTAT_DIRECT_MS));
-  scheduleImgStats(delay);
+  scheduleImgStats(IMGSTAT_FALLBACK_MS);
 }
 
 function startImgStats() {
@@ -2459,7 +2981,7 @@ function syncImgStats() {
     clearImgStats();
     if (els.imgScope) els.imgScope.dataset.state = 'idle';
   }
-  const wanted = !document.hidden && snapshotSources().length > 0;
+  const wanted = !document.hidden && !state.passive && snapshotSources().length > 0;
   if (wanted) startImgStats();
   else if (imgStats.running) stopImgStats();
 }
@@ -2475,8 +2997,14 @@ const scope = {
   source: null,
   fft: null,
   wave: null,
+  agc: null,
+  gainNode: null,
+  filterNode: null,
+  volumeNode: null,
+  autoDb: 0,
   fftBytes: null,
   waveBytes: null,
+  agcBytes: null,
   imageCtx: null,
   fftCtx: null,
   oscCtx: null,
@@ -2585,29 +3113,278 @@ async function prepareScopeSource() {
   }
   try {
     scope.audio = new Ctx();
-    scope.source = scope.audio.createMediaElementSource(els.audio);
+    // Every node runs at the context rate (44.1 or 48 kHz), whatever the WAV
+    // was recorded at: the browser resamples on the way in. Window lengths are
+    // therefore counted in context samples, not in stream samples.
     scope.fft = scope.audio.createAnalyser();
     scope.fft.fftSize = 4096;  // ~85 ms at 48 kHz: enough for speech harmonics
-    scope.fft.smoothingTimeConstant = 0.55;
+    // 0.55 was calm but visibly late: a clap reached the plots a fifth of a
+    // second after the speaker. 0.25 still smooths the bars, without hiding
+    // the moment they describe.
+    scope.fft.smoothingTimeConstant = 0.25;
+    // The analyser maps its decibel window onto the 0..255 bytes the plots read,
+    // so this window *is* the vertical axis of the picture. It stays fixed:
+    // a bright bar must mean a loud sound, not "the loudest one this frame".
     scope.fft.minDecibels = -95;
     scope.fft.maxDecibels = -15;
     scope.wave = scope.audio.createAnalyser();
-    scope.wave.fftSize = 2048;  // ~128 ms at 16 kHz: a trace that survives short gaps
-    scope.source.connect(scope.fft);
-    scope.source.connect(scope.wave);
-    scope.source.connect(scope.audio.destination);
+    scope.wave.fftSize = 2048;  // ~43 ms at 48 kHz: a few periods of a low voice
+    // gain -> filter -> analyzers and speakers: everything the plots show is
+    // what the ears hear, so a cut filter visibly empties the spectrum. The
+    // source is connected by startAudioStream(), because there are two of them.
+    scope.gainNode = scope.audio.createGain();
+    scope.filterNode = scope.audio.createBiquadFilter();
+    scope.volumeNode = scope.audio.createGain();
+    scope.volumeNode.connect(scope.audio.destination);
+    scope.gainNode.connect(scope.filterNode);
+    scope.filterNode.connect(scope.fft);
+    scope.filterNode.connect(scope.wave);
+    // The listening volume sits after the tap, so turning the speaker down does
+    // not empty the plots: the analysis describes the signal, not the knob.
+    scope.filterNode.connect(scope.volumeNode);
+    // The automatic level listens before the filter, so a low pass cannot fool
+    // it into cranking the gain back up and hiding the very dip it created.
+    scope.agc = scope.audio.createAnalyser();
+    scope.agc.fftSize = 1024;
+    scope.gainNode.connect(scope.agc);
     scope.fftBytes = new Uint8Array(scope.fft.frequencyBinCount);
     scope.waveBytes = new Uint8Array(scope.wave.fftSize);
+    scope.agcBytes = new Uint8Array(scope.agc.fftSize);
+    applyAudioSettings();
     return true;
   } catch {
     scope.audio = null;
     scope.fft = null;
     scope.wave = null;
+    scope.agc = null;
+    scope.gainNode = null;
+    scope.filterNode = null;
+    scope.volumeNode = null;
     return false;
   }
 }
 
-function drawSpectrogram(peak) {
+/* -------------------------------------------------------------- audio pump */
+
+// A media element keeps about half a second of audio in hand to ride out
+// network jitter (measured on a loopback mock: 522-755 ms, and a Wi-Fi link
+// makes it worse), so the plots describe a moment that is already gone. So the
+// panel pumps the WAV itself: read the bytes, turn PCM16 into samples and
+// schedule them on the audio clock with a reserve we choose.
+//
+// The reserve is the delay: 180 ms is safe everywhere but visible, 90 ms is
+// nearly instant and only survives a link that delivers on time. So it is not a
+// constant any more — the pump starts at the fast end, grows by 50 ms every time
+// a block arrives too late to play, and creeps back down while nothing is late.
+// A good link settles near 90 ms, a flaky one finds its own floor by itself.
+const PUMP_RESERVE_FAST = 0.09;
+const PUMP_RESERVE_SLOW = 0.45;
+const PUMP_RESERVE_STEP_UP = 0.05;
+const PUMP_RESERVE_STEP_DOWN = 0.01;
+const PUMP_CALM_MS = 10000;
+const PUMP_BLOCK_MS = 60;
+const PUMP_MAX_BEHIND = 1.5;
+
+const audioPump = {
+  gen: 0,
+  abort: null,
+  next: 0,
+  resyncs: 0,
+  blocks: 0,
+  reserve: PUMP_RESERVE_FAST,
+  lastResync: 0,
+  lastDownAdjust: 0,
+  mode: '',      // 'pump' while we feed the graph ourselves, 'element' after a fallback
+};
+
+// A block that could not be played on time is the one honest signal that the
+// reserve is too small for this link.
+function pumpLate() {
+  audioPump.resyncs += 1;
+  audioPump.lastResync = performance.now();
+  audioPump.lastDownAdjust = audioPump.lastResync;
+  audioPump.reserve = Math.min(PUMP_RESERVE_SLOW, audioPump.reserve + PUMP_RESERVE_STEP_UP);
+}
+
+// Quiet for a while? Try a little less reserve, slowly, so a link that had one
+// bad minute does not stay slow for the rest of the mission.
+function pumpRelax(now) {
+  if (now - audioPump.lastResync < PUMP_CALM_MS) return;
+  if (now - audioPump.lastDownAdjust < PUMP_CALM_MS) return;
+  audioPump.lastDownAdjust = now;
+  audioPump.reserve = Math.max(PUMP_RESERVE_FAST, audioPump.reserve - PUMP_RESERVE_STEP_DOWN);
+}
+
+function readU16(bytes, at) { return bytes[at] | (bytes[at + 1] << 8); }
+function readU32(bytes, at) {
+  return (bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24)) >>> 0;
+}
+function ascii(bytes, at, length) {
+  let out = '';
+  for (let i = 0; i < length; i += 1) out += String.fromCharCode(bytes[at + i]);
+  return out;
+}
+
+// Walks the RIFF chunks the way a decoder does, but only as far as the sample
+// format. An endless WAV usually lies about its sizes (0xFFFFFFFF), so the
+// "data" chunk is read as "everything from here on".
+function parseWavHead(bytes) {
+  if (bytes.length < 12 || ascii(bytes, 0, 4) !== 'RIFF' || ascii(bytes, 8, 4) !== 'WAVE') return null;
+  let p = 12;
+  let fmt = null;
+  while (p + 8 <= bytes.length) {
+    const id = ascii(bytes, p, 4);
+    const size = readU32(bytes, p + 4);
+    if (id === 'fmt ') {
+      if (p + 24 > bytes.length) return null;
+      fmt = {
+        code: readU16(bytes, p + 8),
+        channels: readU16(bytes, p + 10),
+        rate: readU32(bytes, p + 12),
+        bits: readU16(bytes, p + 22),
+      };
+      p += 8 + size + (size & 1);
+      continue;
+    }
+    if (id === 'data') return fmt ? { fmt, dataAt: p + 8 } : null;
+    p += 8 + size + (size & 1);
+  }
+  return null;
+}
+
+// One scheduled block: bytes -> AudioBuffer -> the same gain node the element
+// used to feed. Sources are one-shot; the graph releases each one as it ends.
+function scheduleBlock(bytes, fmt) {
+  const ac = scope.audio;
+  const frameBytes = (fmt.bits / 8) * fmt.channels;
+  const frames = Math.floor(bytes.length / frameBytes);
+  if (!frames) return;
+  const buffer = ac.createBuffer(1, frames, fmt.rate);
+  const out = buffer.getChannelData(0);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i < frames; i += 1) {
+    let sum = 0;
+    for (let c = 0; c < fmt.channels; c += 1) {
+      sum += view.getInt16(i * frameBytes + c * 2, true) / 32768;
+    }
+    out[i] = sum / fmt.channels;
+  }
+  const src = ac.createBufferSource();
+  src.buffer = buffer;
+  src.connect(scope.gainNode);
+  const now = ac.currentTime;
+  // A late block (network hiccup) cannot be played in the past, so the clock
+  // jumps back to live instead of drifting further behind with every hiccup.
+  if (audioPump.next < now + 0.02) {
+    pumpLate();
+    audioPump.next = now + audioPump.reserve;
+  }
+  src.start(audioPump.next);
+  audioPump.next += buffer.duration;
+  audioPump.blocks += 1;
+}
+
+async function pumpAudio(url) {
+  const ctrl = new AbortController();
+  audioPump.abort = ctrl;
+  const gen = audioPump.gen;
+  const res = await fetch(url, { mode: 'cors', cache: 'no-store', signal: ctrl.signal });
+  if (!res.ok || !res.body) throw new Error(`audio ${res.status}`);
+  const reader = res.body.getReader();
+
+  let head = new Uint8Array(0);
+  let parsed = null;
+  while (!parsed) {
+    const { value, done } = await reader.read();
+    if (done) throw new Error('audio ended before its header');
+    const merged = new Uint8Array(head.length + value.length);
+    merged.set(head);
+    merged.set(value, head.length);
+    head = merged;
+    parsed = parseWavHead(head);
+    if (!parsed && head.length > 65536) throw new Error('no wav header');
+  }
+  const { fmt } = parsed;
+  if (fmt.code !== 1 || fmt.bits !== 16 || !fmt.rate || fmt.channels < 1 || fmt.channels > 2) {
+    throw new Error(`unsupported wav ${fmt.code}/${fmt.bits}/${fmt.channels}`);
+  }
+  const blockBytes = Math.round((fmt.rate * PUMP_BLOCK_MS) / 1000) * (fmt.bits / 8) * fmt.channels;
+  audioPump.reserve = PUMP_RESERVE_FAST;
+  audioPump.lastResync = 0;
+  audioPump.lastDownAdjust = 0;
+  audioPump.next = scope.audio.currentTime + audioPump.reserve;
+  audioPump.blocks = 0;
+  audioPump.resyncs = 0;
+  // The loop outlives this call by design — it runs until the stream ends or
+  // stopPump() aborts it, so it is started and forgotten rather than awaited.
+  pumpLoop(reader, fmt, gen, head.subarray(parsed.dataAt), blockBytes).catch(() => {});
+}
+
+async function pumpLoop(reader, fmt, gen, carry, blockBytes) {
+  let pending = carry;
+  while (audioPump.gen === gen) {
+    while (pending.length >= blockBytes) {
+      scheduleBlock(pending.subarray(0, blockBytes), fmt);
+      pending = pending.subarray(blockBytes);
+    }
+    const { value, done } = await reader.read();
+    if (done) break;
+    const merged = new Uint8Array(pending.length + value.length);
+    merged.set(pending);
+    merged.set(value, pending.length);
+    pending = merged;
+    // A router buffer that flushes at once must not turn into a queue of stale
+    // audio: keep the newest two blocks and jump the clock back to live.
+    if (audioPump.next - scope.audio.currentTime > PUMP_MAX_BEHIND) {
+      const keep = blockBytes * 2;
+      if (pending.length > keep) pending = pending.subarray(pending.length - keep);
+      pumpLate();
+      audioPump.next = scope.audio.currentTime + audioPump.reserve;
+    }
+    pumpRelax(performance.now());
+  }
+}
+
+function stopPump() {
+  audioPump.gen += 1;
+  if (audioPump.abort) audioPump.abort.abort();
+  audioPump.abort = null;
+  audioPump.next = 0;
+}
+
+// Start the sound: our own pump when the camera speaks plain PCM WAV, the
+// element when it does not (another encoder, or a proxy rewriting the stream).
+async function startAudioStream() {
+  stopPump();
+  try {
+    await pumpAudio(camAudioUrl());
+    audioPump.mode = 'pump';
+    return true;
+  } catch {
+    stopPump();
+    audioPump.mode = 'element';
+    if (scope.audio && !scope.source) {
+      try {
+        scope.source = scope.audio.createMediaElementSource(els.audio);
+        scope.source.connect(scope.gainNode);
+      } catch {
+        return false;
+      }
+    }
+    const audio = els.audio;
+    if (audio.src !== camAudioUrl()) audio.src = camAudioUrl();
+    if (audio.ended) audio.currentTime = 0;
+    applyVolume();
+    try {
+      await audio.play();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function drawSpectrogram() {
   const ctx = scope.imageCtx;
   const canvas = ctx.canvas;
   const w = canvas.width;
@@ -2615,21 +3392,20 @@ function drawSpectrogram(peak) {
   if (w < 2 || h < 2) return;
 
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(canvas, -1, 0);
-  if (!scope.column || scope.column.height !== h) scope.column = ctx.createImageData(1, h);
+  ctx.drawImage(canvas, -1, 0);  if (!scope.column || scope.column.height !== h) scope.column = ctx.createImageData(1, h);
   const column = scope.column;
   const lut = scopePalette();
   const bins = scope.fft.frequencyBinCount;
   const nyquist = scope.audio.sampleRate / 2;
 
-  // Levels relative to the loudest bin of the frame: quiet frames stay dark,
-  // speech fills the palette instead of pinning it to the top.
-  const loudest = Math.max(24, peak);
+  // The brightness is the level itself, straight from the fixed decibel window
+  // of the analyser: the same sound is equally bright in every column, so the
+  // picture can be compared across seconds and the gain knob visibly lifts it.
   for (let y = 0; y < h; y += 1) {
     const hz = SCOPE_MIN_HZ * (SCOPE_MAX_HZ / SCOPE_MIN_HZ) ** (1 - y / (h - 1));
     const bin = Math.min(bins - 1, Math.round((hz / nyquist) * bins));
-    const level = Math.min(1, scope.fftBytes[bin] / loudest);
-    const p = Math.round(255 * Math.max(0, (level - 0.18) / 0.82) ** 0.75) * 3;
+    const level = scope.fftBytes[bin] / 255;
+    const p = Math.round(255 * Math.max(0, (level - 0.16) / 0.84) ** 0.8) * 3;
     const i = y * 4;
     column.data[i] = lut[p];
     column.data[i + 1] = lut[p + 1];
@@ -2655,7 +3431,7 @@ function drawSpectrogram(peak) {
   }
 }
 
-function drawSpectrum(gain) {
+function drawSpectrum() {
   const ctx = scope.fftCtx;
   const w = ctx.canvas.width;
   const h = ctx.canvas.height;
@@ -2687,7 +3463,7 @@ function drawSpectrum(gain) {
     const b1 = Math.max(b0 + 1, Math.min(bins, Math.ceil((f1 / nyquist) * bins)));
     let peak = 0;
     for (let b = b0; b < b1; b += 1) if (scope.fftBytes[b] > peak) peak = scope.fftBytes[b];
-    const level = Math.min(1, (peak * gain) / 255) ** 0.8;
+    const level = peak / 255;
     points.push(base - 1 - level * (base - 9));
   }
 
@@ -2729,6 +3505,44 @@ function drawSpectrum(gain) {
     ctx.fillText(t('scope.high'), w - 4, h - 3);
     ctx.textAlign = 'left';
   }
+
+  drawFilterCurve(ctx, w, base);
+}
+
+// The filter drawn on top of the spectrum, from the node's own coefficients.
+// It shares the bars' vertical scale: 0 dB (nothing cut) sits exactly at the
+// top where the loudest bar ends, and -80 dB touches the floor, so the dashed
+// line really does show which bars it is pushing down. Seeing the curve move
+// while the bars disappear behind it is the whole lesson.
+function drawFilterCurve(ctx, w, base) {
+  const node = scope.filterNode;
+  if (!node || audioSettings.filter === 'allpass' || w < 8) return;
+  const points = 96;
+  const freqs = new Float32Array(points);
+  const mag = new Float32Array(points);
+  const phase = new Float32Array(points);
+  for (let i = 0; i < points; i += 1) {
+    freqs[i] = AUDIO_FMIN * (AUDIO_FMAX / AUDIO_FMIN) ** (i / (points - 1));
+  }
+  try {
+    node.getFrequencyResponse(freqs, mag, phase);
+  } catch {
+    return;
+  }
+  const yOf = (db) => base - 1 - (clamp(db, -80, 0) / 80) * (base - 9);
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < points; i += 1) {
+    const x = (i / (points - 1)) * (w - 1);
+    const db = 20 * Math.log10(Math.max(1e-6, mag[i]));
+    if (i === 0) ctx.moveTo(x, yOf(db));
+    else ctx.lineTo(x, yOf(db));
+  }
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = 'rgba(232, 140, 80, 0.95)';
+  ctx.lineWidth = Math.max(1, window.devicePixelRatio > 1 ? 1.5 : 1);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawOscillogram() {
@@ -2747,6 +3561,8 @@ function drawOscillogram() {
 
   const data = scope.waveBytes;
   const n = data.length;
+  // Trigger on the first rising zero crossing, so a steady tone stands still
+  // instead of sliding sideways from frame to frame.
   let start = 0;
   for (let i = 1; i < n >> 1; i += 1) {
     if (data[i - 1] < 128 && data[i] >= 128) {
@@ -2755,60 +3571,331 @@ function drawOscillogram() {
     }
   }
 
-  // Auto-scale to the frame's peak so a quiet microphone still shows a trace;
-  // the floor keeps silence flat instead of blowing up the noise.
-  let peak = 0;
-  for (let i = start; i < n; i += 1) {
-    const swing = Math.abs(data[i] - 128);
-    if (swing > peak) peak = swing;
+  // The height is absolute: 255 is the loudest level the converter can report,
+  // so a tall wave really is a loud sound, and the gain slider or a filter
+  // changes the height the same way it changes what you hear.
+  const mid = h / 2;
+  const yOf = (value) => mid - ((value - 128) / 128) * (mid - 4);
+  const span = Math.max(1, n - start);
+  // One column of pixels covers several samples; drawing just one of them would
+  // alias a high tone into a slow phantom wobble, so each column shows the whole
+  // range it covers, the way a real scope does.
+  const upper = new Float32Array(w);
+  const lower = new Float32Array(w);
+  for (let x = 0; x < w; x += 1) {
+    const from = start + Math.floor((x / w) * span);
+    const to = Math.min(n, Math.max(from + 1, start + Math.floor(((x + 1) / w) * span)));
+    let lo = 255;
+    let hi = 0;
+    for (let i = from; i < to; i += 1) {
+      if (data[i] < lo) lo = data[i];
+      if (data[i] > hi) hi = data[i];
+    }
+    if (lo > hi) lo = hi = 128;
+    upper[x] = yOf(hi);
+    lower[x] = yOf(lo);
   }
-  const scale = (h / 2 - 4) / Math.max(26, peak);
 
   ctx.beginPath();
-  const span = n - start;
+  ctx.moveTo(0, lower[0]);
+  for (let x = 1; x < w; x += 1) ctx.lineTo(x, lower[x]);
+  for (let x = w - 1; x >= 0; x -= 1) ctx.lineTo(x, upper[x]);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(224, 122, 63, 0.22)';
+  ctx.fill();
+
+  ctx.beginPath();
   for (let x = 0; x < w; x += 1) {
-    const sample = data[start + Math.floor((x / w) * span)] - 128;
-    const y = h / 2 - sample * scale;
-    if (x === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+    if (x === 0) ctx.moveTo(x, upper[x]);
+    else ctx.lineTo(x, upper[x]);
   }
   ctx.strokeStyle = 'rgba(240, 169, 110, 0.9)';
   ctx.lineWidth = Math.max(1, window.devicePixelRatio > 1 ? 1.5 : 1);
   ctx.stroke();
 }
 
-function drawScope() {
+function drawScope(now = performance.now()) {
   if (!scope.fft || !scope.imageCtx || document.hidden) return;
   scope.fft.getByteFrequencyData(scope.fftBytes);
   scope.wave.getByteTimeDomainData(scope.waveBytes);
 
-  // Speech is quiet next to the analyser's fixed decibel range, so scale each
-  // frame by its own loudest bin inside the displayed band. Silence still
-  // bottoms out because the floor keeps the gain from exploding.
-  const bins = scope.fft.frequencyBinCount;
-  const nyquist = scope.audio.sampleRate / 2;
-  const topBin = Math.min(bins - 1, Math.round((SCOPE_MAX_HZ / nyquist) * bins));
-  let peak = 0;
-  for (let b = 3; b <= topBin; b += 1) if (scope.fftBytes[b] > peak) peak = scope.fftBytes[b];
-  const gain = 205 / Math.max(110, peak);
+  if (audioSettings.gainMode === 'auto') autoGainTick();
 
-  drawSpectrogram(peak);
-  drawSpectrum(gain);
+  const columnMs = 1000 / SCOPE_FPS;
+  const since = now - (scope.timer ? scope.timer.lastColumn : 0);
+  if (!scope.timer || since >= columnMs) {
+    if (scope.timer) scope.timer.lastColumn = now;
+    drawSpectrogram();
+  }
+  drawSpectrum();
   drawOscillogram();
 }
 
+/* ------------------------------------------------------------ audio knobs */
+
+// The sound card is a toy box: gain (auto or by hand) and one biquad that can
+// be a low pass, a high pass or a band pass. Everything runs in the browser, so
+// the plots and the speaker hear exactly the same filtered signal.
+const AUDIO_FMIN = SCOPE_MIN_HZ;
+const AUDIO_FMAX = SCOPE_MAX_HZ;
+const AUDIO_DEFAULTS = { gainMode: 'auto', gainDb: 0, filter: 'allpass', cutoff: 500, width: 50 };
+const audioSettings = { ...AUDIO_DEFAULTS, ...(store.get('audio.set', {}) || {}) };
+
+const cutoffFromSlider = (v) => AUDIO_FMIN * (AUDIO_FMAX / AUDIO_FMIN) ** (clamp(v, 0, 1000) / 1000);
+const widthQ = (v) => 0.7 * (8 / 0.7) ** (1 - clamp(v, 0, 100) / 100);
+const dbToGain = (db) => 10 ** (db / 20);
+
+function fmtHz(hz) {
+  return hz >= 1000 ? `${(hz / 1000).toFixed(1)} kHz` : `${Math.round(hz)} Hz`;
+}
+
+// Frequency of a point on the log axis both plots use.
+function axisFraction(hz) {
+  return Math.log(clamp(hz, AUDIO_FMIN, AUDIO_FMAX) / AUDIO_FMIN) / Math.log(AUDIO_FMAX / AUDIO_FMIN);
+}
+
+// The band the filter keeps, as frequencies. Everything outside it gets shaded
+// on the spectrogram, so the picture says what the ear hears. A band-stop does
+// the opposite — it kills the middle and keeps the sides — and is reported as
+// `notch` so the overlay can shade the hole instead of the surroundings.
+function audioPassBand() {
+  const centre = cutoffFromSlider(audioSettings.cutoff);
+  if (audioSettings.filter === 'lowpass') return { lo: AUDIO_FMIN, hi: centre };
+  if (audioSettings.filter === 'highpass') return { lo: centre, hi: AUDIO_FMAX };
+  if (audioSettings.filter === 'bandpass' || audioSettings.filter === 'bandstop') {
+    const bw = centre / widthQ(audioSettings.width);
+    return {
+      lo: Math.max(AUDIO_FMIN, centre - bw / 2),
+      hi: Math.min(AUDIO_FMAX, centre + bw / 2),
+      notch: audioSettings.filter === 'bandstop',
+    };
+  }
+  return null;
+}
+
+// Volume is a multiplier on the same gain node the automatic level drives, so
+// one knob is the listener's and the other belongs to the analysis — neither
+// cancels the other, and the plots keep showing the signal that comes out.
+function audioVolumeFraction() {
+  return clamp(Number(els.audioVolume ? els.audioVolume.value : 100) / 100, 0, 1);
+}
+
+// The slider sits in the sound panel beside a readout, so the number has to
+// follow the thumb: "70 %" says more to a seven-year-old than a bar length.
+function renderAudioVolume() {
+  if (els.valAudioVolume) els.valAudioVolume.textContent = `${Math.round(audioVolumeFraction() * 100)} %`;
+}
+
+function appliedGainDb() {
+  return audioSettings.gainMode === 'auto' ? scope.autoDb : audioSettings.gainDb;
+}
+
+function applyGain() {
+  if (scope.gainNode) scope.gainNode.gain.value = dbToGain(appliedGainDb());
+}
+
+// The element's own volume is pinned to full while the graph is in charge: in
+// Chrome it scales what a MediaElementSource hands over, so turning the speaker
+// down would empty the plots. Without a graph (no CORS, no analysis) the element
+// is the only volume there is.
+function applyVolume() {
+  if (scope.volumeNode) scope.volumeNode.gain.value = audioVolumeFraction();
+  els.audio.volume = scope.volumeNode ? 1 : audioVolumeFraction();
+  renderAudioVolume();
+}
+
+function applyAudioSettings() {
+  if (scope.filterNode) {
+    // Web Audio calls the band-stop "notch"; everything else keeps its own name.
+    scope.filterNode.type = audioSettings.filter === 'bandstop' ? 'notch' : audioSettings.filter;
+    scope.filterNode.frequency.value = cutoffFromSlider(audioSettings.cutoff);
+    // Low and high pass stay gentle (Butterworth); the two band filters use the
+    // width slider as their Q, which is what makes the band narrow or wide.
+    const bandFilter = audioSettings.filter === 'bandpass' || audioSettings.filter === 'bandstop';
+    scope.filterNode.Q.value = bandFilter ? widthQ(audioSettings.width) : 0.7;
+  }
+  applyGain();
+  applyVolume();
+}
+
+// Auto gain: follow the loudness of the room so a whisper and a shout both land
+// in the middle of the plots. The step is slow on purpose - a gain that chases
+// every syllable turns speech into a pumping mess.
+function autoGainTick() {
+  if (!scope.gainNode || !scope.agc || !scope.agcBytes) return;
+  scope.agc.getByteTimeDomainData(scope.agcBytes);
+  const data = scope.agcBytes;
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    const v = (data[i] - 128) / 128;
+    sum += v * v;
+  }
+  const rms = Math.sqrt(sum / data.length);
+  const target = 0.12;
+  // `wanted` is how many decibels the gain still needs (the level is measured
+  // after the gain, so the error is already relative to what is applied now):
+  // add a little of it each frame and the loop settles where rms == target.
+  // While the room is silent there is nothing to measure, so the gain holds
+  // still instead of winding up to maximum on the noise floor.
+  if (rms >= 0.0005) {
+    const wanted = 20 * Math.log10(target / rms);
+    scope.autoDb = clamp(scope.autoDb + wanted * 0.08, -20, 24);
+    applyGain();
+    if (els.valAudioGain) setGainReadout(scope.autoDb, true);
+  }
+}
+
+// The gain readout, in both languages a child meets here: decibels on the first
+// line and the plain multiplier underneath. +6 dB really is ×2 and −6 dB is
+// ×0.5, so the pair teaches the scale instead of hiding it.
+function fmtTimes(db) {
+  const times = 10 ** (db / 20);
+  const text = times >= 10 ? times.toFixed(1) : times >= 1 ? times.toFixed(1) : times.toFixed(2);
+  // "1.0" reads as "1", "0.50" as "0.5": trailing zeros are noise here.
+  return `×${text.replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1')}`;
+}
+
+function setGainReadout(db, auto) {
+  if (!els.valAudioGain) return;
+  if (!els.gainHead || !els.gainHead.isConnected) {
+    els.valAudioGain.textContent = '';
+    els.gainHead = document.createTextNode('');
+    els.gainTimes = document.createElement('i');
+    els.valAudioGain.append(els.gainHead, els.gainTimes);
+  }
+  const rounded = Math.round(db);
+  const sign = rounded > 0 ? '+' : '';
+  const head = auto ? `auto ${sign}${rounded} dB` : `${sign}${rounded} dB`;
+  if (els.gainHead.nodeValue !== head) els.gainHead.nodeValue = head;
+  const times = fmtTimes(rounded);
+  if (els.gainTimes.textContent !== times) els.gainTimes.textContent = times;
+}
+
+function updateBandOverlay() {
+  const band = audioPassBand();
+  const set = (node, top, height) => {
+    if (!node) return;
+    if (top === null) {
+      node.hidden = true;
+      return;
+    }
+    node.hidden = false;
+    node.style.top = `${top}%`;
+    node.style.height = `${height}%`;
+  };
+  if (!band) {
+    set(els.cutHigh, null, 0);
+    set(els.cutLow, null, 0);
+    return;
+  }
+  const yHi = (1 - axisFraction(band.hi)) * 100;
+  const yLo = (1 - axisFraction(band.lo)) * 100;
+  if (band.notch) {
+    // A band-stop keeps the sides, so the hatch goes over the hole in the middle
+    // instead of around it.
+    set(els.cutHigh, yHi, Math.max(0, yLo - yHi));
+    set(els.cutLow, null, 0);
+    return;
+  }
+  set(els.cutHigh, 0, yHi);        // everything above the pass band
+  set(els.cutLow, yLo, 100 - yLo); // everything below it
+}
+
+function renderAudioSettings() {
+  for (const chip of els.audioGainMode?.querySelectorAll('[data-gain]') || []) {
+    chip.classList.toggle('on', chip.dataset.gain === audioSettings.gainMode);
+  }
+  for (const chip of els.audioFilter?.querySelectorAll('[data-filter]') || []) {
+    chip.classList.toggle('on', chip.dataset.filter === audioSettings.filter);
+  }
+  if (els.audioGain) {
+    els.audioGain.value = String(audioSettings.gainDb);
+    els.audioGain.disabled = audioSettings.gainMode === 'auto';
+  }
+  if (els.valAudioGain) {
+    // dB for the engineer, × for the child: 0 dB is ×1 (nothing changed), +6 dB
+    // is ×2 (twice as loud), −6 dB is ×0.5. Two lines so the slider keeps room.
+    const db = audioSettings.gainMode === 'auto' ? scope.autoDb : audioSettings.gainDb;
+    setGainReadout(db, audioSettings.gainMode === 'auto');
+  }
+  if (els.audioCutoff) els.audioCutoff.value = String(audioSettings.cutoff);
+  if (els.valAudioCutoff) els.valAudioCutoff.textContent = fmtHz(cutoffFromSlider(audioSettings.cutoff));
+  if (els.audioWidth) els.audioWidth.value = String(audioSettings.width);
+  if (els.valAudioWidth) els.valAudioWidth.textContent = widthQ(audioSettings.width).toFixed(1);
+  if (els.rowAudioWidth) {
+    els.rowAudioWidth.hidden = audioSettings.filter !== 'bandpass' && audioSettings.filter !== 'bandstop';
+  }
+  updateBandOverlay();
+}
+
+function saveAudioSettings() {
+  store.set('audio.set', audioSettings);
+  applyAudioSettings();
+  renderAudioSettings();
+}
+
+function setupAudioSettings() {
+  els.audioGainMode?.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-gain]');
+    if (!chip) return;
+    audioSettings.gainMode = chip.dataset.gain;
+    if (audioSettings.gainMode === 'auto' && scope.gainNode) {
+      // Manual gain becomes the starting point of the automatic one: the node
+      // carries volume as well, so the level is kept as its own number.
+      scope.autoDb = audioSettings.gainDb;
+    }
+    saveAudioSettings();
+  });
+
+  els.audioFilter?.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-filter]');
+    if (!chip) return;
+    audioSettings.filter = chip.dataset.filter;
+    saveAudioSettings();
+  });
+
+  els.audioGain?.addEventListener('input', () => {
+    audioSettings.gainDb = Number(els.audioGain.value);
+    audioSettings.gainMode = 'manual';
+    saveAudioSettings();
+  });
+
+  els.audioCutoff?.addEventListener('input', () => {
+    audioSettings.cutoff = Number(els.audioCutoff.value);
+    saveAudioSettings();
+  });
+
+  els.audioWidth?.addEventListener('input', () => {
+    audioSettings.width = Number(els.audioWidth.value);
+    saveAudioSettings();
+  });
+
+  renderAudioSettings();
+}
+
+
+// Frames come from requestAnimationFrame: the bars move with the screen instead
+// of on a 33 ms timer that drifts against it. The spectrogram still scrolls at
+// SCOPE_FPS columns per second, because its horizontal axis is time and a 120 Hz
+// screen must not stretch it.
 function startScope() {
   if (!els.scope || !scope.audio) return;
   if (scope.audio.state === 'suspended') scope.audio.resume().catch(() => {});
   if (scope.timer) return;
   prepareScope();
   els.scope.dataset.state = 'live';
-  scope.timer = setInterval(drawScope, Math.round(1000 / SCOPE_FPS));
-  drawScope();
+  scope.timer = { raf: 0, lastColumn: 0 };
+  const frame = (now) => {
+    if (!scope.timer) return;
+    scope.timer.raf = requestAnimationFrame(frame);
+    drawScope(now);
+  };
+  scope.timer.raf = requestAnimationFrame(frame);
+  drawScope(performance.now());
 }
 
 function stopScope() {
-  if (scope.timer) clearInterval(scope.timer);
+  if (scope.timer && scope.timer.raf) cancelAnimationFrame(scope.timer.raf);
   scope.timer = null;
   if (els.scope) els.scope.dataset.state = 'idle';
   clearScope();
@@ -2816,21 +3903,32 @@ function stopScope() {
 
 /* ------------------------------------------------------------- signal plot */
 
-// One wide plot of the link strength, one sample per second. Driving away from
-// the router shows up as the line sinking into the red band, which is the whole
-// point: a number in decibels says nothing to a ten-year-old.
+// Two links, one plot, one sample per second: the rover's own board and the
+// camera. Driving away from the router shows both lines sinking into the red
+// bands, which is the whole point — a number in decibels says nothing to a
+// child, and now they can see *which* of the two is dropping.
 const SIGNAL_MIN_DBM = -95;
 const SIGNAL_MAX_DBM = -30;
 const SIGNAL_POINTS = 300;        // five minutes of history
 const SIGNAL_SAMPLE_MS = 1000;
+const SIGNAL_SERIES = [
+  { key: 'rover', el: 'sigRover', colour: 'rgba(232, 140, 80, 0.95)' },
+  { key: 'cam', el: 'sigCam', colour: 'rgba(120, 176, 214, 0.95)' },
+];
 
 const signalPlot = {
   ctx: null,
   timer: null,
-  history: [],
+  history: { rover: [], cam: [] },
 };
 
-function signalValue() {
+function signalValue(kind) {
+  if (kind === 'cam') {
+    const cam = state.camTele;
+    if (!cam) return null;
+    const rssi = Number(cam.rssi);
+    return Number.isFinite(rssi) && rssi !== 0 ? rssi : null;
+  }
   const tm = state.telemetry;
   if (state.status !== 'online' || !tm) return null;
   const rssi = Number(tm.rssi);
@@ -2841,6 +3939,51 @@ function signalY(value, top, bottom) {
   const clamped = Math.min(SIGNAL_MAX_DBM, Math.max(SIGNAL_MIN_DBM, value));
   const f = (SIGNAL_MAX_DBM - clamped) / (SIGNAL_MAX_DBM - SIGNAL_MIN_DBM);
   return top + f * (bottom - top);
+}
+
+// Each line is stroked on its own, in its own colour: the bands already say how
+// good the signal is, the colour says which machine it belongs to.
+function strokeSignal(ctx, values, colour, top, bottom, w) {
+  if (values.length < 2) return;
+  // While the buffer fills up the few samples are spread over the whole width;
+  // once it is full the plot becomes a rolling five-minute window.
+  const span = Math.max(2, Math.min(SIGNAL_POINTS, values.length));
+  const step = w / (span - 1);
+  const offset = span - values.length;
+
+  ctx.lineWidth = Math.max(1.4, window.devicePixelRatio > 1 ? 2 : 1.6);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = colour;
+  ctx.beginPath();
+  let open = false;
+  let last = null;
+  values.forEach((value, index) => {
+    if (value === null) {
+      open = false;
+      return;
+    }
+    // Break the line where there was no reading instead of drawing a slope that
+    // never happened.
+    const x = (offset + index) * step;
+    const y = signalY(value, top, bottom);
+    if (!open) {
+      ctx.moveTo(x, y);
+      open = true;
+    } else {
+      ctx.lineTo(x, y);
+    }
+    last = [x, y, value];
+  });
+  ctx.stroke();
+
+  if (last) {
+    const level = signalLevel(last[2]);
+    ctx.beginPath();
+    ctx.arc(last[0], last[1], 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = level ? level.colour : colour;
+    ctx.fill();
+  }
 }
 
 function drawSignalPlot() {
@@ -2861,68 +4004,36 @@ function drawSignalPlot() {
     ctx.fillRect(0, Math.round(y0), w, Math.max(1, Math.round(y1 - y0)));
   }
 
-  const values = signalPlot.history;
-  const current = signalLevel(values[values.length - 1]);
-  if (values.length > 1) {
-    // While the buffer fills up the few samples are spread over the whole
-    // width; once it is full the plot becomes a rolling five-minute window.
-    const span = Math.max(2, Math.min(SIGNAL_POINTS, values.length));
-    const step = w / (span - 1);
-    const offset = span - values.length;
-    const points = [];
-    values.forEach((value, index) => {
-      points.push(value === null ? null : [(offset + index) * step, signalY(value, top, bottom)]);
-    });
-
-    // Break the line where there was no telemetry instead of drawing a slope
-    // that never happened. Each stretch is a subpath, so one stroke draws all.
-    ctx.lineWidth = Math.max(1.4, window.devicePixelRatio > 1 ? 2 : 1.6);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    let open = false;
-    for (const point of points) {
-      if (!point) {
-        open = false;
-        continue;
-      }
-      if (!open) {
-        ctx.moveTo(point[0], point[1]);
-        open = true;
-      } else {
-        ctx.lineTo(point[0], point[1]);
-      }
-    }
-    // The line stays neutral: the coloured bands already say how good the
-    // signal is, and a green line sitting in the red band would only confuse.
-    ctx.strokeStyle = 'rgba(240, 236, 226, 0.9)';
-    ctx.stroke();
-
-    const last = [...points].reverse().find(Boolean);
-    if (last) {
-      ctx.beginPath();
-      ctx.arc(last[0], last[1], 2.8, 0, Math.PI * 2);
-      ctx.fillStyle = current ? current.colour : '#ded9c8';
-      ctx.fill();
-    }
+  for (const series of SIGNAL_SERIES) {
+    strokeSignal(ctx, signalPlot.history[series.key], series.colour, top, bottom, w);
   }
 
   ctx.textBaseline = 'top';
   ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillStyle = 'rgba(120, 140, 160, 0.7)';
   ctx.textAlign = 'left';
-  ctx.fillText(t('signal.strong'), 4, 3);
+  // The ends of the scale use the same words as the bands and the pill, so the
+  // top of the plot and the caption of the line never disagree.
+  ctx.fillText(t('signal.veryGood'), 4, 3);
   ctx.textBaseline = 'bottom';
-  ctx.fillText(t('signal.weak'), 4, h - 3);
+  ctx.fillText(t('signal.veryBad'), 4, h - 3);
+}
+
+function signalLegend(el, value) {
+  if (!el) return;
+  const level = value === null ? null : signalLevel(value);
+  el.textContent = level ? `${t(level.key)} · ${Math.round(value)} dBm` : '—';
+  el.dataset.kind = level ? level.kind : '';
 }
 
 function sampleSignal() {
-  signalPlot.history.push(signalValue());
-  if (signalPlot.history.length > SIGNAL_POINTS) signalPlot.history.shift();
-  const level = signalLevel(signalPlot.history[signalPlot.history.length - 1]);
-  els.capSignal.textContent = level
-    ? `${t('signal.title')} · ${t(level.key)}`
-    : t('signal.title');
+  for (const series of SIGNAL_SERIES) {
+    const history = signalPlot.history[series.key];
+    const value = signalValue(series.key);
+    history.push(value);
+    if (history.length > SIGNAL_POINTS) history.shift();
+    signalLegend(els[series.el], value);
+  }
   if (!document.hidden) drawSignalPlot();
 }
 
@@ -2980,6 +4091,41 @@ function cameraFailed() {
   els.camState.removeAttribute('data-i18n');
   els.snapshotBtn.disabled = !snapshotUrl();
   log(t('log.cameraFail'), 'warn');
+  scheduleCameraRetry();
+}
+
+/* ------------------------------------------------- camera retry and stall */
+
+// A camera that reboots after an update, or after a power blip on the bench,
+// comes back by itself within seconds. The panel therefore keeps trying on a
+// patient, growing beat instead of leaving a dead frame on screen for ever.
+const CAM_RETRY_MIN_MS = 2000;
+const CAM_STALL_MS = 4000;
+
+let camRetryTimer = null;
+let camRetryDelay = CAM_RETRY_MIN_MS;
+
+function scheduleCameraRetry() {
+  if (camRetryTimer || document.hidden) return;
+  if (!state.camWanted) return;         // the operator unlinked the camera
+  camRetryTimer = setTimeout(() => {
+    camRetryTimer = null;
+    if (state.camLive || document.hidden || !state.camWanted) return;
+    log(t('log.cameraRetry'), 'warn');
+    linkCamera(camStreamUrl(), false);
+    camRetryDelay = Math.min(10000, Math.round(camRetryDelay * 1.5));
+  }, camRetryDelay);
+}
+
+// A stream that stops producing frames without closing the socket leaves the
+// last picture frozen on screen, which is worse than an honest "no camera":
+// the operator would drive blind. Every live frame stamps lastFrameMs.
+function watchStreamStall() {
+  if (!state.camLive || !streamWatch.lastFrameMs) return;
+  if (performance.now() - streamWatch.lastFrameMs < CAM_STALL_MS) return;
+  streamWatch.lastFrameMs = 0;
+  log(t('log.cameraStalled'), 'warn');
+  cameraFailed();
 }
 
 /* ------------------------------------------------------------- live video */
@@ -3041,9 +4187,14 @@ async function streamDraw() {
     if (typeof bitmap.close === 'function') bitmap.close();
     streamWatch.frames += 1;
     streamWatch.lastFrameMs = performance.now();
+    // The plots read this very canvas, so they never lag behind the picture.
+    sampleStreamedImage();
     if (!state.camLive) {
       setCamLive(true);
       clearTimeout(camTimer);
+      clearTimeout(camRetryTimer);
+      camRetryTimer = null;
+      camRetryDelay = CAM_RETRY_MIN_MS;
       els.camState.textContent = t('cam.live');
       els.camState.removeAttribute('data-i18n');
       log(t('log.cameraLive'));
@@ -3127,19 +4278,32 @@ function streamSupported() {
 const CAM_VIEW_KEYS = ['brightness', 'contrast', 'saturation', 'sharpness', 'effect'];
 
 function camViewDefaults() {
-  return { preset: 'auto', brightness: 0, contrast: 0, saturation: 0, sharpness: 0, effect: 0, mirror: 0 };
+  // The camera hangs upside down on the mast, and the navcam firmware already
+  // starts with vflip on for that reason. These defaults have to say the same
+  // thing: the panel sends its whole view on every connect, so a `flip: 0` here
+  // would silently turn the world upside down the moment the page loads.
+  return {
+    preset: 'auto', brightness: 0, contrast: 0, saturation: 0, sharpness: 0,
+    effect: 0, mirror: 0, flip: 1, size: 0, zoom: 1,
+  };
 }
 
-function camOrigin() {
-  const url = state.camSrc || camStreamUrl();
+// The stream runs on its own port, 81, while settings, stills, previews and
+// status live on the pages port, 80. A camera that streams somewhere else (a
+// test server, a relay) keeps its own port instead.
+function pageOriginOf(url) {
   try {
     const parsed = new URL(url);
-    // The stream runs on its own port; settings, stills and status live on the
-    // pages port, which is 80.
-    return `${parsed.protocol}//${parsed.hostname}`;
+    if (parsed.port === '81') return `${parsed.protocol}//${parsed.hostname}`;
+    const port = parsed.port && parsed.port !== '80' ? `:${parsed.port}` : '';
+    return `${parsed.protocol}//${parsed.hostname}${port}`;
   } catch {
     return '';
   }
+}
+
+function camOrigin() {
+  return pageOriginOf(state.camSrc || camStreamUrl());
 }
 
 function renderCamView() {
@@ -3156,25 +4320,40 @@ function renderCamView() {
     const out = els[`valCam${key[0].toUpperCase()}${key.slice(1)}`];
     if (out) out.textContent = String(view[key]);
   }
-  if (els.camMirror) els.camMirror.checked = !!view.mirror;
+  if (els.camOrient) {
+    for (const chip of els.camOrient.querySelectorAll('[data-orient]')) {
+      chip.classList.toggle('on', !!view[chip.dataset.orient]);
+    }
+  }
+  if (els.camSize) {
+    for (const chip of els.camSize.querySelectorAll('[data-size]')) {
+      chip.classList.toggle('on', Number(chip.dataset.size) === Number(view.size));
+    }
+  }
+  if (els.camZoom) {
+    // A camera that cannot crop its own window says so in /status; the buttons
+    // then read as unavailable instead of silently doing nothing.
+    const canZoom = state.camZoomOk !== false;
+    for (const chip of els.camZoom.querySelectorAll('[data-zoom]')) {
+      chip.classList.toggle('on', Number(chip.dataset.zoom) === Number(view.zoom));
+      chip.disabled = !canZoom;
+      const chipZoom = Number(chip.dataset.zoom);
+      chip.title = t('camview.zoomChip', { zoom: chipZoom, fov: fovShort(fovAtZoom(chipZoom)) });
+    }
+  }
+  renderFov();
 }
 
 let camViewTimer = null;
-
-function setCamViewState(kind, key) {
-  if (!els.camViewState) return;
-  els.camViewState.dataset.state = kind;
-  els.camViewState.textContent = t(key);
-}
 
 function sendCamView(delay = 150, presetOnly = false) {
   clearTimeout(camViewTimer);
   camViewTimer = setTimeout(async () => {
     const origin = camOrigin();
-    if (!origin) {
-      setCamViewState('local', 'camview.local');
-      return;
-    }
+    // No camera, nothing to send: the values stay in state and in the rover's
+    // config, and go out as soon as a camera answers. The card header already
+    // says the camera is not answering, so no extra note is needed here.
+    if (!origin) return;
     const view = state.camView;
     // A preset click sends only the preset: the camera knows its own bundle and
     // sending the sliders along would immediately overwrite it.
@@ -3182,17 +4361,19 @@ function sendCamView(delay = 150, presetOnly = false) {
       ? `preset=${encodeURIComponent(view.preset)}`
       : `preset=manual`
         + CAM_VIEW_KEYS.map((k) => `&${k}=${encodeURIComponent(view[k])}`).join('')
-        + `&mirror=${view.mirror ? 1 : 0}`;
+        + `&mirror=${view.mirror ? 1 : 0}`
+        + `&flip=${view.flip ? 1 : 0}`
+        + `&size=${encodeURIComponent(view.size)}`
+        + `&zoom=${encodeURIComponent(view.zoom)}`;
     try {
       const res = await fetch(`${origin}/settings?${query}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       const applied = await res.json();
       state.camView = { ...camViewDefaults(), ...applied };
       renderCamView();
-      setCamViewState('ok', 'camview.applied');
       pushConfig();
     } catch {
-      setCamViewState('local', 'camview.local');
+      /* the camera did not take it; the values stay local until it answers */
     }
   }, delay);
 }
@@ -3213,7 +4394,6 @@ async function syncCamView() {
     const applied = await res.json();
     state.camView = { ...camViewDefaults(), ...applied };
     renderCamView();
-    setCamViewState('ok', 'camview.applied');
   } catch {
     /* camera unreachable: keep the last known values */
   }
@@ -3248,10 +4428,36 @@ function setupCamView() {
     });
   }
 
-  if (els.camMirror) {
-    els.camMirror.addEventListener('change', () => {
-      state.camView.mirror = els.camMirror.checked ? 1 : 0;
+  if (els.camOrient) {
+    els.camOrient.addEventListener('click', (event) => {
+      const chip = event.target.closest('[data-orient]');
+      if (!chip) return;
+      const key = chip.dataset.orient;
+      state.camView[key] = state.camView[key] ? 0 : 1;
+      renderCamView();
       sendCamView(0);
+    });
+  }
+
+  if (els.camSize) {
+    els.camSize.addEventListener('click', (event) => {
+      const chip = event.target.closest('[data-size]');
+      if (!chip) return;
+      state.camView.size = Number(chip.dataset.size);
+      renderCamView();
+      sendCamView(0);
+      log(t('log.camSize', { size: t(`camview.size${chip.dataset.size}`) }));
+    });
+  }
+
+  if (els.camZoom) {
+    els.camZoom.addEventListener('click', (event) => {
+      const chip = event.target.closest('[data-zoom]');
+      if (!chip || chip.disabled) return;
+      state.camView.zoom = Number(chip.dataset.zoom);
+      renderCamView();
+      sendCamView(0);
+      log(t('log.camZoom', { zoom: chip.dataset.zoom }));
     });
   }
 
@@ -3266,6 +4472,7 @@ function linkCamera(raw, persist = true) {
   }
 
   state.camSrc = url;
+  state.camWanted = true;
   if (persist) {
     state.camUrl = url;
     store.set('cam.url', raw.trim());
@@ -3334,6 +4541,10 @@ function unlinkCamera() {
   setCamLive(false);
   streamStop();
   state.camUrl = '';
+  state.camWanted = false;
+  clearTimeout(camRetryTimer);
+  camRetryTimer = null;
+  camRetryDelay = CAM_RETRY_MIN_MS;
   store.set('cam.url', '');
   pushConfig();
   els.cam.onload = null;
@@ -3349,6 +4560,7 @@ function unlinkCamera() {
   els.snapshotBtn.disabled = true;
   if (state.audioPlaying) {
     els.audio.pause();
+    stopPump();
     state.audioPlaying = false;
   }
   stopScope();
@@ -3368,6 +4580,12 @@ function sendDriveLoop() {
   const armMode = isArmModeHeld();
   const input = computeInput(armMode);
   state.input = input;
+
+  // A spectator sends nothing that moves anything.
+  if (state.passive) {
+    renderStatus();
+    return;
+  }
 
   const live = state.armed && activeDeadman();
 
@@ -3436,15 +4654,16 @@ function tickUi() {
     updateMonitor(state.pad);
   }
 
-  // Keep the control ownership alive (the rover expires silent owners) and take
-  // control back when a stale panel is still holding it.
+  // Keep the control ownership alive (the rover expires silent owners). A panel
+  // that is only watching never asks again on its own: two panels claiming at
+  // each other would fight over the rover every few seconds.
   if (state.status === 'online') {
     if (now - state.lastHeartbeatMs > 2000) {
       state.lastHeartbeatMs = now;
       send({ type: 'ping', t: now });
     }
-    if (!state.claimed && now > state.claimRetryMs) {
-      send({ type: 'claim' });
+    if (!state.claimed && !state.passive && now > state.claimRetryMs) {
+      claimControl();
       state.claimRetryMs = now + 4000;
     }
   } else {
@@ -3461,12 +4680,18 @@ function setLang(lang, { persist = true, push = true } = {}) {
   monitorCache.axes = -1;
   monitorCache.buttons = -1;
   renderAll();
+  // The zoom chips build their tooltips from a template, so they have to be
+  // rebuilt in the new language or an English panel keeps saying "widzi 62°".
+  renderCamView();
+  renderFov();
   refreshPadUi();
   updateMonitor(state.pad);
   updateAudioState();
   renderDebugLabels();
   if (imgStats.running) drawImgStats();
   if (!state.camLive) els.camEmptyTitle.textContent = t('cam.emptyTitle');
+  // The camera chip is a word, not a number: refresh it in the new language.
+  if (state.camTele) applyCamTelemetry(state.camTele);
   if (push && persist) pushConfig();
 }
 
@@ -3483,7 +4708,7 @@ function setupKeyboard() {
     }
     if (event.code === 'Space') {
       event.preventDefault();
-      toggleStop();
+      emergencyStop();
       return;
     }
     // Y is the panic button: it stops at once, whatever the pad or the panel is
@@ -3563,6 +4788,20 @@ function setupSettings() {
     state.capture = null;
     refreshPadUi();
   });
+
+  // The name other panels see in the hand-over notice. It lives on this device,
+  // not on the rover: each computer keeps its own.
+  if (els.panelName) {
+    els.panelName.placeholder = panelNameGuess();
+    els.panelName.value = String(store.get('panel.name', '') || '');
+    els.panelName.addEventListener('change', () => {
+      const value = els.panelName.value.trim().slice(0, 32);
+      els.panelName.value = value;
+      store.set('panel.name', value);
+      // Tell the rover right away so the other panel's notice shows the new name.
+      if (state.claimed) send({ type: 'hello', name: panelName() });
+    });
+  }
 
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => activateTab(tab.dataset.tab));
@@ -3651,6 +4890,24 @@ function setupActions() {
   els.clear.addEventListener('click', clearFault);
   els.faultClear.addEventListener('click', clearFault);
 
+  // The hand-over notice: take the sticks back, or stop the rover from here.
+  // STOP is allowed from any panel — a spectator that sees something wrong must
+  // not have to win control first.
+  if (els.takeoverClaim) {
+    els.takeoverClaim.addEventListener('click', () => {
+      els.takeoverClaim.disabled = true;
+      setTimeout(() => { els.takeoverClaim.disabled = false; }, 1200);
+      claimControl();
+    });
+  }
+  if (els.takeoverStop) {
+    els.takeoverStop.addEventListener('click', () => {
+      // No local log line: the rover's own ack and fault frames arrive in a
+      // moment and say the same thing once.
+      send({ type: 'stop' });
+    });
+  }
+
   for (const chip of els.lightChips) {
     chip.addEventListener('click', () => toggleLight(chip.dataset.light));
   }
@@ -3667,6 +4924,7 @@ function setupActions() {
     if (state.audioUrl !== previousAudio) {
       els.audio.pause();
       els.audio.removeAttribute('src');
+      stopPump();
       state.audioPlaying = false;
       stopScope();
     }
@@ -3691,9 +4949,16 @@ function setupActions() {
   els.camSetup.addEventListener('click', () => openSettings('camera'));
 
   els.snapshotBtn.addEventListener('click', takeSnapshot);
-  els.audioBtn.addEventListener('click', toggleAudio);
+  els.audioBtn.addEventListener('click', () => {
+    // The click is also the operator's answer to "do you want sound at all?".
+    const wantSound = !state.audioPlaying;
+    state.audioWanted = wantSound;
+    state.audioFailures = 0;
+    store.set('cam.audioOn', wantSound);
+    toggleAudio();
+  });
   els.audioVolume.addEventListener('input', () => {
-    els.audio.volume = Number(els.audioVolume.value) / 100;
+    applyVolume();
     store.set('cam.volume', Number(els.audioVolume.value));
   });
   els.audio.addEventListener('ended', () => {
@@ -3765,6 +5030,8 @@ function boot() {
   refreshPadUi();
   syncSliders();
   setupCamView();
+  setupCameraFov();
+  setupAudioSettings();
   renderAll();
 
   if (state.camUrl) els.camAddr.value = state.camUrl;
@@ -3775,7 +5042,8 @@ function boot() {
   els.camSnapshot.placeholder = autoCamUrl('still');
   els.camAudioUrl.placeholder = autoCamUrl('audio');
   els.audioVolume.value = String(store.get('cam.volume', 70));
-  els.audio.volume = Number(els.audioVolume.value) / 100;
+  renderAudioVolume();
+  els.audio.volume = 1;
   els.snapshotBtn.disabled = !camStillUrl();
   updateAudioState();
   log(t('log.ready'));
@@ -3783,10 +5051,24 @@ function boot() {
   else log(t('log.noAddress'), 'warn');
   // The camera is a device of its own: link it whether or not a rover answered.
   if (!state.camLive) linkCamera(camStreamUrl(), false);
+  startCamTelemetry();
 
   setInterval(pollPad, 16);
   setInterval(sendDriveLoop, SEND_PERIOD_MS);
   setInterval(tickUi, UI_PERIOD_MS);
+  // Two watchdogs, one beat: a silent socket is not a link, and a frozen frame
+  // is not a picture. Both are cheap checks on state that is already updated.
+  setInterval(() => {
+    if (state.status === 'online' && Date.now() - state.lastTelemetryMs > LINK_SILENCE_MS) {
+      log(t('log.linkSilent'), 'warn');
+      state.status = 'offline';
+      state.claimed = false;
+      renderAll();
+      connect(state.host);
+      return;
+    }
+    watchStreamStall();
+  }, 1000);
 }
 
 boot();

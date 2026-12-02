@@ -6,9 +6,19 @@
 
 **Small rover. Big curiosity.**
 
-ARTURION-X1 is an experimental Mars-inspired rover built by father and son (Artur). It combines 3D-printed mechanisms, a plywood chassis, ESP32 microcontrollers and a browser-based mission control station into an affordable, modular educational robotics platform.
+ARTURION-X1 is an experimental Mars-inspired rover built by a father and his seven-year-old son, Artur. It combines 3D-printed mechanisms, a plywood chassis, ESP32 microcontrollers and a browser-based mission control station into an affordable, modular educational robotics platform.
 
 ARTURION stands for **Advanced Robotic Terrain Unit for Remote Inspection, Observation and Navigation**. X1 denotes the first experimental platform.
+
+## Why it exists
+
+Artur was seven when we started, and the idea was never to build the best rover
+anyone has ever seen. It was to have a good time together and to learn something
+at every step: wheels, gears, motors, current, radio, code. That is also why we
+gave each other room to get it wrong — a measurement that turns out to be wrong, a
+part that does not fit, an idea that looks silly an hour later. Nobody gets told
+off for a mistake here: a mistake that is found, understood and written down
+teaches more than a plan that happened to work, and this repository carries both.
 
 ## Project status
 
@@ -103,8 +113,34 @@ the drive, the camera pan/tilt sliders, the arm sliders and the log on the left,
 the image-and-sound card in the middle, and the rover drawings with telemetry on
 the right. The camera card also takes snapshots and plays the module's audio stream,
 and holds a small picture column next to the frame: five presets (auto, night, dark,
-sun, manual), four sliders, seven colour filters and a mirror switch, so the picture
-can be set up from the panel instead of a reflash.
+sun, manual), four sliders, seven colour-filter chips, two more chips that toggle the
+picture's orientation (mirror and upside down), and a stream group with three sizes
+(low, medium, high - low by default) and 1x-3x digital zoom done inside the camera
+sensor, so the picture
+can be set up from the panel instead of a reflash. The card header next to the
+picture state shows the stream's frames per second and its real pixel size, and the
+shutter is the first button in the picture panel itself, above the presets, saving a
+snapshot at the camera's full 1600x1200.
+Above the frame two plots describe the picture itself — a brightness histogram and a
+motion trace — and the card above them plots the signal strength of both radios. Beside
+the three audio plots, in the same shape as the picture card above them — plots stacked in
+the left column, one under another, and the sound panel on the right — sit the sound
+switch (on by default) and the listening volume, then the gain and filter controls, all
+drawn on one fixed decibel
+scale, so a quieter room really is a
+dimmer picture and the gain knob visibly lifts it. The gain is auto or manual −20…+24 dB
+and is printed twice, in decibels and as the plain multiplier (+6 dB is ×2), while one
+filter — low-pass, high-pass, band-pass or band-stop — draws its own response curve over
+the spectrum and shades what it removes on the spectrogram. The gain and the filter are
+computed by the browser, on the sound it plays, so the picture and the speaker always agree
+and the camera's processor has nothing to do but send the microphone's raw signal. Every number carries the unit
+it was measured in: dBm for signal, dB and × for gain, Hz and kHz for frequency, kl./s for
+frame rate, °C for the chip, percent of the picture for brightness and motion.
+Only one panel drives: a second one on the same rover takes the sticks when it
+connects, and every other panel gets a full-page notice naming the holder with a
+"Przejmij sterowanie" button - and stops polling the camera and lets go of the
+video and sound, so a spectator never takes the camera from the panel that is
+driving. An emergency STOP works from every panel.
 On the picture itself the brand, camera pose, camera label and clock sit on small dark
 plates with an accent hairline, so they stay readable on a bright sky or a white sheet -
 on screen and in saved snapshots alike.
@@ -133,10 +169,10 @@ It serves the panel directly:
 | Address | What it returns |
 |---|---|
 | `:81/stream` | MJPEG 640×480, paced to 18 fps |
-| `:80/capture` | one JPEG still |
+| `:80/capture` | one JPEG still at 1600×1200, whatever the stream size |
 | `:82/audio.wav` | endless WAV, 16 kHz mono from the PDM microphones |
 | `:80/status` | firmware, address, RSSI, fps, microphone level |
-| `:80/settings` | picture settings: presets, brightness, contrast, saturation, sharpness, colour effect, mirror, flip |
+| `:80/settings` | picture settings: presets, brightness, contrast, saturation, sharpness, colour effect, mirror, flip, stream size, zoom |
 
 The camera picks its own network: it tries the home Wi-Fi for 12 seconds and
 falls back to the rover's access point at `192.168.4.2`. At home the panel finds

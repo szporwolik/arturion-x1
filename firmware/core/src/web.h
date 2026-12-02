@@ -12,7 +12,11 @@
 //
 // Protocol (JSON over WebSocket, port WS_PORT):
 //   client -> rover : hello, claim, release, arm, drive, stop, servo, light, ping
-//   rover -> client : hello, claimed, ack, error, pong, telemetry (10 Hz)
+//   rover -> client : hello, claimed, owner, ack, error, pong, telemetry (10 Hz)
+//
+// Control: exactly one panel holds the sticks. The newest panel takes it when it
+// connects, so a child who just opened the page can drive; every other panel is
+// told who has it (`owner`) and shows a full-page hand-over notice.
 class WebController {
  public:
   explicit WebController(Drive& drive);
@@ -30,10 +34,14 @@ class WebController {
   void onWsEvent(uint8_t client, WStype_t type, uint8_t* payload, size_t length);
   void handleCommand(uint8_t client, const char* type, JsonVariantConst doc);
   void broadcastTelemetry();
+  void sendEveryone(String& out);
   void updateDrive();
   void stopAll(const char* reason);
   void sendError(uint8_t client, const char* message);
   void sendAck(uint8_t client, const char* what);
+  void grantControl(uint8_t client, const char* why);
+  void tellOthersWhoHasControl(uint8_t newOwner);
+  uint8_t newestClient(uint8_t exceptClient);
   String mimeFor(const String& path) const;
 
   Drive& drive_;
@@ -48,6 +56,11 @@ class WebController {
 
   uint8_t controlOwner_ = 255;  // 255 = nobody
   uint32_t ownerSeenMs_ = 0;    // last message from the owner, for stale detection
+  // Who the other panels are, so the hand-over notice can name the one that has
+  // control instead of saying "somebody".
+  String clientIp_[WEBSOCKETS_SERVER_CLIENT_MAX];
+  String clientName_[WEBSOCKETS_SERVER_CLIENT_MAX];
+  uint32_t clientConnectMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
   // Telemetry is pushed, not polled. A client that stops talking (frozen tab,
   // sleeping laptop) is also a client that stops reading, and a blocking write
   // to it stalls this whole loop - so remember when each one last spoke and

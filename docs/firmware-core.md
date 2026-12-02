@@ -124,21 +124,35 @@ The panel is served by the core and works without any installation:
 - **Language switch (PL / EN)** in the top bar. Polish is the default; the
   choice is remembered per browser.
 - **Status pills**: LINK (is the panel talking to the rover, tooltip shows the
-  address), SIGNAL and PAD, plus a one-line status strip with the current state
-  and, on its right, a permanent motor indicator: green `silniki wyłączone`
-  while nothing is unlocked, red `silniki aktywne` while a shoulder button has
-  them open. SIGNAL speaks in words, not decibels —
-  `bardzo dobry` (≥ −55 dBm), `dobry` (≥ −65), `średni` (≥ −75), `zły` (≥ −85),
-  `bardzo zły` below that — and both the dot and the text take the colour of the
-  step; the dBm value stays in the tooltip and in the telemetry card. Network
-  name, drive armed state and uptime live in the telemetry card instead, so the
-  header stays short.
-- **Signal plot**: one wide plot just under the snapshot/sound buttons, above
-  the audio scope, sampled once a second (five-minute rolling window) from the
-  rover's telemetry. The background is banded with the same five colours, so
-  driving away from the router shows the line sinking into the red band; a gap
-  means telemetry was missing, not that the link jumped. It is the one plot that
-  works with no camera and no microphone, so it sits where it is visible.
+  address) and PAD, plus a one-line status strip with the current state and, on
+  its right, a permanent motor indicator: green `silniki wyłączone` while
+  nothing is unlocked, red `silniki aktywne` while a shoulder button has them
+  open. The signal pill is gone: strength is read from the `Łączność` card and
+  the telemetry rows, so the header keeps only what has no other home. Network
+  name, drive armed state and uptime live in the telemetry card instead.
+- **Link card (`Łączność`)**: the card above the image holds one wide plot — one
+  sample a second (five-minute rolling window) for both links — the rover in
+  accent orange, the camera in cool blue — with the level word and dBm beside
+  each line (`Łazik`, `Kamera`; the same names the telemetry card uses).
+  The background is banded with the same five colours (`bardzo dobry` ≥ −55 dBm,
+  `dobry` ≥ −65, `średni` ≥ −75, `zły` ≥ −85, `bardzo zły` below), and both ends
+  of the axis are labelled with the same two extreme words, so the top of the
+  plot and the caption of the line never disagree; driving
+  away from the router shows the lines sinking into the red band; a gap means
+  that device was silent, not that the link jumped. The telemetry row is called
+  `Sygnał`, not `Zasięg`: RSSI is received power in dBm, not a distance.
+- **Picture plots**: the brightness histogram and the motion trace moved out of
+  the link card and sit inside the image-and-sound card, directly above the
+  picture — they describe what the camera sees, so they belong with it, and the
+  link card keeps only what is about the radio. They are fed **from the canvas
+  the video is already drawn on**: every 150 ms the last decoded frame is copied
+  into a 64×48 scratch canvas and sampled, so a plot follows the picture with one
+  frame of delay and costs no request at all (measured: 6 samples/s with a live
+  stream and exactly one still request per session). Without a live canvas they
+  fall back to a once-a-second poll of the camera's `/preview`, which returns the
+  current streaming frame without reopening the camera — `/capture` would freeze
+  the video for a second, so it is never used for this. Motion is normalised to a
+  350 ms reference interval, so the number means the same at any sampling rate.
 - **Simulation marker**: whenever the panel is not talking to the rover (no
   address, connecting, or link lost) the whole viewport gets a yellow frame and
   a `TRYB SYMULACJI` strip above the header, because every number on screen and
@@ -203,6 +217,21 @@ The panel is served by the core and works without any installation:
 - **The frame is 4:3 and fills the card**: the video box keeps the camera's own
   640×480 shape, so the picture is not letterboxed and no space is spent on
   black bars.
+- **How the card reflows**: the picture and its settings column sit side by side
+  while the card is wide enough, and stack when it is not — but the switch is a
+  viewport media query, so it has to follow the page grid rather than taste.
+  Three states: above 1320 px three page columns leave the middle one narrow, so
+  the picture goes full width of the card with the settings in a multi-column
+  grid underneath; between 1320 and 1240 the middle column spans the page and the
+  settings column comes back beside the picture; below 1240 the same wide card
+  keeps them side by side, and below 820 the card is a phone, so it stacks again.
+  The picture is capped at 54vh tall and its width is tied to that cap
+  (`min(100%, 72vh)` = 54vh × 4/3), so it is exactly 4:3 — without that the
+  aspect ratio would shrink the width once the height hit the cap and leave a
+  hole beside the picture. The only exception is a phone narrower than 320 px,
+  where the 240 px minimum height wins and the video is pillarboxed a little.
+  Card headers wrap instead of clipping their tags
+  (frames per second, camera state) on a narrow screen.
 - **The stream is pumped, not an `<img>`**: the panel reads the MJPEG response
   with `fetch()`, cuts it into frames on the boundary marker and hands each one
   to `createImageBitmap()` and a canvas. A frame that arrives while the previous
@@ -212,22 +241,72 @@ The panel is served by the core and works without any installation:
   which is what feeds the snapshot button and the two image plots.
 - **Picture controls beside the frame**: a narrow column on the right of the
   video holds five presets (`Auto`, `Noc`, `Ciemno`, `Słońce`, `Ręcznie`), four
-  sliders (jasność, kontrast, nasycenie, ostrość), seven colour filters
-  (żaden, negatyw, czarno-białe, czerwony, zielony, niebieski, sepia) and a
-  mirror switch. Every change is sent to the camera's `/settings` and stored in
+  sliders (jasność, kontrast, nasycenie, ostrość), seven colour-filter chips
+  (brak, czarno-białe, sepia, negatyw, czerwień, zieleń, błękit) that light up
+  one at a time, plus an orientation group of two toggle chips — `Lustro`
+  (mirror) and `Do góry nogami` (flip) — which stay on until clicked again, so
+  the picture settings read as one family of filters instead of filters plus a
+  pair of checkboxes. Every change — presets, sliders, filters, mirror and flip — is sent to the camera's `/settings` and stored in
   `/config.json` under `cam.view`, so the picture a child just set up survives a
   reload and follows to another device. On connect the panel reads the camera's
   own state first and shows that, not a guess.
+- **The camera hangs upside down, and both ends say so** (2026-12-02): the
+  navcam starts with `vflip` on (`g_view.flip = 1`, and the OV3660 path forces
+  it too) because the module is bolted to the mast inverted. The panel's own
+  defaults have to agree — it sends its whole view on every connect — and they
+  did not: `camViewDefaults()` said `flip: 0`, so each page load quietly pushed
+  the sensor back to upside down and the operator saw an inverted world with a
+  chip that claimed otherwise. The defaults now say `flip: 1`. Verified against
+  the real camera by setting the registers to the four combinations and reading
+  the stills: `mirror=0, flip=1` is the upright picture (`flip=0` puts the
+  keyboard on the ceiling), and after the fix a reload of the panel leaves the
+  camera at `mirror=0, flip=1` and the chip `Do góry nogami` lit, because the
+  panel adopts what the camera reports instead of overwriting it.
+- **Field of view in degrees**: the picture answers "how much does the camera
+  see" instead of leaving it to guesswork. The panel holds one number — the
+  horizontal angle at 1×, stored on the rover as `cam.fov` — and derives the
+  rest from the crop the camera reports: `h = 2·atan(tan(h₀/2) · crop)`, with
+  `crop = window ÷ sensor width` measured in `/status` from the sensor's own
+  registers, not assumed from the zoom button. A rectilinear lens maps distance
+  on the sensor to `tan` of the angle, which is why zoom narrows the angle
+  *faster* than the crop factor: 100° → 62° → 43° at 1×/2×/3×. Vertical follows
+  from the 4:3 frame (`2·atan(tan(h/2) · 3/4)`), so 100° horizontal is 84°
+  vertical. The angle is on the HUD plate (`CAM-01 · MJPEG · 70°`), burned into
+  every snapshot by the same function, and carried by the zoom chips' tooltips,
+  which say what each button would buy before it is pressed (`2× — widzi 39°`).
+  The separate `widzi ~100° × ~84°` line under the chips was dropped: the plate
+  over the picture already says the horizontal angle the moment you look at it,
+  and the panel had one line too many. Until somebody
+  measures it the number is 100° with a tilde (`~100°`) in amber, because a
+  datasheet angle for this module does not exist — Seeed publishes resolution
+  and never a lens angle. Calibration lives in the settings dialog: hold the
+  camera a measured distance from a wall, type the distance and the width the
+  picture covers, press `Przelicz`, and the panel does `2·arctan(w/(2·d))` (140 cm
+  at 100 cm is 70°). The tilde disappears and the amber turns to normal colour.
+- **Stream size, zoom and fps**: under those groups sits `Strumień` — three size
+  chips (`Niska`, `Średnia`, `Wysoka`, default Niska) and three zoom chips
+  (`1×`, `2×`, `3×`) — sent to the camera as `size` and `zoom`. The card header
+  next to `OBRAZ JEST` carries the stream's own numbers, read from the camera's
+  `/status`: frames per second and the **real** pixel size (`17 kl./s ·
+  320×240 px`), which shrinks when a zoom crops the sensor, so a child can see
+  what the zoom did rather than guess. A camera that cannot crop reports
+  `zoomOk:false` and the zoom chips turn grey and disabled.
 - **Camera pan/tilt** has its own card in the left column, so aiming the camera
   is a control, not part of the video block; the manipulator card keeps the four
   arm channels.
-- **Snapshots**: the camera card has a snapshot button. It first tries to grab
-  the frame on screen through a canvas, then asks the rover for the still image
-  (`GET /api/snapshot`, which the rover relays from the camera so the browser
-  may read the pixels), then downloads the camera's own still endpoint
-  (`/capture` by default, or the address given in settings), and as a last
-  resort opens that image so the operator can save it. The file is named
-  `arturion-YYYYMMDD-HHMMSS.jpg`. Which path worked is reported in the log.
+- **Snapshots**: the shutter is the first control in the picture panel (`Obraz`),
+  full width above the presets — the same shape as the sound switch in the sound
+  panel, because a control that belongs to a panel lives in that panel, on the
+  same left edge as the sliders under it. It began as an overlay on the frame
+  (top right, under the camera-pose plate); that is where it goes back if the
+  picture ever needs a shutter without looking away from the video. It asks for
+  the camera's
+  own still first, at the sensor's full resolution — through the rover
+  (`GET /api/snapshot`, which relays the camera so the browser may read the
+  pixels) or straight from the camera's `/capture` — then falls back to the frame
+  on screen through a canvas, and as a last resort opens the image so the
+  operator can save it. The file is named `arturion-YYYYMMDD-HHMMSS.jpg`. Which
+  path worked is reported in the log.
 - **HUD on the live frame and on snapshots**: corner brackets, the centre
   reticle, `ARTURION-X1` in the top-left, the camera pose in the top-right
   (`obrót 72% · pochylenie 30%`, the same numbers as the two sliders),
@@ -253,9 +332,12 @@ The panel is served by the core and works without any installation:
 - **Image plots**: under the frame two small plots describe the picture, both
   computed in the browser. "Jasność obrazu" is a 32-bin histogram of pixel
   luminance with `ciemno` / `jasno` at its ends and the mean brightness in the
-  caption; "Ruch w obrazie" is a line of the last 60 samples of mean absolute
-  luminance change (`wcześniej` / `teraz`), scaled so a still scene stays flat
-  and movement fills the plot. While the video runs they are sampled from the
+  caption (0 % black, 100 % white); the bars are scaled to the tallest bin, which
+  is what makes the *shape* readable, and the tooltip says so instead of letting
+  anyone read a bar as "percent of the picture". "Ruch w obrazie" is a line of
+  the last 60 samples of mean absolute luminance change (`wcześniej` / `teraz`)
+  on a fixed 0–100 % axis — the same number the caption prints, so the height and
+  the reading never disagree. While the video runs they are sampled from the
   **live canvas** every 350 ms — no extra request, no frame stolen from the
   stream, no radio time spent twice. When no video is running the panel falls
   back to a still: the camera's own `/capture` when it sends CORS (the rover is
@@ -265,21 +347,154 @@ The panel is served by the core and works without any installation:
   and after three failures in a row (with one line in the log explaining that
   the camera refuses to hand over frames).
 - **Audio scope**: under the snapshot and sound buttons three plots follow the
-  playing audio — a spectrogram ("Spektrogram", time and frequency as colour),
-  a frequency spectrum ("Widmo częstotliwości") with a 4096-sample window (about
-  85 ms, drawn on a 60 Hz–8 kHz log axis so speech harmonics are visible) and a
-  triggered oscillogram ("Oscylogram"). Each caption carries a one-line tooltip
-  saying what the picture shows and which way the axes run, because "spectrum"
-  and "oscillogram" are new words at this age. The spectrum carries plain
-  `nisko` / `wysoko` labels at both ends of the axis, and the spectrogram stamps
-  the same two words up its side (high at the top, low at the bottom), so the
-  picture reads as "low sounds on the left/bottom, high on the right/top"
-  without a physics lecture. Levels are
-  scaled to the loudest bin of each frame so quiet microphones still show
-  something. The plots only run while sound is playing and need readable
+  playing audio, and they take the same shape as the picture above them: the
+  plots stack in the left column, one under another, each across that whole
+  column, with the gain and filter panel on the right at 214 px — so the picture
+  card and the sound deck present one column of controls, aligned to the same
+  edge. Side by side, the three plots shared those 400 px and each got a 127 px
+  sliver, too narrow to read a spectrum in. Below 1320 px the deck folds to a
+  single column exactly where the picture card folds its settings under the
+  frame. The plots are: a spectrogram ("Spektrogram", time and frequency as
+  colour), a frequency spectrum ("Widmo częstotliwości") with a 4096-sample
+  window (about 85 ms at 48 kHz, drawn on a 60 Hz–8 kHz log axis so speech
+  harmonics are visible) and a triggered oscillogram ("Oscylogram"). Each
+  caption carries a one-line tooltip saying what the picture shows and which way
+  the axes run, because "spectrum" and "oscillogram" are new words at this age. The spectrum
+  carries plain `nisko` / `wysoko` labels at both ends of the axis, and the
+  spectrogram stamps the same two words up its side (high at the top, low at
+  the bottom), so the picture reads as "low sounds on the left/bottom, high on
+  the right/top" without a physics lecture.
+
+  The vertical scale is **absolute**: the analyser's fixed −95…−15 dB window
+  becomes the height of a bar (linear in dB, the way a real analyser draws it),
+  and the spectrogram paints the same numbers into its palette. A frame was
+  once normalised to its own loudest bin, which made a quiet room look exactly
+  like a loud one and turned the gain knob into a no-op on the screen; now the
+  same loudness always paints the same brightness, so the picture can be
+  compared across seconds and `jaśniej = głośniej` is literally true. The
+  oscillogram is absolute too — full height is the loudest level the converter
+  can report — and each pixel column shows the whole min…max range it covers, so
+  an 8 kHz tone no longer aliases into a slow phantom wobble. The dashed filter
+  curve shares the bars' axis (0 dB at the top, −80 dB at the floor), which is
+  what makes "the bars vanish under the line" an honest picture.
+
+  The plots only run while sound is playing and need readable
   samples: a cross-origin camera must send `Access-Control-Allow-Origin`,
   otherwise the panel says so in the log and leaves the plots empty rather than
   muting the audio.
+- **Latency: the panel pumps the sound itself** (2026-12-02). A `<audio>` element
+  keeps a cushion to ride out network jitter, and that cushion is the delay
+  between what the microphone hears and what the plots draw. Measured on a
+  loopback mock, the element wandered between **13 ms and 972 ms** of latency in
+  a minute and settled wherever the browser felt safe; on a real Wi-Fi link it
+  simply buffers more. So the panel now reads the WAV with `fetch()`, walks the
+  RIFF chunks to find the format (`PCM16`, mono or stereo — the camera is
+  16 kHz mono), converts each block to samples itself and schedules it on the
+  audio clock in 60 ms blocks. Latency is then a number we chose, and the reserve
+  *is* that number — so it is not a constant any more. The pump starts at the
+  fast end (**90 ms**), grows by **50 ms** every time a block arrives too late to
+  be played on time, and creeps back down **10 ms** per calm 10 s until it is
+  fast again. Measured on the loopback mock: **106–127 ms** against the 199–231 ms
+  the old fixed 180 ms reserve produced; with `JITTER_MS=60` injected the reserve
+  climbed 0.09 → 0.14 after a single late block and relaxed back to 0.13
+  afterwards, so a noisy link finds its own floor and a healthy one stays quick.
+  A dropped block also resets the clock to live (counted in `audioPump.resyncs`)
+  instead of queueing stale audio, and a router buffer that flushes a second at
+  once cannot build a tail either — anything older than 1.5 s is discarded. If
+  the camera does not speak plain PCM WAV the panel falls back to the old media
+  element, so a stream it cannot parse still plays (without the pump's advantage).
+- **Volume, gain and the analysis are three different things**: the automatic or
+  manual level sits on its own gain node, the listener's volume on a second one
+  *after* the analyser tap, and the analyser's own smoothing was lowered from
+  0.55 to 0.25 because 0.55 added about a fifth of a second of visible decay on
+  top of everything else. Turning the speaker down therefore no longer empties
+  the plots (it did while volume was folded into the gain node, and Chrome scales
+  what a `MediaElementSource` hands over by the element's own volume), and a
+  clap reaches the spectrum in the frame it happens.
+- **All of the sound processing happens in the browser, none on the ESP**
+  (2026-12-02, measured): the camera sends 16 kHz mono PCM16 with only the
+  microphone's DC offset removed, because that offset is a hardware artefact
+  and not a filter; everything else — gain, the biquad, the analysers — is
+  Web Audio in the panel. The graph is `source → gainNode → filterNode →
+  {fft, wave, volumeNode → destination}`, so the plots and the speaker are fed
+  by the same filtered signal, and the automatic level taps `gainNode` before
+  the filter so a low pass cannot fool it into undoing its own dip. Proven on
+  the mock rather than assumed: reading a second of `/audio.wav` straight from
+  the server and running a Goertzel on it gives amplitude 9000 at 220 Hz and
+  9000 at 1000 Hz, i.e. both tones leave the camera untouched, while an
+  analyser tapping `volumeNode` — the last node before `destination`, the
+  closest thing to a microphone held to the speaker — reads:
+
+  | filter | node | heard 220 Hz | heard 1 kHz | plot 220 Hz | plot 1 kHz |
+  |---|---|---|---|---|---|
+  | all-pass | 8000 Hz | −25.4 dB | −25.4 dB | −25.0 dB | −25.4 dB |
+  | low-pass | 401 Hz | −24.2 dB | −40.5 dB | −23.7 dB | −40.5 dB |
+  | high-pass | 1198 Hz | −54.8 dB | −26.9 dB | −54.3 dB | −26.9 dB |
+  | band-stop (±1 kHz) | 1000 Hz | −25.5 dB | −105.0 dB | −25.1 dB | −105.7 dB |
+  | band-pass (±1 kHz) | 1000 Hz | −45.7 dB | −25.4 dB | −45.3 dB | −25.4 dB |
+
+  The heard and the plotted column agree within half a decibel at every
+  setting, the `<audio>` element's own volume stays pinned at 1 so nothing
+  bypasses the chain, and the low-pass figure — about 15 dB of cut an octave
+  and a bit above the corner — is what a 12 dB/octave biquad should do. Both
+  knob groups say so in a tooltip: the filter costs the ESP nothing because the
+  ESP never sees the sound.
+- **The plots draw per display frame, not per timer** (2026-12-02). A 12 fps
+  `setInterval` was the last fixed delay in the chain: a clap that had already
+  reached the analyser still waited up to 83 ms for the next tick. `drawScope`
+  now runs on `requestAnimationFrame`, so the spectrum and the oscillogram
+  follow the screen (~60 Hz), while the spectrogram keeps writing **30 new
+  columns per second** on its own clock — otherwise its time axis would stretch
+  by the frame rate. Verified on the mock: 293 canvas clears per second, and the
+  1 kHz burst lands once per second with 127 px of history covering 4.2 s.
+- **Audio knobs beside the plots**: gain and one biquad sit in the same card,
+  wired into the Web Audio graph between the source and the analysers, so the
+  plots and the speaker hear exactly the same signal. Gain is `auto` — it follows
+  the room, so a whisper and a shout both land mid-scale — or manual, −20…+24 dB.
+  The automatic level is measured **before** the filter and integrated as an
+  error (`autoDb += needed × 0.08`), so it settles exactly where the measured
+  RMS equals the target instead of stopping half-way, and a low pass cannot be
+  cancelled by a gain that keeps chasing it. The readout shows both languages at
+  once: decibels on the first line and the plain multiplier under them
+  (`+6 dB` / `×2`, `−6 dB` / `×0.5`, `0 dB` / `×1`), because "×2 is twice as
+  loud" is a sentence a child can check by ear while "6 dB" is not.
+  The filter is off, low-pass, high-pass, band-pass or band-stop at a 60 Hz–8 kHz
+  cutoff, and a width slider that becomes the Q of the two band filters. The
+  chips carry the proper names — `Dolnoprzepustowy`, `Górnoprzepustowy`,
+  `Pasmowoprzepustowy`, `Pasmowozaporowy` (Web Audio calls the last one
+  `notch`) — with a one-line tooltip each, because "pasmowozaporowy" is exactly
+  the kind of word a child can learn here instead of "ten trzeci przycisk".
+  Every change shows on the pictures: the spectrum gets the node's own response
+  curve from `getFrequencyResponse`, while the spectrogram shades the rejected
+  band with a hatched DOM layer that stays put while the history scrolls
+  underneath — around the band for a pass filter, over the hole in the middle for
+  a band-stop. The
+  sound settings live in `localStorage`, so a reload keeps what a child set up.
+- **Audio button as the status light**: the sound switch sits at the top of the
+  sound panel, in the right-hand column above the volume slider, and it is the
+  status light itself — the old "dźwięk włączony / wyłączony" caption is gone,
+  because the button itself says it: a speaker icon and the panel's normal
+  border while silent, pause bars and
+  the accent fill while it plays (`aria-pressed` for screen readers), with the
+  three plots right underneath showing what is actually arriving. Without an
+  audio address the button is disabled and its tooltip says so.
+- **Sound is on by default** (2026-12-02): the panel starts the microphone as
+  soon as a frame arrives, and the button remembers an operator who turned it
+  off (`cam.audioOn` in `localStorage`). A browser will not let an untouched
+  page make noise, and starting the pump against a suspended audio clock would
+  queue blocks for a clock that never advances, so `startAudioWanted()` asks
+  once: if the context comes back suspended the panel arms a one-shot
+  `pointerdown`/`keydown` listener — the same first touch that arms the sticks —
+  and only then starts the pump. Verified by making `resume()` refuse: the
+  button stayed silent and unpressed with the pump stopped, and the first
+  synthetic pointer press resumed the context and started the stream (blocks
+  began counting again, `#cam-scope` went live). Two failures in a row is a
+  camera with nothing to give, so it stops retrying by itself and leaves the
+  button to the operator.
+- **Charts card above the picture** (`Łączność`): the link strength of both
+  devices (rover and camera, two colours, one sample a second, five minutes of
+  history) sits in its own card over the camera card; the brightness and motion
+  plots live inside the image card, above the frame.
 - **Settings stored on the rover**: gamepad mapping, camera address and
   language are written to `/config.json` in LittleFS through `POST /api/config`
   and read back with `GET /api/config` on connect, so a new phone or laptop on
@@ -331,22 +546,35 @@ Client to core:
 
 | type | fields | meaning |
 |---|---|---|
-| `hello` | – | request firmware/host info |
-| `claim` | – | become the single control owner |
-| `release` | – | give up ownership (stops drive if armed) |
+| `hello` | `name` | request firmware/host info; the name is remembered |
+| `claim` | `name` | take the sticks — always granted, newest panel wins |
+| `release` | – | give up ownership (stops drive if armed) the next panel gets it |
 | `arm` | `armed` | explicit arm/disarm; refused while a fault is latched |
 | `drive` | `t`, `s`, `seq` | throttle and steering in [-1, 1] |
-| `stop` | – | immediate stop, disarm and latch a fault |
+| `stop` | – | immediate stop, disarm and latch a fault; **allowed from any panel** |
 | `clear` | – | clear a latched fault without arming |
 | `servo` | `id` (0–5), `value` (0–1) | servo target; refused while a fault is latched |
 | `light` | `id` (`front`/`rear`/`beacon`), `on` | light state, stored only for now |
 | `ping` | `t` | heartbeat and round-trip probe |
 
-The control owner has to send something at least every 8 s (the panel pings
-every 2 s). A panel that disappears without closing its socket — Wi-Fi drop,
-closed tab, sleeping laptop — therefore cannot lock the next one out: once the
-owner has been silent for 8 s, another client's `claim` takes over and any
-armed drive is stopped first.
+**Control changes hands, it is not fought over.** Exactly one panel holds the
+sticks: the newest one to connect takes them, and a `claim` from any panel is
+always granted (the drive stops first if it was armed, so nothing keeps moving
+under a panel that no longer has control). Every other panel is told who has it
+and becomes a spectator — a full-page notice naming that panel, with a "take
+over" button. Two children arguing over the rover can therefore always settle it
+from the screen, and nobody is stuck behind a panel that has gone away.
+
+The owner has to send something at least every 8 s (the panel pings every 2 s).
+A panel that disappears without closing its socket — Wi-Fi drop, closed tab,
+sleeping laptop — cannot lock the next one out: after 8 s of silence the newest
+remaining panel is promoted, and when the owner disconnects the same happens
+immediately. If no panel is left, control is simply free.
+
+The panels in the hand-over notice are identified by a name the panel sends
+(`claim`/`hello`, stored per device in the browser, defaulting to a
+browser · OS guess — a web page cannot read the machine's hostname) plus the
+address the rover sees the socket coming from.
 
 A socket that stays open but stops *reading* is a different failure, and a
 nastier one: `broadcastTXT` waits for the socket to drain, so one frozen tab
@@ -363,7 +591,8 @@ Core to client:
 | type | payload | meaning |
 |---|---|---|
 | `hello` | `fw`, `host`, `wsPort`, `armed` | link identification |
-| `claimed` | `client` | control ownership granted |
+| `claimed` | `client` | control ownership granted (also sent to the newest panel on connect) |
+| `owner` | `name`, `ip`, `client` | someone else holds the sticks; empty name = control is free |
 | `ack` | `what` | arm/disarm/stop/clear/servo/light confirmation |
 | `error` | `message` | rejected command |
 | `fault` | `reason`, `armed` | latched stop reason |
@@ -372,16 +601,19 @@ Core to client:
 
 Telemetry fields: `ms`, `uptime`, `armed`, `fault`, `throttle`, `steer`,
 `left`, `right` (duty, -1..1), `seq`, `cmd`, `rssi`, `mode` (`sta`/`ap`),
-`ip`, `ssid`, `clients`, `control`, `fw`, `heap`, `fs`, `cpu`, `temp`,
-`volt`, `distance`, `bump`, `servos`, `lights`. Sensor values are `null` until
+`ip`, `ssid`, `clients`, `control`, `controlName`, `controlIp`, `fw`, `heap`,
+`fs`, `cpu`, `temp`, `volt`, `distance`, `bump`, `servos`, `lights`. Sensor
+values are `null` until
 the hardware exists. `distance` is centimetres or `null`; `bump` is four
 booleans in the order front-left, front-right, rear-left, rear-right, or `null`
 while the switches are unwired; `volt` is supply volts or `null` without a
 divider. The rover still sends `distance` and `bump` because the two drawings
 consume them (sonar beam, bumper pads) — the telemetry card no longer lists the
 three placeholder rows it used to ("Sterowanie", "Odległość", "Zderzaki"),
-which only ever showed a dash or "brak czujnika". `control` stays in the frame
-for the ownership logic even though nothing displays it now.
+which only ever showed a dash or "brak czujnika". `control` is the client index
+that holds the sticks (-1 when free) and `controlName`/`controlIp` say who that
+is — the panel turns itself into a spectator from those fields alone, so a panel
+that missed the `owner` frame still learns about a hand-over within 100 ms.
 
 - `heap` is `{free, total}` in bytes; the panel shows used/total.
 - `fs` is `{used, total}` for the LittleFS partition.
@@ -448,11 +680,39 @@ keeps the gains in `/config.json` once a feedback source (potentiometer or the
 servo's own position report) exists. Nothing on the firmware side reads these
 fields yet.
 
+## Two panels on one rover
+
+A second phone or laptop on the same rover is normal in this project — the child
+drives, the parent wants to watch. Exactly one panel holds the sticks:
+
+- The **newest** panel to connect gets them, and any panel can take them back
+  with the `Przejmij sterowanie` button, so nothing is ever locked out and
+  nobody has to hunt through settings.
+- Every other panel turns into a **spectator**: a full-page notice says
+  `Sterowanie z innego panelu` and names the panel that drives
+  (`Laptop-B · 192.168.1.20` — a browser cannot read the computer's hostname, so
+  the name is a per-device setting with a browser · OS guess as the default, and
+  the address comes from the rover's socket). The notice carries the two buttons
+  that matter: take over, or **STOP** — an emergency stop is allowed from every
+  panel, holder or not.
+- A spectator is silent on every channel that costs the link something: no
+  camera `/status` poll, no stills for the brightness and motion plots, and it
+  lets go of the video stream and the sound. That last part matters: the camera
+  accepts one viewer per stream, so without it the watching panel would steal the
+  camera from the panel that is driving. All of it comes back the moment control
+  returns.
+- If the owner vanishes (Wi-Fi drop, closed tab, sleeping laptop) the newest
+  remaining panel is promoted after 8 s without a heartbeat, or immediately when
+  the socket closes. With no panel left, control is free and the next `claim`
+  takes it.
+
 ## Failsafes
 
 - Boot state is disarmed with the driver in standby.
 - `drive` commands older than 300 ms stop the drive (`command timeout`).
 - Losing the control client while armed stops the drive.
+- A control hand-over while armed stops the drive too: the newest panel takes
+  the sticks, and the previous one's "hold the deadman" no longer means anything.
 - Duty changes ramp at 3.0 per second instead of stepping.
 - Every stop latches a fault that only `clear` releases: `arm` and `servo` are
   refused while it stands, so a latched stop cannot be undone by simply
@@ -462,6 +722,29 @@ fields yet.
   rather than a client that has silently stopped talking. Either way the drive
   stops: the command timeout latches `command timeout`, and the panel comes back
   showing the amber "Skasuj błąd" it must be cleared with.
+- The boot log prints the reset reason (`power-on`, `brownout`, `panic`,
+  `task watchdog`, …), which is the first thing worth knowing after a power
+  glitch: a brownout and a panic need very different fixes.
+
+## Surviving a bad link
+
+The rover sits on the floor and is driven by a child, so "it just works again"
+matters more than elegance. What the panel does on its own, without a reload:
+
+| What went wrong | What happens |
+|---|---|
+| Rover reboots (power blip, update) | socket closes, panel reconnects with 1.5 s → 10 s backoff, then keeps a slow 10 s beat **for ever** instead of giving up |
+| Socket stays open but goes silent | 6 s without telemetry is treated as a dead link: the panel logs `cisza z łazika`, closes and reopens the socket |
+| Camera reboots or loses power | the picture goes to "kamera nie odpowiada" and a retry runs every 2 s, growing to 10 s; the first frame that arrives restores the view **and** re-syncs the picture settings |
+| Camera stalls without closing the socket | after 4 s without a new frame the panel says `obraz stanął`, relinks, and shows the honest empty state instead of a frozen picture |
+| Camera answers only on the other address | the name is tried first, the access-point address second, and both again on every retry |
+| Tab hidden or closed | socket closed on purpose (no silent client), drive stopped by the command timeout |
+
+On the camera side the same idea: a sensor that returns no frames for ~half a
+second gets its driver torn down and restarted (three failed recoveries in a row
+reboot the board), a camera that failed at boot is retried every 10 s, the Wi-Fi
+reconnects every 5 s, and nothing of that ever runs while an update is being
+written.
 
 ## Panel configuration API
 
@@ -513,11 +796,12 @@ servers, each in its own task, so a long-lived response never blocks a short one
 
 | Address | What it returns |
 |---|---|
-| `:81/stream` | MJPEG 640×480, paced to 18 fps |
-| `:80/capture` | one JPEG still |
+| `:81/stream` | MJPEG, 320×240 / 640×480 / 800×600 at the panel's choice, paced to 18 fps |
+| `:80/preview` | one frame at the streaming size, no rebuild — what the panel's picture plots read |
+| `:80/capture` | one JPEG still at 1600×1200 |
 | `:82/audio.wav` | endless WAV, 16 kHz mono, chunked |
-| `:80/status` | firmware, address, RSSI, uptime, fps, frames, mic level |
-| `:80/settings` | picture settings as JSON, and the way to change them |
+| `:80/status` | firmware, address, RSSI, uptime, fps, the real picture size, mic level, size/zoom, and `crop`/`winW` (window ÷ sensor width, measured from the sensor registers) |
+| `:80/settings` | picture settings as JSON, and the way to change them (including size and zoom) |
 | `:80/` | a small page: stream, addresses, live mic level |
 
 The camera itself decides which network it joins: it tries the home network for
@@ -587,12 +871,28 @@ the state to `manual`:
 | `sharpness` | 0 … 2 | extra edge enhancement |
 | `effect` | 0 … 6 | none, negative, black and white, red, green, blue, sepia |
 | `mirror`, `flip` | 0 / 1 | orientation |
+| `size` | 0 … 2 | stream size: 0 Niska 320×240 (default), 1 Średnia 640×480, 2 Wysoka 800×600 |
+| `zoom` | 1 … 3 | digital zoom: the middle 1/1, 1/2 or 1/3 of the sensor, same bandwidth |
 
 `auto` hands control back to the sensor; `night` and `dark` raise the gain
 ceiling and exposure for the yard after dark; `sunny` lowers them so a bright
 afternoon does not wash the picture out. The panel keeps the last set of values
 in `/config.json` (`cam.view`) so a new phone starts with the same picture, and
 pushes them to the camera when it connects.
+
+`size` and `zoom` are handled inside the sensor, not by re-encoding anything: a
+new size reopens the camera at another framesize, and a zoom shrinks the sensor's
+own readout window while asking for the same number of output pixels, so the JPEG
+stays the same size and the picture is a real crop rather than an enlarged blur.
+The window registers are read back from the driver before they are changed, which
+is what makes the same code work in binned (QVGA/VGA/SVGA) and unbinned modes. If
+the sensor refuses, the full window is restored, `zoomOk` goes false in `/status`
+and the panel greys out the zoom buttons. Both changes rebuild the camera, which
+takes a fraction of a second; the streaming task holds one mutex from taking a
+frame to giving it back, so the rebuild waits for the frame in flight and the
+MJPEG connection survives. `:80/capture` uses the same route: it reopens the
+camera at 1600×1200, lets the exposure settle for three frames, copies one frame
+to PSRAM, then puts the camera back to the size the panel was watching.
 
 Measured on the board (2026-12-02, camera at −54 dBm): **18.2 fps** delivered to
 the panel, 17.6 kB per frame, 26 ms per frame on the wire, first frame **43 ms**

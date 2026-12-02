@@ -19,11 +19,41 @@ block a short one:
 | Address | What it returns |
 |---|---|
 | `:80/` | a small page with the picture, the addresses and the microphone level |
-| `:80/status` | JSON: firmware, name, running slot, address, RSSI, uptime, fps, frame count, mic level |
-| `:80/capture` | one JPEG still, 640×480 — the panel's snapshots and its plots |
+| `:80/status` | JSON: firmware, name, running slot, address, RSSI, uptime, fps, frame count, mic level, and `crop`/`winW` — the fraction of the sensor width the window really covers, so the panel can put an angle on the picture |
+| `:80/preview` | one frame at whatever size the stream is running, with no rebuild |
+| `:80/capture` | one JPEG still at the sensor's full 1600×1200 — the panel's snapshots and its plots |
 | `:80/settings` | picture settings: read them, or change them with query arguments |
 | `:81/stream` | MJPEG, the live picture in the panel, paced to 18 fps |
-| `:82/audio.wav` | endless WAV, 16 kHz mono, chunked so a browser plays it |
+| `:82/audio.wav` | endless WAV, 16 kHz mono PCM16, chunked so a browser can play it (the panel pumps it with `fetch` to keep its own 180 ms latency) |
+
+### Stream size and zoom
+
+Two more arguments decide what the picture costs and what it looks at:
+
+| Field | Range | Meaning |
+|---|---|---|
+| `size` | 0, 1, 2 | 0 Niska 320×240 (the default), 1 Średnia 640×480, 2 Wysoka 800×600 |
+| `zoom` | 1 … 3 | 1 full view, 2 the middle half, 3 the middle third |
+
+Neither is done in software on the ESP32. `size` reopens the sensor at another
+framesize; `zoom` moves the sensor's own readout window into the middle of the
+array (registers 0x3800–0x3812, read back from the driver first so binned and
+unbinned modes both work) and asks for the same number of output pixels, so a
+zoomed picture is a genuine crop **and costs exactly the same bandwidth**. If the
+sensor ever refuses the crop, `zoomOk` turns false in `/status` and the panel
+greys the zoom buttons out rather than pretending.
+
+Both mean tearing the camera down and starting it again, because the driver
+sizes its frame buffers for the framesize it was opened with. A rebuild takes a
+fraction of a second and the MJPEG connection survives it: the streaming task
+holds one mutex from taking a frame to giving it back, so a rebuild waits for the
+frame in flight instead of pulling the buffer out from under the socket.
+
+`:80/capture` is a full-resolution still by the same route: the camera is
+reopened at 1600×1200, given three frames to settle its auto-exposure, one frame
+is copied out to PSRAM, and the camera goes back to the size the panel was
+watching. At `zoom` 3 the still is the middle third at the sensor's own pixel
+size (about 680×512) rather than an upscaled one.
 
 ### Picture settings
 
@@ -45,6 +75,7 @@ same URL by hand:
 | `sharpness` | 0 … 2 | edge enhancement |
 | `effect` | 0 … 6 | none, negative, black and white, red, green, blue, sepia |
 | `mirror`, `flip` | 0 / 1 | orientation |
+| `size`, `zoom` | 0…2, 1…3 | stream size and digital zoom, see above |
 
 Any explicit value other than `preset` moves the state to `manual`, so the
 presets never half-apply. `auto` hands control back to the sensor. The panel
@@ -143,12 +174,26 @@ camera's name — stream `http://arturion-x1-cam01.local:81/stream`, still
 cannot resolve mDNS. The settings dialog (gear icon → **Kamera**) still accepts
 explicit addresses; a value typed there wins over the default.
 
+## When things go wrong
+
+The camera hangs off a rover that is driven by a child, so it is built to come
+back by itself instead of waiting for someone to power-cycle it:
+
+| Symptom | What the camera does |
+|---|---|
+| sensor returns no frames (brownout, ribbon, wedged driver) | after ~40 failed grabs the camera driver is torn down and started again; three failed recoveries in a row reboot the board |
+| camera did not start at boot | retried every 10 s, and the heartbeat line in the serial log says `kamera=brak` meanwhile |
+| Wi-Fi link lost (rover restarted, router rebooted) | reconnects to the network it chose every 5 s, on its own |
+| viewer disconnects | the stream and audio handlers drop the client at once, so the next phone can connect |
+| update in progress | streaming and sound stop so the radio belongs to the upload; recovery and reboots are suppressed until it finishes |
+| unexpected restart | the serial log prints the reason (`power-on`, `brownout`, `panic`, `task watchdog`, …) before anything else |
+
 ## Measured on the board (2026-12-02)
 
 | | |
 |---|---|
 | video | 640×480 MJPEG, 18.2 fps delivered, 17.6 kB per frame, 26 ms on the wire |
-| stills | 15–22 kB per JPEG, no failures in 16 back-to-back requests during video + sound |
+| stills | 15–22 kB per JPEG at 640×480, no failures in 16 back-to-back requests during video + sound (firmware 0.4.0; 0.1.1 takes stills at 1600×1200 and has not been measured here) |
 | sound | 32 kB/s, real-time 16 kHz mono, quiet room 9–36 counts RMS |
 | load | 11–15 fps with video *and* sound streaming; heap steady at ~208 kB free |
 | update | over-the-air upload of the whole image in 76–101 s, slot flips `app0 → app1 → app0` |
@@ -157,10 +202,12 @@ explicit addresses; a value typed there wins over the default.
 
 - No pan/tilt: those servos are driven by the core board through the PCA9685.
   The camera sliders in the panel move them, not this board.
-- No resolution control from a browser: the frame size is a build constant
-  (`FRAMESIZE_VGA` in `src/main.cpp`). Reflash to change it. Brightness,
-  contrast, saturation, sharpness, colour effect, mirror and flip *are*
-  adjustable at run time, through `/settings`.
+- Stream size (Niska/Średnia/Wysoka) and 1×–3× zoom *are* adjustable at run
+  time through `/settings` since 0.1.1, together with brightness, contrast,
+  saturation, sharpness, colour effect, mirror and flip. The sensor-window zoom
+  is the one piece of 0.1.1 that has not yet been checked on the board: it is
+  written to fall back safely (the full window is put back and `zoomOk` goes
+  false) if the OV3660 refuses the crop.
 - One viewer per stream, one listener per sound port. A second viewer waits
   until the first disconnects; both ports drop a client that stops reading after
   two seconds so a closed tab cannot lock them.
