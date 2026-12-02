@@ -16,18 +16,18 @@ settings page — so there was nothing to invent.
   equivalent of everything below): <https://wiki.seeedstudio.com/xiao_esp32s3_camera_usage/>.
 - **Board** — <https://www.seeedstudio.com/XIAO-ESP32S3-Sense-p-5639.html>.
 
-The files under `src/` are that example, copied in so the build is reproducible
-offline. Four lines differ from upstream, each marked `ARTURION-X1` in the code:
+The files under `src/` are that example, copied in verbatim so the build is
+reproducible offline. Only three lines differ from upstream, each marked
+`ARTURION-X1` in the code:
 
 | File | Change | Why |
 |---|---|---|
 | `src/board_config.h` | `CAMERA_MODEL_XIAO_ESP32S3` selected instead of `ESP_EYE` | correct pins for the XIAO Sense camera |
 | `src/CameraWebServer.ino` | Wi-Fi credentials read from `src/secrets.h` | no password in the repository |
 | `src/CameraWebServer.ino` | stream starts at `FRAMESIZE_VGA` (640×480) instead of QVGA | the panel's target size |
-| `src/app_httpd.cpp` | nothing — verbatim | |
 
-`camera_index.h` (the camera's own settings page) and `camera_pins.h` are
-verbatim upstream too.
+`app_httpd.cpp`, `camera_pins.h` and `camera_index.h` (the camera's own settings
+page) are verbatim upstream.
 
 ## Build and flash
 
