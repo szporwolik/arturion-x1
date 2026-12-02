@@ -770,62 +770,84 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .frame:not([data-live="true"]) .hud-reticle,
 .frame:not([data-live="true"]) .hud-title,
 .frame:not([data-live="true"]) .hud-time { display: none; }
+
+/* The HUD is read off a picture the rover is driven from: a bright sky, a
+   white sheet, a lamp. A text shadow alone disappears there, so every label
+   sits on its own dark plate with the panel's accent hairline, and every line
+   is drawn as a dark edge under a bright one. Same materials as the controls,
+   readable on any frame. */
 .hud-corner {
   position: absolute;
   width: 22px;
   height: 22px;
-  border: 2px solid rgba(224, 122, 63, 0.6);
+  border: 2px solid rgba(232, 140, 80, 0.95);
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 3px rgba(0, 0, 0, 0.5));
 }
 .hud-corner.tl { top: 10px; left: 10px; border-right: 0; border-bottom: 0; }
 .hud-corner.tr { top: 10px; right: 10px; border-left: 0; border-bottom: 0; }
 .hud-corner.bl { bottom: 10px; left: 10px; border-right: 0; border-top: 0; }
 .hud-corner.br { bottom: 10px; right: 10px; border-left: 0; border-top: 0; }
-.hud-label {
+.hud-label,
+.hud-title,
+.hud-cam,
+.hud-time {
   position: absolute;
-  left: 16px;
-  bottom: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 4px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(13, 19, 28, 0.9), rgba(6, 10, 15, 0.86));
+  border: 1px solid rgba(224, 122, 63, 0.42);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(3px);
+  white-space: nowrap;
   font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.16em;
-  color: rgba(222, 217, 200, 0.65);
 }
 /* Same overlays the snapshot carries, so the saved frame matches the screen. */
 .hud-title {
-  position: absolute;
-  left: 42px;
-  top: 10px;
-  font-family: var(--mono);
+  left: 40px;
+  top: 9px;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.16em;
-  color: rgba(230, 225, 212, 0.92);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+  color: var(--sand);
 }
-.hud-title i { font-style: normal; color: rgba(224, 122, 63, 0.95); }
+.hud-title i { font-style: normal; color: rgba(232, 140, 80, 0.98); }
 /* Pan/tilt readout over the top-right corner: the servos move the picture, so
    the numbers belong where the picture is. */
 .hud-cam {
-  position: absolute;
-  right: 42px;
-  top: 10px;
-  font-family: var(--mono);
+  right: 40px;
+  top: 9px;
   font-size: 10.5px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   font-variant-numeric: tabular-nums;
-  color: rgba(222, 217, 200, 0.8);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+  color: rgba(222, 217, 200, 0.9);
+}
+.hud-label {
+  left: 40px;
+  bottom: 9px;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: rgba(222, 217, 200, 0.82);
+}
+/* A lit lamp in the label plate: this is a camera, and it is looking. */
+.hud-label::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: rgba(232, 140, 80, 0.95);
+  box-shadow: 0 0 6px rgba(232, 140, 80, 0.75);
 }
 .hud-time {
-  position: absolute;
-  right: 42px;
-  bottom: 12px;
-  font-family: var(--mono);
+  right: 40px;
+  bottom: 9px;
   font-size: 10.5px;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
-  color: rgba(222, 217, 200, 0.85);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+  color: rgba(222, 217, 200, 0.9);
 }
 .hud-reticle {
   position: absolute;
@@ -834,14 +856,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   width: 34px;
   height: 34px;
   margin: -17px 0 0 -17px;
-  border: 1px solid rgba(222, 217, 200, 0.3);
+  border: 1px solid rgba(240, 236, 224, 0.85);
   border-radius: 50%;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 3px rgba(0, 0, 0, 0.5));
 }
 .hud-reticle::before,
 .hud-reticle::after {
   content: "";
   position: absolute;
-  background: rgba(222, 217, 200, 0.3);
+  background: rgba(240, 236, 224, 0.85);
+  box-shadow: 0 0 1px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.5);
 }
 .hud-reticle::before { left: 50%; top: -10px; bottom: -10px; width: 1px; }
 .hud-reticle::after { top: 50%; left: -10px; right: -10px; height: 1px; }
@@ -1335,6 +1359,9 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
      number is live data, the brand is already in the page header. */
   .hud-title { display: none; }
   .hud-cam { font-size: 9.5px; letter-spacing: 0.04em; }
+  /* On a phone the two bottom plates would meet in the middle; the fixed
+     CAM-01 label goes, the live clock stays. */
+  .hud-label { display: none; }
   .map-grid { grid-template-columns: 1fr; }
   .pad-monitor { grid-template-columns: 1fr; }
 }

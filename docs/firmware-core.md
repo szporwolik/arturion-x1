@@ -203,10 +203,16 @@ The panel is served by the core and works without any installation:
   `CAM-01 · MJPEG` in the bottom-left and a timestamp in the bottom-right in
   ISO 8601 shape on local time without a zone suffix (`2026-12-01T00:19:49`). On
   screen the clock ticks once a second; saved snapshots carry the same set drawn
-  onto the pixels. The reticle, brand and clock only appear over a live frame,
-  so they never land on the empty-state button; the pose readout stays visible
-  because it is live control feedback, and on a narrow screen it replaces the
-  brand watermark rather than overlapping it.
+  onto the pixels. **Every label sits on its own dark plate** — the panel's navy,
+  a 1 px accent hairline, a soft shadow — because the picture is whatever the
+  rover is looking at: a bright sky or a white sheet would swallow a plain text
+  shadow. Brackets, reticle and crosshair are drawn as a dark edge under a bright
+  stroke for the same reason, and the label plate carries a small lit lamp (this
+  is a camera, and it is looking). The reticle, brand and clock only appear over
+  a live frame, so they never land on the empty-state button; the pose readout
+  stays visible because it is live control feedback, and on a narrow screen it
+  replaces the brand watermark while the fixed CAM label steps aside so the two
+  bottom plates cannot meet.
 - **Audio**: an optional audio address drives an `<audio>` element with a
   play/pause button and volume. The browser only starts playback on a click, so
   the button doubles as the required user gesture. Without an address the

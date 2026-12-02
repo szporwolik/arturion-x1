@@ -105,6 +105,9 @@ the right. The camera card also takes snapshots and plays the module's audio str
 and holds a small picture column next to the frame: five presets (auto, night, dark,
 sun, manual), four sliders, seven colour filters and a mirror switch, so the picture
 can be set up from the panel instead of a reflash.
+On the picture itself the brand, camera pose, camera label and clock sit on small dark
+plates with an accent hairline, so they stay readable on a bright sky or a white sheet -
+on screen and in saved snapshots alike.
 Gamepad mapping, camera addresses and language are stored on the rover, so a new
 device starts fully configured.
 Web assets are minified and gzipped during the build, and the firmware uses a

@@ -1845,79 +1845,153 @@ function isoStamp(date = new Date()) {
     + `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
+// A rounded plate behind a HUD label. The panel draws the same thing in CSS;
+// a plain text shadow is eaten by a bright frame, so the label carries its own
+// dark background wherever it lands.
+function hudPlate(ctx, x, y, w, h, s) {
+  const r = Math.max(2, Math.round(3 * s));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(6, 10, 15, 0.84)';
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, Math.round(s));
+  ctx.strokeStyle = 'rgba(224, 122, 63, 0.5)';
+  ctx.stroke();
+}
+
 function decorateSnapshot(ctx, w, h, stamp) {
   const s = Math.max(0.5, w / 880);
   const inset = Math.round(11 * s);
   const arm = Math.round(22 * s);
+
   ctx.save();
   ctx.lineCap = 'square';
-  ctx.lineWidth = Math.max(1, Math.round(2 * s));
-  ctx.strokeStyle = 'rgba(224, 122, 63, 0.62)';
-  for (const [x, y, dx, dy] of [
+  // Corner brackets in two passes: a wide dark edge, then the accent stroke on
+  // top, so the frame is still visible against a bright or busy picture.
+  const corners = [
     [inset, inset, 1, 1],
     [w - inset, inset, -1, 1],
     [inset, h - inset, 1, -1],
     [w - inset, h - inset, -1, -1],
+  ];
+  for (const pass of [
+    { width: Math.max(3, Math.round(4 * s)), color: 'rgba(0, 0, 0, 0.5)' },
+    { width: Math.max(1, Math.round(2 * s)), color: 'rgba(232, 140, 80, 0.95)' },
   ]) {
-    ctx.beginPath();
-    ctx.moveTo(x + dx * arm, y);
-    ctx.lineTo(x, y);
-    ctx.lineTo(x, y + dy * arm);
-    ctx.stroke();
+    ctx.lineWidth = pass.width;
+    ctx.strokeStyle = pass.color;
+    for (const [x, y, dx, dy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(x + dx * arm, y);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x, y + dy * arm);
+      ctx.stroke();
+    }
   }
 
   const cx = w / 2;
   const cy = h / 2;
   const radius = Math.round(17 * s);
   const gap = Math.round(10 * s);
-  ctx.lineWidth = Math.max(1, Math.round(s));
-  ctx.strokeStyle = 'rgba(222, 217, 200, 0.42)';
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - radius - gap);
-  ctx.lineTo(cx, cy + radius + gap);
-  ctx.moveTo(cx - radius - gap, cy);
-  ctx.lineTo(cx + radius + gap, cy);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.stroke();
+  for (const pass of [
+    { width: Math.max(2, Math.round(3 * s)), color: 'rgba(0, 0, 0, 0.45)' },
+    { width: Math.max(1, Math.round(s)), color: 'rgba(240, 236, 224, 0.85)' },
+  ]) {
+    ctx.lineWidth = pass.width;
+    ctx.strokeStyle = pass.color;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - radius - gap);
+    ctx.lineTo(cx, cy + radius + gap);
+    ctx.moveTo(cx - radius - gap, cy);
+    ctx.lineTo(cx + radius + gap, cy);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
-  ctx.shadowBlur = Math.round(10 * s);
-  ctx.shadowOffsetY = Math.max(1, Math.round(s));
   const tracking = Math.round(1.6 * s);
   try {
     ctx.letterSpacing = `${tracking}px`;
   } catch {
     /* older engines have no letterSpacing on the 2D context */
   }
-  ctx.textBaseline = 'top';
-  ctx.font = `700 ${Math.round(17 * s)}px ${SNAP_FONT}`;
-  const titleX = inset + arm + Math.round(10 * s);
-  const titleY = inset + Math.round(2 * s);
-  ctx.fillStyle = 'rgba(230, 225, 212, 0.92)';
-  ctx.fillText('ARTURION', titleX, titleY);
-  ctx.fillStyle = 'rgba(224, 122, 63, 0.95)';
-  // measureText counts the tracking after the last glyph, which would open a
-  // visible gap before the suffix.
-  ctx.fillText('-X1', titleX + ctx.measureText('ARTURION').width - tracking, titleY);
+  // measureText counts the tracking after the last glyph; without the
+  // subtraction every plate would end with a phantom gap.
+  const textWidth = (text) => Math.max(0, ctx.measureText(text).width - tracking);
+  const left = inset + arm + Math.round(6 * s);
+  const right = w - left;
+  // Every plate is sized from its own font, so no label sits on a border with
+  // its ascenders clipped.
+  const plateOf = (fontPx) => ({
+    h: Math.round(fontPx * 1.7),
+    pad: Math.round(fontPx * 0.6),
+  });
 
-  ctx.font = `${Math.round(13 * s)}px ${SNAP_FONT}`;
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = 'rgba(222, 217, 200, 0.8)';
-  ctx.fillText(cameraPoseText(), w - inset - arm - Math.round(8 * s), inset + Math.round(2 * s));
+  const brandFont = Math.round(16 * s);
+  const brandPlate = plateOf(brandFont);
+  const brandY = inset - Math.round(2 * s);
 
-  ctx.textBaseline = 'bottom';
-  ctx.fillStyle = 'rgba(222, 217, 200, 0.85)';
-  ctx.fillText(stamp, w - inset - arm - Math.round(8 * s), h - inset - Math.round(4 * s));
-
-  // The same CAM label the panel shows bottom-left, so the frame carries the
-  // whole on-screen HUD.
+  // Brand, top-left.
+  ctx.font = `700 ${brandFont}px ${SNAP_FONT}`;
   ctx.textAlign = 'left';
-  ctx.font = `${Math.max(9, Math.round(11 * s))}px ${SNAP_FONT}`;
-  ctx.fillStyle = 'rgba(222, 217, 200, 0.7)';
-  ctx.fillText('CAM-01 · MJPEG', inset + Math.round(5 * s), h - inset - Math.round(4 * s));
+  ctx.textBaseline = 'middle';
+  const brand = 'ARTURION';
+  const brandTail = '-X1';
+  const brandW = textWidth(brand) + textWidth(brandTail);
+  const brandW2 = brandW + brandPlate.pad * 2;
+  hudPlate(ctx, left, brandY, brandW2, brandPlate.h, s);
+  ctx.fillStyle = 'rgba(230, 225, 212, 0.96)';
+  ctx.fillText(brand, left + brandPlate.pad, brandY + brandPlate.h / 2 + Math.round(s));
+  ctx.fillStyle = 'rgba(232, 140, 80, 0.98)';
+  ctx.fillText(brandTail, left + brandPlate.pad + textWidth(brand),
+    brandY + brandPlate.h / 2 + Math.round(s));
+
+  // Camera pose, top-right, centred on the brand plate so the row reads level.
+  const smallFont = Math.round(12 * s);
+  const smallPlate = plateOf(smallFont);
+  ctx.font = `${smallFont}px ${SNAP_FONT}`;
+  ctx.textAlign = 'right';
+  const pose = cameraPoseText().toUpperCase();
+  const poseW = textWidth(pose);
+  const poseY = brandY + Math.round((brandPlate.h - smallPlate.h) / 2);
+  hudPlate(ctx, right - poseW - smallPlate.pad * 2, poseY, poseW + smallPlate.pad * 2, smallPlate.h, s);
+  ctx.fillStyle = 'rgba(222, 217, 200, 0.92)';
+  ctx.fillText(pose, right - smallPlate.pad, poseY + smallPlate.h / 2 + Math.round(s));
+
+  const bottomEdge = h - inset + Math.round(2 * s);
+
+  // Clock, bottom-right.
+  const clockW = textWidth(stamp);
+  const clockY = bottomEdge - smallPlate.h;
+  hudPlate(ctx, right - clockW - smallPlate.pad * 2, clockY, clockW + smallPlate.pad * 2, smallPlate.h, s);
+  ctx.fillStyle = 'rgba(222, 217, 200, 0.92)';
+  ctx.fillText(stamp, right - smallPlate.pad, clockY + smallPlate.h / 2 + Math.round(s));
+
+  // CAM label with a lit lamp, bottom-left: the same plate the panel shows.
+  const camFont = Math.max(9, Math.round(10.5 * s));
+  const camPlate = plateOf(camFont);
+  ctx.font = `${camFont}px ${SNAP_FONT}`;
+  ctx.textAlign = 'left';
+  const cam = 'CAM-01 · MJPEG';
+  const lamp = Math.max(3, Math.round(4 * s));
+  const lampGap = Math.round(5 * s);
+  const camW = lamp + lampGap + textWidth(cam);
+  const camY = bottomEdge - camPlate.h;
+  hudPlate(ctx, left, camY, camW + camPlate.pad * 2, camPlate.h, s);
+  ctx.fillStyle = 'rgba(232, 140, 80, 0.95)';
+  ctx.fillRect(left + camPlate.pad, camY + camPlate.h / 2 - lamp / 2, lamp, lamp);
+  ctx.fillStyle = 'rgba(222, 217, 200, 0.86)';
+  ctx.fillText(
+    cam,
+    left + camPlate.pad + lamp + lampGap,
+    camY + camPlate.h / 2 + Math.round(s),
+  );
   ctx.restore();
 }
 
