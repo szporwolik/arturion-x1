@@ -2,6 +2,7 @@
 #include <LittleFS.h>
 
 #include "config.h"
+#include "buzzer.h"
 #include "drive.h"
 #include "i2c_bus.h"
 #include "net_wifi.h"
@@ -15,7 +16,8 @@ namespace {
 Drive g_drive;
 PowerMonitor g_power;
 RangeMonitor g_range;
-WebController g_web(g_drive, g_power, g_range);
+Buzzer g_buzzer;
+WebController g_web(g_drive, g_power, g_range, g_buzzer);
 uint32_t g_lastStatMs = 0;
 uint32_t g_lastWifiMs = 0;
 
@@ -60,6 +62,7 @@ void setup() {
                 resetReasonName(esp_reset_reason()));
 
   g_drive.begin();
+  g_buzzer.begin();
   g_range.begin();
   mountFilesystem();
 
@@ -95,6 +98,9 @@ void loop() {
   // The sonar poll is a state machine over an interrupt, never a wait: the
   // drive loop below keeps its 50 Hz whether an echo comes back or not.
   g_range.poll(now);
+  // The buzzer pattern is a timestamp and two durations: no delay, no matter
+  // which state it is in.
+  g_buzzer.loop(now);
   g_web.loop();
   otaLoop();
 

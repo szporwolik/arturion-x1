@@ -66,8 +66,9 @@ bool cameraStillUrl(String& out) {
 
 }  // namespace
 
-WebController::WebController(Drive& drive, PowerMonitor& power, RangeMonitor& range)
-    : drive_(drive), power_(power), range_(range) {}
+WebController::WebController(Drive& drive, PowerMonitor& power, RangeMonitor& range,
+                             Buzzer& buzzer)
+    : drive_(drive), power_(power), range_(range), buzzer_(buzzer) {}
 
 void WebController::begin() {
   // WebServer in Arduino-ESP32 3.x only collects the headers it is told about,
@@ -140,6 +141,8 @@ void WebController::loop() {
     const uint8_t silent = controlOwner_;
     const uint8_t next = newestClient(silent);
     controlOwner_ = 255;
+    // The operator is not there any more, so the rover has nothing to announce.
+    buzzer_.silence("control link lost");
     if (armed_) stopAll("control link lost");
     Serial.printf("[ctrl] client %u went silent\n", silent);
     if (next != 255) grantControl(next, "silent owner");
@@ -181,6 +184,7 @@ void WebController::updateDrive() {
 
 void WebController::stopAll(const char* reason) {
   stopTest("stop all");
+  buzzer_.silence(reason);
   armed_ = false;
   fault_ = true;
   faultText_ = reason;
@@ -802,6 +806,19 @@ void WebController::handleGuardCommand(uint8_t client, JsonVariantConst doc) {
   sendAck(client, "guard config");
 }
 
+void WebController::handleSoundCommand(uint8_t client, JsonVariantConst doc) {
+  // Hold-to-sound, like the drive: the panel repeats the request while a button
+  // is down, and the buzzer drops it 400 ms after the last one. A press whose
+  // release never arrives therefore cannot leave the horn on.
+  (void)client;
+  // A latched fault means the engines are dead, so there is nothing to announce:
+  // requests that arrive while it stands are ignored rather than rejected,
+  // because the panel keeps repeating them for as long as a button is held.
+  if (fault_) return;
+  buzzer_.requestWarning(doc["warning"] | false, millis());
+  buzzer_.requestHorn(doc["horn"] | false, millis());
+}
+
 void WebController::handleCommand(uint8_t client, const char* type,
                                   JsonVariantConst doc) {
   const bool isOwner = (client == controlOwner_);
@@ -984,6 +1001,11 @@ void WebController::handleCommand(uint8_t client, const char* type,
     return;
   }
 
+  if (strcmp(type, "sound") == 0) {
+    handleSoundCommand(client, doc);
+    return;
+  }
+
   if (strcmp(type, "servo") == 0) {
     if (fault_) {
       // Servos stay where the emergency stop left them until the fault clears.
@@ -1143,6 +1165,9 @@ void WebController::broadcastTelemetry() {
   lights["front"] = lightFront_;
   lights["rear"] = lightRear_;
   lights["beacon"] = lightBeacon_;
+
+  JsonObject buzzer = doc["buzzer"].to<JsonObject>();
+  buzzer_.fillJson(buzzer, millis());
 
   // Bridge state, so the panel can show what the driver is really doing rather
   // than what was asked of it.

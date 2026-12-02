@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.2.2"
+#define FW_VERSION "0.2.3"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 #define AP_SSID "ARTURION-X1"
 
@@ -129,12 +129,33 @@
 // The panel starts warning at this distance (its yellow/amber band).
 #define GUARD_WARN_CM 100.0f
 
-// Peripheral map: the pins below are reserved for the next stages. TRIG and
-// ECHO are already in use by the sonar above; the rest is still unconnected.
+// KY-006 passive buzzer ------------------------------------------------------
+// S on GPIO4, GND to the common ground, the middle pin unused. It is a passive
+// element: it needs a square wave, not a level. The pin is a boot strapping pin,
+// so the tone is attached (and left at zero duty) before anything else runs.
+#define PIN_BUZZER 4
+// Channel 8 sits in the second LEDC speed group, whose timers are separate from
+// the ones the drive uses (channels 0 and 1, group 0). That is what makes a
+// frequency change here unable to retune the 20 kHz motor PWM.
+#define BUZZER_LEDC_CHANNEL 8
+#define BUZZER_LEDC_BITS 10
+// The warning pattern: 150 ms of tone, 350 ms of silence, repeating.
+#define BUZZER_WARNING_HZ 2000
+#define BUZZER_WARNING_ON_MS 150
+#define BUZZER_WARNING_OFF_MS 350
+// The horn is a steady tone at a different pitch, so the two are distinguishable
+// with the eyes on the rover and not on the panel.
+#define BUZZER_HORN_HZ 2800
+// A sound request that is not refreshed is dropped. The panel repeats it five
+// times a second while a button is held, so a lost release cannot leave the horn
+// howling.
+#define BUZZER_COMMAND_TIMEOUT_MS 400UL
+
+// Peripheral map: the pins below are reserved for the next stages. The sonar
+// and the buzzer above already use theirs; the rest is still unconnected.
 #define PIN_BUMP_1 36
 #define PIN_BUMP_2 39
 #define PIN_BUMP_3 35
-#define PIN_BUZZER 4
 #define PIN_SPI_SCK 14
 #define PIN_SPI_MOSI 13
 #define PIN_SPI_MISO 17

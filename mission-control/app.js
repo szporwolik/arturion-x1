@@ -42,8 +42,10 @@ const DEFAULT_MAPPING = {
   axes: { steer: 0, throttle: 1, pan: 2, tilt: 3 },
   invert: { steer: false, throttle: true, pan: false, tilt: true },
   // Y is the emergency stop and B clears it: both under the right thumb, no
-  // mode switch, no shoulder button. X keeps the beacon that used to sit on B.
-  buttons: { deadman: 4, stop: 3, armMode: 5, lights: 0, beacon: 2, clear: 1 },
+  // mode switch, no shoulder button. X keeps the beacon that used to sit on B,
+  // and the horn sits on View/Back, the one button nothing else wanted; it can
+  // be rebound in the settings like every other one.
+  buttons: { deadman: 4, stop: 3, armMode: 5, lights: 0, beacon: 2, clear: 1, horn: 8 },
 };
 
 // v1 shipped B = beacon, Y = clear fault and Start = STOP.
@@ -53,6 +55,8 @@ let mappingMigrated = false;
 
 function isLegacyDefaultButtons(buttons) {
   if (!buttons || typeof buttons !== 'object') return false;
+  // A profile from v1 has exactly the old keys; one saved after the horn existed
+  // has an extra one and must not be mistaken for it.
   const keys = Object.keys(LEGACY_DEFAULT_BUTTONS);
   return keys.length === Object.keys(buttons).length && keys.every((k) => buttons[k] === LEGACY_DEFAULT_BUTTONS[k]);
 }
@@ -73,6 +77,7 @@ const els = {
   barRight: el('bar-right'), valRight: el('val-right'),
   barThrottle: el('bar-throttle'), valThrottle: el('val-throttle'),
   barSteer: el('bar-steer'), valSteer: el('val-steer'),
+  hornBtn: el('btn-horn'),
   debugBtn: el('btn-debug'), debugDialog: el('debug-dialog'), debugLog: el('debug-log'),
   debugStats: el('debug-stats'), debugPause: el('debug-pause'), debugClear: el('debug-clear'),
   debugCopy: el('debug-copy'), debugExport: el('debug-export'), debugClose: el('debug-close'), debugFilter: el('debug-filter'),
@@ -684,6 +689,7 @@ const WIRE_TYPES = {
   servo: 'one servo target (future: pid block)',
   pid: 'reserved: per-servo PID gains',
   light: 'lamp states',
+  sound: 'horn and LB/RB warning request (hold-to-sound)',
   test_arm: 'arm or disarm the motor test',
   test_drive: 'hold-to-run motor test setpoint',
   power: 'reset peaks, energy or a latched overload',
@@ -1310,6 +1316,7 @@ function applyTelemetry(tm) {
   applyPowerTelemetry(tm.power);
   applyTestTelemetry(tm);
   applySonar(tm.sonar);
+  applyBuzzer(tm.buzzer);
   renderAll();
 }
 
@@ -1695,6 +1702,8 @@ function renderAll() {
   // The test card follows the link: with no rover there is nothing to arm, and
   // a slider that looks live but sends nowhere would be a lie.
   if (els.cardTest) syncTestSliders();
+  // LB/RB and a lost link both change what the buzzer should be doing.
+  pushSound();
 }
 
 /* --------------------------------------------------------------- deadman */
@@ -1827,7 +1836,13 @@ function pollPad() {
   const dt = lastPadTickMs ? Math.min(0.1, (now - lastPadTickMs) / 1000) : 0;
   lastPadTickMs = now;
 
-  if (!pad) return;
+  if (!pad) {
+    if (soundState.hornPad) {
+      soundState.hornPad = false;
+      pushSound();
+    }
+    return;
+  }
 
   const map = state.mapping;
   const steerRaw = axisValue(pad, map.axes.steer) * (map.invert.steer ? -1 : 1);
@@ -1861,6 +1876,13 @@ function pollPad() {
   if (presses.includes(bound.clear)) clearFault();
   if (presses.includes(bound.lights)) toggleLight('front');
   if (presses.includes(bound.beacon)) toggleLight('beacon');
+
+  // The horn is hold-to-sound, so it is read as a level, not an edge.
+  const hornHeld = held(bound.horn);
+  if (hornHeld !== soundState.hornPad) {
+    soundState.hornPad = hornHeld;
+    pushSound();
+  }
 
   state.padVector = driveMode && !armMode ? { s: steer, t: throttle } : { t: 0, s: 0 };
 
@@ -5366,6 +5388,89 @@ function isArmModeHeld() {
   return Number.isFinite(index) && state.pad ? buttonValue(state.pad, index) > 0.5 : false;
 }
 
+/* ------------------------------------------------------------------ buzzer
+ * LB and RB mean the engines are live, so the rover says so out loud: a beeping
+ * warning pattern while either is held. The horn is a steady tone at a higher
+ * pitch and wins over the pattern; when it is released the beeping comes back if
+ * a button is still down, because the rover rebuilds its state from what it
+ * hears, not from what it remembers.
+ *
+ * Both are hold-to-sound: the panel repeats the request five times a second and
+ * the rover drops it 400 ms after the last one, so a release that never arrives
+ * (tab closed, Wi-Fi gone) cannot leave the horn screaming.
+ */
+
+const SOUND_REFRESH_MS = 200;
+
+const soundState = {
+  hornPad: false,
+  hornKey: false,
+  hornButton: false,
+  warningSent: false,
+  hornSent: false,
+  timer: null,
+};
+
+function soundHornHeld() {
+  return soundState.hornPad || soundState.hornKey || soundState.hornButton;
+}
+
+function pushSound(refresh) {
+  // A spectator sounds nothing, and neither does a rover with a latched fault:
+  // the engines are dead, so there is nothing to announce. The rover enforces
+  // the same rule on its side.
+  const quiet = state.passive || state.status !== 'online' || !!state.fault;
+  const warning = quiet ? false : (activeDeadman() || isArmModeHeld());
+  const horn = quiet ? false : soundHornHeld();
+  const active = warning || horn;
+  // `refresh` comes from the repeat timer: the rover drops the request 400 ms
+  // after the last frame, so a held button has to keep saying so. Every other
+  // call only reports a change, which keeps the socket quiet.
+  if (refresh || warning !== soundState.warningSent || horn !== soundState.hornSent) {
+    send({ type: 'sound', warning, horn });
+    soundState.warningSent = warning;
+    soundState.hornSent = horn;
+  }
+  if (active && !soundState.timer) {
+    soundState.timer = setInterval(() => pushSound(true), SOUND_REFRESH_MS);
+  } else if (!active && soundState.timer) {
+    clearInterval(soundState.timer);
+    soundState.timer = null;
+  }
+  if (els.hornBtn) {
+    els.hornBtn.classList.toggle('on', horn);
+  }
+}
+
+function applyBuzzer(buzzer) {
+  state.buzzer = buzzer || null;
+  const chip = els.hornBtn;
+  if (!chip) return;
+  const kind = buzzer && buzzer.state ? String(buzzer.state) : 'silent';
+  chip.dataset.buzzer = kind;
+  // Only the rover knows for certain: it is the one making the noise. A chip
+  // that stays lit after the button was released is how a stuck horn shows up.
+  chip.classList.toggle('sounding', kind !== 'silent');
+  chip.title = t('drive.hornState', { state: t(`buzzer.state.${kind}`) });
+}
+
+function setupHorn() {
+  const chip = els.hornBtn;
+  if (!chip) return;
+  const press = (on) => {
+    soundState.hornButton = on;
+    pushSound();
+  };
+  chip.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    chip.setPointerCapture?.(event.pointerId);
+    press(true);
+  });
+  chip.addEventListener('pointerup', () => press(false));
+  chip.addEventListener('pointercancel', () => press(false));
+  chip.addEventListener('lostpointercapture', () => press(false));
+}
+
 function sendDriveLoop() {
   const armMode = isArmModeHeld();
   const input = computeInput(armMode);
@@ -5516,6 +5621,14 @@ function setupKeyboard() {
       toggleLight('front');
       return;
     }
+    if (event.code === 'KeyH') {
+      // Hold to honk; the key repeat is ignored so it stays a level.
+      if (!event.repeat && !soundState.hornKey) {
+        soundState.hornKey = true;
+        pushSound();
+      }
+      return;
+    }
     if (event.code === 'KeyC') {
       clearFault();
       return;
@@ -5539,12 +5652,20 @@ function setupKeyboard() {
       setDeadman('key', false);
       return;
     }
+    if (event.code === 'KeyH') {
+      soundState.hornKey = false;
+      pushSound();
+      return;
+    }
     keys.delete(event.code);
   });
 
   window.addEventListener('blur', () => {
     keys.clear();
     setDeadman('key', false);
+    // Losing focus mid-honk must not leave the rover howling.
+    soundState.hornKey = false;
+    pushSound();
   });
 }
 
@@ -5823,6 +5944,7 @@ function boot() {
   setupPower();
   setupTestMode();
   setupProximity();
+  setupHorn();
   renderAll();
 
   if (state.camUrl) els.camAddr.value = state.camUrl;

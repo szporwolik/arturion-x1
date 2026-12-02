@@ -6,6 +6,7 @@
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 
+#include "buzzer.h"
 #include "config.h"
 #include "drive.h"
 #include "i2c_bus.h"
@@ -24,7 +25,7 @@
 // told who has it (`owner`) and shows a full-page hand-over notice.
 class WebController {
  public:
-  WebController(Drive& drive, PowerMonitor& power, RangeMonitor& range);
+  WebController(Drive& drive, PowerMonitor& power, RangeMonitor& range, Buzzer& buzzer);
 
   void begin();
   void loop();
@@ -45,6 +46,7 @@ class WebController {
   void handlePowerCommand(uint8_t client, JsonVariantConst doc);
   void handleDriveConfig(uint8_t client, JsonVariantConst doc);
   void handleGuardCommand(uint8_t client, JsonVariantConst doc);
+  void handleSoundCommand(uint8_t client, JsonVariantConst doc);
   void stopTest(const char* reason);
   void broadcastTelemetry();
   void sendEveryone(String& out);
@@ -60,6 +62,7 @@ class WebController {
   Drive& drive_;
   PowerMonitor& power_;
   RangeMonitor& range_;
+  Buzzer& buzzer_;
   ProximityGuard guard_;
   WebServer http_{HTTP_PORT};
   WebSocketsServer ws_{WS_PORT};

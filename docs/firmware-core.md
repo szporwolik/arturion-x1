@@ -599,6 +599,7 @@ Client to core:
 | `clear` | – | clear a latched fault without arming |
 | `servo` | `id` (0–5), `value` (0–1) | servo target; refused while a fault is latched |
 | `light` | `id` (`front`/`rear`/`beacon`), `on` | light state, stored only for now |
+| `sound` | `warning`, `horn` | hold-to-sound request for the buzzer; the panel repeats it five times a second while a button is down, and anything not refreshed within 400 ms stops |
 | `test_arm` | `armed`, `max` (0.05–0.60) | arm/disarm the bench diagnostic; disarms normal driving |
 | `test_drive` | `left`, `right` (-1…1) | hold-to-run setpoint, scaled by the test ceiling; the 300 ms watchdog applies |
 | `guard` | `mode` (`off`/`warning`/`protection`), `slowCm`, `stopCm` | obstacle guard mode and thresholds; validated, applied immediately |
@@ -652,7 +653,7 @@ Telemetry fields: `ms`, `uptime`, `armed`, `fault`, `throttle`, `steer`,
 `left`, `right` (duty, -1..1), `seq`, `cmd`, `rssi`, `mode` (`sta`/`ap`),
 `ip`, `ssid`, `clients`, `control`, `controlName`, `controlIp`, `fw`, `heap`,
 `fs`, `cpu`, `temp`, `volt`, `distance`, `bump`, `servos`, `lights`, `bridge`,
-`test`, `sonar` and `power` (see below). Sensor values are `null` until
+`test`, `sonar`, `buzzer` and `power` (see below). Sensor values are `null` until
 the hardware exists. `distance` is the sonar median in centimetres or `null`; `bump` is four
 booleans in the order front-left, front-right, rear-left, rear-right, or `null`
 while the switches are unwired; `volt` is supply volts or `null` without a
@@ -774,6 +775,11 @@ drives, the parent wants to watch. Exactly one panel holds the sticks:
 - The boot log prints the reset reason (`power-on`, `brownout`, `panic`,
   `task watchdog`, …), which is the first thing worth knowing after a power
   glitch: a brownout and a panic need very different fixes.
+- The buzzer is silent from boot, and every stop silences it as well: `stopAll()`
+  mutes it before it touches the motors, so a latched STOP cannot leave a horn
+  sounding. A `sound` request that is not repeated within 400 ms expires on its
+  own, which covers the case where the panel lost the release event rather than
+  the whole link.
 
 ## Surviving a bad link
 
@@ -1159,6 +1165,62 @@ to `GUARD_SLOW_CM` 50 and `GUARD_STOP_CM` 15 in `config.h`. Both are unverified
 starting points: the useful value is the distance the rover still travels after
 the drive is cut at its normal speed, measured on the floor.
 
+## Buzzer, warning signal and horn
+
+A KY-006 passive buzzer on GPIO4: `S` to the pin, `-` to ground, the middle pin
+unused. Passive means the element only sounds while a square wave arrives, so the
+firmware generates it. Everything lives in `Buzzer` (`src/buzzer.{h,cpp}`); the
+WebSocket side is one command and one telemetry block.
+
+- **LEDC channel 8**, 10 bit. An ESP32 LEDC channel belongs to a speed group —
+  channels 0–7 are group 0, 8–15 are group 1 — and each group has its own set of
+  timers; `ledcAttachChannel` picks a free timer inside the channel's group. The
+  drive takes channels 0 and 1 automatically, so the buzzer on 8 can retune its
+  own timer at will without touching the 20 kHz motor PWM. `begin()` uses
+  `ledcAttachChannel` with an explicit channel and refuses to fall back to
+  another one: a silent buzzer is a nuisance, a buzzer that stole the motor timer
+  would be a fault.
+- **States and priority**: `silent` < `warning` (`warning` wins over `silent`)
+  < `horn`. `horn` is chosen whenever a horn request is alive, otherwise
+  `warning` if a warning request is alive. The state is recomputed every loop
+  pass, so the horn pre-empts a beep inside the same millisecond and the pattern
+  resumes when it goes away — no sound is ever queued and the two can never
+  overlap.
+- **Pattern without blocking**: the warning is one timestamp plus two durations.
+  `loop()` flips the gate every `BUZZER_WARNING_ON_MS` (150 ms) and
+  `BUZZER_WARNING_OFF_MS` (350 ms); nothing calls `delay()`.
+  `ledcWriteTone` sets the frequency once and `ledcWrite(pin, 512)` gates the
+  50 % duty (0 or 512 at 10 bits), which is why the tone can be switched without
+  the timer being retuned each time.
+- **Frequencies**: warning 2 kHz, horn 2.8 kHz — different enough to tell apart
+  from across the room with the eyes on the rover.
+- **Failsafe**: the buzzer is silent from boot, `stopAll()` silences it (operator
+  STOP, command timeout, drive overcurrent, control released), a silent owner
+  silences it, and a request that is not refreshed within
+  `BUZZER_COMMAND_TIMEOUT_MS` (400 ms) expires on its own. While a fault is
+  latched, `sound` frames are ignored rather than rejected — the engines are dead,
+  so the rover has nothing to announce. Nothing resumes after a reconnect: a sound
+  only ever exists because frames keep arriving.
+- **Rate**: while a button is held the panel sends at 5 Hz and stays inside the
+  same 300 ms command watchdog that governs the drive; frame count is unchanged
+  when nothing is held.
+
+Telemetry block:
+
+```json
+"buzzer": {
+  "state": "warning", "sounding": true, "warning": true, "horn": false,
+  "hz": 2000, "beeps": 37, "attached": true,
+  "warningHz": 2000, "hornHz": 2800, "onMs": 150, "offMs": 350, "ageMs": 88
+}
+```
+
+`state` is `silent`, `warning` or `horn`; `sounding` says whether the gate is
+open at that instant, so a warning reads as a square wave of true/false;
+`attached` is false when LEDC refused the channel, in which case the rest of the
+firmware carries on as if the buzzer were absent. `beeps` counts completed beeps
+since boot and is what makes a stuck pattern visible at a glance.
+
 ## Current limitations
 
 - The drive is wired and the firmware drives it, but no wheel has turned yet:
@@ -1169,7 +1231,11 @@ the drive is cut at its normal speed, measured on the floor.
   in telemetry. The PCA9685 and the MPU6050 are on the I²C bus plan but nothing
   talks to them. The bump switches are still unwired.
 - The HC-SR04 readings have not yet been compared against a ruler, and the
-  guard thresholds are starting points rather than measured stopping distances.- ARM and NAVCAM overloads latch and are reported, but nothing removes servo
+  guard thresholds are starting points rather than measured stopping distances.
+- The buzzer is compiled and driven, but no tone has been heard on the real
+  board yet: the pitch, the loudness and the claim that its LEDC timer is
+  independent of the motor PWM are all still to be checked by ear and with the
+  wheels on blocks. ARM and NAVCAM overloads latch and are reported, but nothing removes servo
   power: the MOSFET switch per rail is not fitted.
 - No encoders, so no measured speed is reported.
 - The camera is linked by the browser directly (its MJPEG stream is parsed by

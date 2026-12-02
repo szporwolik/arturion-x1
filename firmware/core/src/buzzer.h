@@ -1,0 +1,61 @@
+#pragma once
+
+#include <Arduino.h>
+#include <ArduinoJson.h>
+
+// KY-006 passive buzzer.
+//
+// A passive element only makes a sound while a square wave reaches it, so this
+// class owns one LEDC channel and decides what that channel plays. Three states,
+// in priority order:
+//
+//   SILENT       - duty 0, nothing audible
+//   WARNING_BEEP - 150 ms of 2 kHz, 350 ms of silence, repeating, while LB or RB
+//                  is held (the operator has the engines live)
+//   HORN         - a steady 2.8 kHz, which wins over the warning pattern; when it
+//                  is released and a warning button is still held, the beeping
+//                  resumes where it left off
+//
+// Nothing here blocks: the pattern is a timestamp and two durations, and the only
+// hardware calls are LEDC writes. The channel sits in the second speed group, so
+// its timer is not the one driving the motors.
+class Buzzer {
+ public:
+  enum class State : uint8_t { Silent, WarningBeep, Horn };
+
+  void begin();
+  void loop(uint32_t nowMs);
+
+  // Both are hold-to-sound: the panel repeats them while a button is down, and a
+  // request that stops arriving expires on its own.
+  void requestWarning(bool on, uint32_t nowMs);
+  void requestHorn(bool on, uint32_t nowMs);
+
+  // Failsafe: everything off now, and nothing comes back until asked again.
+  void silence(const char* reason);
+
+  State state() const { return state_; }
+  const char* stateName() const { return stateName(state_); }
+  static const char* stateName(State state);
+  bool sounding() const { return toneOn_; }
+  uint16_t toneHz() const { return toneHz_; }
+  uint16_t beeps() const { return beeps_; }
+
+  void fillJson(JsonObject out, uint32_t nowMs) const;
+
+ private:
+  void setState(State next, uint32_t nowMs);
+  bool applyTone(uint16_t hz);
+  void gate(bool on);
+
+  State state_ = State::Silent;
+  bool warning_ = false;
+  bool horn_ = false;
+  bool toneOn_ = false;
+  bool attached_ = false;
+  uint16_t toneHz_ = 0;
+  uint32_t phaseMs_ = 0;
+  uint32_t warningSeenMs_ = 0;
+  uint32_t hornSeenMs_ = 0;
+  uint16_t beeps_ = 0;
+};

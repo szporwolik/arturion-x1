@@ -87,7 +87,7 @@ proven on real hardware:
 | IMU | MPU6050 | planned | no | no |
 | Distance | HC-SR04 | yes — VCC 5 V, TRIG GPIO33, ECHO GPIO34 via a 68k/100k divider | yes — 10 Hz, interrupt-driven echo, 5-sample median | software only — no echo has been measured yet |
 | Bumpers | 3 × lever microswitch | planned | no — telemetry sends `null` | no |
-| Buzzer | passive buzzer | planned | no | no |
+| Buzzer | KY-006 passive buzzer | yes — D4/GPIO4, middle pin unconnected | yes — LEDC channel 8, warning pattern and horn | no — no tone has been heard yet |
 | Power | 5 V power bank, nominal 10,000 mAh | yes | — | partly — 5 V rail measured by the INA219s |
 | Chassis | 400 × 300 × 6 mm plywood | no | — | no |
 
@@ -136,7 +136,7 @@ flowchart LR
 | 36 | Bumper 1 (input only, needs a pull-up) | planned |
 | 39 | Bumper 2 (input only, needs a pull-up) | planned |
 | 35 | Bumper 3 (input only, needs a pull-up) | planned |
-| 4 | Buzzer (boot strap behaviour to check) | planned |
+| 4 | KY-006 passive buzzer (LEDC channel 8, 10 bit, strapping pin) | wired |
 | 14 | SPI SCK | reserve |
 | 13 | SPI MOSI | reserve |
 | 17 | SPI MISO | reserve |
@@ -148,6 +148,11 @@ flowchart LR
 GPIO 34–39 are input-only and have no internal pull-ups: every switch there
 needs an external resistor. No pin in the table is assigned twice; the pin map
 lives in one place, `firmware/core/include/config.h`.
+
+GPIO4 is a strapping pin: it is sampled at reset. A passive buzzer is a coil that
+draws nothing on its own, so it cannot hold the pin at an unwanted level, but the
+firmware still leaves the buzzer's LEDC channel at zero duty until it has booted
+and never plays a tone during startup.
 
 ### HC-SR04 divider
 
@@ -242,6 +247,29 @@ The same card does the sensor, and none of it needs a wheel to turn:
 The thresholds (50 cm slowing, 15 cm stopping) are starting points. Measure the
 distance the rover actually travels after the drive is cut and adjust
 `GUARD_SLOW_CM`/`GUARD_STOP_CM` in `config.h`, or the sliders in the card.
+
+### First test of the buzzer
+
+The buzzer needs no wheel and no arm, and it is the quickest way to hear whether
+the board and the wiring agree:
+
+1. Power the rover and open the panel. Nothing should be audible — the buzzer is
+   silent from boot until something asks for a sound.
+2. Hold the gamepad deadman (LB) or Shift on the keyboard: the warning pattern
+   starts, 150 ms of tone every half second, and stops the moment the button is
+   released. RB does the same, and holding both does not double the sound.
+3. Turn the volume up on the rover first: the KY-006 is a small piezo disc, not a
+   siren. If it is silent, check the middle pin — only the outer `S` and `-` pins
+   are used.
+4. Press and hold **Klakson** in the drive card (or `H`, or the pad button bound
+   to the horn): the tone changes to a steady, higher pitch, and returns to the
+   warning pattern when released if LB is still held. The chip stays lit for as
+   long as the rover says it is sounding.
+5. Press STOP while the horn is held: everything goes quiet at once. It stays
+   quiet after the fault is cleared until something is asked for again.
+6. Optional, worth doing once: with the horn held, watch the drive card and the
+   charts. The wheels must not twitch, which is the check that the buzzer's timer
+   is not the motor's.
 
 ## Repository layout
 
@@ -368,6 +396,41 @@ until the operator asks again, so the rover never creeps forward by itself when
 the obstacle walks away; and STOP ALL, the command watchdog and a lost panel
 still take precedence over everything the sensor wants.
 
+### Buzzer, warning signal and horn
+
+The KY-006 passive buzzer sits on GPIO4 (signal), GND, and its middle pin is left
+unconnected. A passive element makes no sound of its own, so the ESP32 has to
+produce the square wave: the firmware owns LEDC **channel 8**, which sits in the
+second LEDC speed group, whose timer is not the one running the 20 kHz motor PWM.
+Changing the buzzer's pitch therefore cannot retune the motor drive, and the
+reverse is true as well.
+
+Three states, in this priority:
+
+| State | When | Sound |
+|---|---|---|
+| `silent` | default, after boot, after STOP, after a lost panel | nothing |
+| `warning` | LB or RB is held — the engines are live | 2 kHz, 150 ms on, 350 ms off, repeating |
+| `horn` | the horn is held (panel chip, `H`, or the pad button bound to it) | steady 2.8 kHz |
+
+The horn wins outright, even mid-beep, and hands back to the warning pattern when
+it is released if a button is still down — the rover rebuilds its state from the
+frames it receives, so two sounds never overlap and nothing has to be
+remembered. All three numbers live in `config.h` (`BUZZER_WARNING_HZ`,
+`BUZZER_WARNING_ON_MS`, `BUZZER_WARNING_OFF_MS`, `BUZZER_HORN_HZ`).
+
+Both sounds are **hold-to-sound**. The panel repeats the `sound` frame five times
+a second while something is held, and the rover drops the request 400 ms after
+the last one: a release that never arrives — tab closed, Wi-Fi gone, laptop
+asleep — cannot leave the horn howling. STOP ALL and a lost control owner clear
+the buzzer outright, a latched fault ignores further requests because the engines
+are dead, and nothing resumes when the panel reconnects.
+
+The horn chip in the drive card doubles as the telltale: it lights while the
+rover says it is making a noise, which is how a horn that is stuck on becomes
+visible. Its tooltip names the state and the telemetry carries the same
+information in a `buzzer` block.
+
 Build, flash and protocol details, including the local `secrets.h` setup, are
 documented in [docs/firmware-core.md](docs/firmware-core.md). Opening
 `mission-control/index.html` without a rover runs the same panel in a clearly
@@ -464,6 +527,8 @@ Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/na
 - [x] Three INA219 monitors, live charts and overload alarms.
 - [x] Motor test mode with a duty ceiling and a time limit.
 - [x] HC-SR04 distance sensor, 60 s chart and the three guard modes.
+- [x] KY-006 buzzer: warning signal while LB/RB is held, horn with priority, failsafe timeouts.
+- [ ] Confirm the buzzer's pitch and loudness on the real board, and that its LEDC channel never disturbs the motor PWM.
 - [ ] Verify the sonar against a ruler and calibrate the guard thresholds.
 - [ ] Verify motor stall current, power-bank behavior and actual component masses.
 - [ ] Calibrate the overload thresholds against measured motor and servo currents.

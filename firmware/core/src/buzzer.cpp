@@ -1,0 +1,148 @@
+#include "buzzer.h"
+
+#include "config.h"
+
+namespace {
+
+// After ledcWriteTone the channel runs at BUZZER_LEDC_BITS, so half duty is
+// 2^(bits-1). Writing that duty gates the tone without retuning the timer.
+const uint32_t kHalfDuty = 1UL << (BUZZER_LEDC_BITS - 1);
+
+}  // namespace
+
+void Buzzer::begin() {
+  // Attach first and leave the duty at zero: GPIO4 is a strapping pin, and a
+  // buzzer that wakes up screaming would be the first thing the operator hears
+  // after a power blip.
+  attached_ = ledcAttachChannel(PIN_BUZZER, BUZZER_WARNING_HZ, BUZZER_LEDC_BITS,
+                                BUZZER_LEDC_CHANNEL);
+  if (attached_) {
+    // If the requested channel was taken, the HAL refuses rather than picking
+    // another one: a silent buzzer is better than one that steals the motor
+    // timer.
+    ledcWrite(PIN_BUZZER, 0);
+  } else {
+    Serial.printf("[buzzer] LEDC channel %u unavailable, buzzer disabled\n",
+                  static_cast<unsigned>(BUZZER_LEDC_CHANNEL));
+  }
+  state_ = State::Silent;
+  warning_ = horn_ = toneOn_ = false;
+  toneHz_ = 0;
+  phaseMs_ = 0;
+  beeps_ = 0;
+  Serial.printf("[buzzer] gpio=%u channel=%u warning=%uHz %ums/%ums horn=%uHz\n",
+                PIN_BUZZER, BUZZER_LEDC_CHANNEL,
+                static_cast<unsigned>(BUZZER_WARNING_HZ),
+                static_cast<unsigned>(BUZZER_WARNING_ON_MS),
+                static_cast<unsigned>(BUZZER_WARNING_OFF_MS),
+                static_cast<unsigned>(BUZZER_HORN_HZ));
+}
+
+const char* Buzzer::stateName(State state) {
+  switch (state) {
+    case State::WarningBeep: return "warning";
+    case State::Horn: return "horn";
+    default: return "silent";
+  }
+}
+
+bool Buzzer::applyTone(uint16_t hz) {
+  if (!attached_ || hz == 0) return false;
+  if (toneHz_ == hz) return true;
+  const uint32_t actual = ledcWriteTone(PIN_BUZZER, hz);
+  if (actual == 0) return false;
+  toneHz_ = hz;
+  return true;
+}
+
+void Buzzer::gate(bool on) {
+  if (!attached_) return;
+  ledcWrite(PIN_BUZZER, on ? kHalfDuty : 0);
+  toneOn_ = on;
+}
+
+void Buzzer::setState(State next, uint32_t nowMs) {
+  if (state_ == next) return;
+  state_ = next;
+  phaseMs_ = nowMs;
+  switch (next) {
+    case State::Horn:
+      // The horn wins outright, even mid-beep.
+      if (applyTone(BUZZER_HORN_HZ)) gate(true);
+      break;
+    case State::WarningBeep:
+      // Start a pattern on its sound, not on a silence: an operator pressing LB
+      // should hear the rover answer immediately.
+      if (applyTone(BUZZER_WARNING_HZ)) gate(true);
+      break;
+    default:
+      gate(false);
+      break;
+  }
+}
+
+void Buzzer::requestWarning(bool on, uint32_t nowMs) {
+  warning_ = on;
+  warningSeenMs_ = nowMs;
+  if (on) hornSeenMs_ = hornSeenMs_ == 0 ? nowMs : hornSeenMs_;
+}
+
+void Buzzer::requestHorn(bool on, uint32_t nowMs) {
+  horn_ = on;
+  hornSeenMs_ = nowMs;
+}
+
+void Buzzer::silence(const char* reason) {
+  const bool wasLoud = toneOn_ || warning_ || horn_;
+  warning_ = false;
+  horn_ = false;
+  state_ = State::Silent;
+  gate(false);
+  if (wasLoud && reason) Serial.printf("[buzzer] silent: %s\n", reason);
+}
+
+void Buzzer::loop(uint32_t nowMs) {
+  // A request that stopped arriving is a request that no longer stands: this is
+  // what turns the horn off if the panel dies between press and release.
+  if (warning_ && nowMs - warningSeenMs_ > BUZZER_COMMAND_TIMEOUT_MS) {
+    warning_ = false;
+    Serial.println("[buzzer] warning expired");
+  }
+  if (horn_ && nowMs - hornSeenMs_ > BUZZER_COMMAND_TIMEOUT_MS) {
+    horn_ = false;
+    Serial.println("[buzzer] horn expired");
+  }
+
+  const State wanted = horn_ ? State::Horn
+      : (warning_ ? State::WarningBeep : State::Silent);
+  if (wanted != state_) setState(wanted, nowMs);
+
+  if (state_ != State::WarningBeep) return;
+
+  const uint32_t elapsed = nowMs - phaseMs_;
+  if (toneOn_) {
+    if (elapsed >= BUZZER_WARNING_ON_MS) {
+      gate(false);
+      phaseMs_ = nowMs;
+    }
+  } else if (elapsed >= BUZZER_WARNING_OFF_MS) {
+    gate(true);
+    phaseMs_ = nowMs;
+    beeps_ += 1;
+  }
+}
+
+void Buzzer::fillJson(JsonObject out, uint32_t nowMs) const {
+  out["state"] = stateName();
+  out["sounding"] = toneOn_;
+  out["warning"] = warning_;
+  out["horn"] = horn_;
+  out["hz"] = toneHz_;
+  out["beeps"] = beeps_;
+  out["attached"] = attached_;
+  out["warningHz"] = BUZZER_WARNING_HZ;
+  out["hornHz"] = BUZZER_HORN_HZ;
+  out["onMs"] = BUZZER_WARNING_ON_MS;
+  out["offMs"] = BUZZER_WARNING_OFF_MS;
+  out["ageMs"] = state_ == State::Silent ? 0 : nowMs - phaseMs_;
+}

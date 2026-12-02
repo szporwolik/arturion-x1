@@ -1723,6 +1723,20 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 }
 .card.test .danger:hover { background: linear-gradient(180deg, #632831, #3d1a21); }
 
+/* The horn chip doubles as the buzzer's telltale: it glows while the rover is
+   actually making a noise, which is how a stuck horn becomes visible. */
+#btn-horn.sounding {
+  color: var(--warn);
+  border-color: rgba(242, 193, 78, 0.6);
+  box-shadow: 0 0 10px rgba(242, 193, 78, 0.18);
+}
+#btn-horn[data-buzzer="horn"] {
+  color: #120806;
+  background: var(--warn);
+  border-color: var(--warn);
+}
+#btn-horn.on { font-weight: 700; }
+
 /* Proximity ----------------------------------------------------------------
  * One sensor, one number, one band. The gauge is deliberately not a linear
  * ruler: the first 15 cm matter more than the difference between 200 and 400,
