@@ -101,7 +101,10 @@ drive and blocks the arm whatever the pad is doing, and the fault has to be
 cleared on purpose before anything moves again. The layout is three columns:
 the drive, the camera pan/tilt sliders, the arm sliders and the log on the left,
 the image-and-sound card in the middle, and the rover drawings with telemetry on
-the right. The camera card also takes snapshots and plays the module's audio stream.
+the right. The camera card also takes snapshots and plays the module's audio stream,
+and holds a small picture column next to the frame: five presets (auto, night, dark,
+sun, manual), four sliders, seven colour filters and a mirror switch, so the picture
+can be set up from the panel instead of a reflash.
 Gamepad mapping, camera addresses and language are stored on the rover, so a new
 device starts fully configured.
 Web assets are minified and gzipped during the build, and the firmware uses a
@@ -126,10 +129,11 @@ It serves the panel directly:
 
 | Address | What it returns |
 |---|---|
-| `:81/stream` | MJPEG 640×480, paced to 15 fps |
+| `:81/stream` | MJPEG 640×480, paced to 18 fps |
 | `:80/capture` | one JPEG still |
 | `:82/audio.wav` | endless WAV, 16 kHz mono from the PDM microphones |
 | `:80/status` | firmware, address, RSSI, fps, microphone level |
+| `:80/settings` | picture settings: presets, brightness, contrast, saturation, sharpness, colour effect, mirror, flip |
 
 The camera picks its own network: it tries the home Wi-Fi for 12 seconds and
 falls back to the rover's access point at `192.168.4.2`. At home the panel finds

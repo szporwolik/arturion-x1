@@ -81,6 +81,12 @@ const els = {
   camAddr: el('cam-addr'), camConnect: el('cam-connect'), camUnlink: el('cam-unlink'),
   camSnapshot: el('cam-snapshot'), camAudioUrl: el('cam-audio-url'),
   snapshotBtn: el('btn-snapshot'), audioBtn: el('btn-audio'),
+  camPresets: el('cam-presets'), camEffects: el('cam-effects'), camMirror: el('cam-mirror'),
+  camViewState: el('cam-view-state'),
+  camBrightness: el('cam-brightness'), camContrast: el('cam-contrast'),
+  camSaturation: el('cam-saturation'), camSharpness: el('cam-sharpness'),
+  valCamBrightness: el('val-cam-brightness'), valCamContrast: el('val-cam-contrast'),
+  valCamSaturation: el('val-cam-saturation'), valCamSharpness: el('val-cam-sharpness'),
   audioVolume: el('audio-volume'), audioState: el('audio-state'), audio: el('cam-audio'),
   hudTime: el('hud-time'),
   hudCam: el('hud-cam'),
@@ -206,6 +212,8 @@ const state = {
   audioUrl: store.get('cam.audio', '') || '',
   camSrc: '',
   camHost: '',
+  camView: camViewDefaults(),
+  camViewFromConfig: false,
   audioPlaying: false,
   camLive: false,
   seq: 0,
@@ -357,6 +365,15 @@ function applyServerConfig(cfg) {
     els.camAddr.value = cfg.cam.url;
     changed = true;
   }
+  if (cfg.cam && cfg.cam.view && typeof cfg.cam.view === 'object') {
+    const view = { ...camViewDefaults(), ...cfg.cam.view };
+    state.camView = view;
+    // The rover remembers what the operator chose; push it to the camera once
+    // the camera answers, otherwise a fresh browser would show one setting and
+    // the camera would run another.
+    state.camViewFromConfig = true;
+    changed = true;
+  }
   if (cfg.cam && typeof cfg.cam.snapshot === 'string') {
     state.snapshotUrl = cfg.cam.snapshot;
     store.set('cam.snapshot', cfg.cam.snapshot);
@@ -387,6 +404,7 @@ function pushConfig(delay = 900) {
         url: state.camUrl,
         snapshot: state.snapshotUrl,
         audio: state.audioUrl,
+        view: state.camView,
       },
       pad: { id: state.padId, mapping: state.mapping },
       ui: { lang: currentLang },
@@ -2955,6 +2973,7 @@ async function streamDraw() {
       els.camState.textContent = t('cam.live');
       els.camState.removeAttribute('data-i18n');
       log(t('log.cameraLive'));
+      syncCamView();
     }
   } catch {
     /* a broken frame is not worth a log line: the next one will do */
@@ -3025,6 +3044,146 @@ function streamSupported() {
     && typeof ReadableStream === 'function';
 }
 
+/* ------------------------------------------------------- camera view settings */
+
+// The camera owns the picture settings; the panel is a remote control for them.
+// Values are the sensor's own ranges (-2..2 for the four sliders, seven colour
+// effects), so nothing has to be translated twice. The rover keeps a copy so a
+// fresh browser starts where the last one left off.
+const CAM_VIEW_KEYS = ['brightness', 'contrast', 'saturation', 'sharpness', 'effect'];
+
+function camViewDefaults() {
+  return { preset: 'auto', brightness: 0, contrast: 0, saturation: 0, sharpness: 0, effect: 0, mirror: 0 };
+}
+
+function camOrigin() {
+  const url = state.camSrc || camStreamUrl();
+  try {
+    const parsed = new URL(url);
+    // The stream runs on its own port; settings, stills and status live on the
+    // pages port, which is 80.
+    return `${parsed.protocol}//${parsed.hostname}`;
+  } catch {
+    return '';
+  }
+}
+
+function renderCamView() {
+  const view = state.camView;
+  for (const chip of els.camPresets.querySelectorAll('[data-preset]')) {
+    chip.classList.toggle('on', chip.dataset.preset === view.preset);
+  }
+  for (const chip of els.camEffects.querySelectorAll('[data-effect]')) {
+    chip.classList.toggle('on', Number(chip.dataset.effect) === view.effect);
+  }
+  for (const key of CAM_VIEW_KEYS) {
+    const input = els[`cam${key[0].toUpperCase()}${key.slice(1)}`];
+    if (input) input.value = String(view[key]);
+    const out = els[`valCam${key[0].toUpperCase()}${key.slice(1)}`];
+    if (out) out.textContent = String(view[key]);
+  }
+  if (els.camMirror) els.camMirror.checked = !!view.mirror;
+}
+
+let camViewTimer = null;
+
+function setCamViewState(kind, key) {
+  if (!els.camViewState) return;
+  els.camViewState.dataset.state = kind;
+  els.camViewState.textContent = t(key);
+}
+
+function sendCamView(delay = 150, presetOnly = false) {
+  clearTimeout(camViewTimer);
+  camViewTimer = setTimeout(async () => {
+    const origin = camOrigin();
+    if (!origin) {
+      setCamViewState('local', 'camview.local');
+      return;
+    }
+    const view = state.camView;
+    // A preset click sends only the preset: the camera knows its own bundle and
+    // sending the sliders along would immediately overwrite it.
+    const query = presetOnly
+      ? `preset=${encodeURIComponent(view.preset)}`
+      : `preset=manual`
+        + CAM_VIEW_KEYS.map((k) => `&${k}=${encodeURIComponent(view[k])}`).join('')
+        + `&mirror=${view.mirror ? 1 : 0}`;
+    try {
+      const res = await fetch(`${origin}/settings?${query}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      const applied = await res.json();
+      state.camView = { ...camViewDefaults(), ...applied };
+      renderCamView();
+      setCamViewState('ok', 'camview.applied');
+      pushConfig();
+    } catch {
+      setCamViewState('local', 'camview.local');
+    }
+  }, delay);
+}
+
+// Reads what the camera is really set to, so the panel never shows a lie after
+// a reboot or a change made from another device.
+async function syncCamView() {
+  const origin = camOrigin();
+  if (!origin) return;
+  if (state.camViewFromConfig) {
+    state.camViewFromConfig = false;
+    sendCamView(0);
+    return;
+  }
+  try {
+    const res = await fetch(`${origin}/settings`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const applied = await res.json();
+    state.camView = { ...camViewDefaults(), ...applied };
+    renderCamView();
+    setCamViewState('ok', 'camview.applied');
+  } catch {
+    /* camera unreachable: keep the last known values */
+  }
+}
+
+function setupCamView() {
+  els.camPresets.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-preset]');
+    if (!chip) return;
+    state.camView.preset = chip.dataset.preset;
+    renderCamView();
+    sendCamView(150, true);
+  });
+
+  els.camEffects.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-effect]');
+    if (!chip) return;
+    state.camView.effect = Number(chip.dataset.effect);
+    state.camView.preset = 'manual';
+    renderCamView();
+    sendCamView();
+  });
+
+  for (const key of CAM_VIEW_KEYS) {
+    const input = els[`cam${key[0].toUpperCase()}${key.slice(1)}`];
+    if (!input) continue;
+    input.addEventListener('input', () => {
+      state.camView[key] = Number(input.value);
+      state.camView.preset = 'manual';
+      renderCamView();
+      sendCamView(200);
+    });
+  }
+
+  if (els.camMirror) {
+    els.camMirror.addEventListener('change', () => {
+      state.camView.mirror = els.camMirror.checked ? 1 : 0;
+      sendCamView(0);
+    });
+  }
+
+  renderCamView();
+}
+
 function linkCamera(raw, persist = true) {
   const url = normalizeCamera(raw);
   if (!url) {
@@ -3090,6 +3249,7 @@ function linkCamera(raw, persist = true) {
     els.camState.textContent = t('cam.live');
     els.camState.removeAttribute('data-i18n');
     log(t('log.cameraLive'));
+    syncCamView();
   };
   els.cam.onerror = onFail;
   els.cam.src = url + bust;
@@ -3526,11 +3686,11 @@ function boot() {
   setupKeyboard();
   setupSettings();
   setupActions();
-  setupDebug();
-  setupDebugDrag();
+  setupDebug();  setupDebugDrag();
   startSignalPlot();
   refreshPadUi();
   syncSliders();
+  setupCamView();
   renderAll();
 
   if (state.camUrl) els.camAddr.value = state.camUrl;

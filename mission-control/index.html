@@ -184,23 +184,84 @@
       <span class="tag" id="cam-state" data-i18n="cam.notLinked">nie podłączona</span>
     </header>
 
-    <div class="frame">
-      <img id="cam" alt="Live camera stream" hidden>
-      <canvas id="cam-canvas" hidden role="img" aria-label="Live camera stream"></canvas>
-      <div class="frame-grid" aria-hidden="true"></div>
-      <div class="frame-empty" id="cam-empty">
-        <strong id="cam-empty-title" data-i18n="cam.emptyTitle">BRAK OBRAZU</strong>
-        <button class="ghost" id="cam-setup" type="button" data-i18n="cam.openSettings">Ustawienia kamery</button>
+    <div class="cam-view">
+      <div class="frame">
+        <img id="cam" alt="Live camera stream" hidden>
+        <canvas id="cam-canvas" hidden role="img" aria-label="Live camera stream"></canvas>
+        <div class="frame-grid" aria-hidden="true"></div>
+        <div class="frame-empty" id="cam-empty">
+          <strong id="cam-empty-title" data-i18n="cam.emptyTitle">BRAK OBRAZU</strong>
+          <button class="ghost" id="cam-setup" type="button" data-i18n="cam.openSettings">Ustawienia kamery</button>
+        </div>
+        <div class="frame-hud" aria-hidden="true">
+          <span class="hud-corner tl"></span><span class="hud-corner tr"></span>
+          <span class="hud-corner bl"></span><span class="hud-corner br"></span>
+          <span class="hud-title"><b>ARTURION</b><i>-X1</i></span>
+          <span class="hud-cam" id="hud-cam">—</span>
+          <span class="hud-label">CAM-01 · MJPEG</span>
+          <span class="hud-time" id="hud-time">—</span>
+          <span class="hud-reticle"></span>
+        </div>
       </div>
-      <div class="frame-hud" aria-hidden="true">
-        <span class="hud-corner tl"></span><span class="hud-corner tr"></span>
-        <span class="hud-corner bl"></span><span class="hud-corner br"></span>
-        <span class="hud-title"><b>ARTURION</b><i>-X1</i></span>
-        <span class="hud-cam" id="hud-cam">—</span>
-        <span class="hud-label">CAM-01 · MJPEG</span>
-        <span class="hud-time" id="hud-time">—</span>
-        <span class="hud-reticle"></span>
-      </div>
+
+      <aside class="cam-set" aria-labelledby="h-camset">
+        <h3 id="h-camset" data-i18n="camview.title">Obraz</h3>
+
+        <div class="cam-set-group">
+          <span class="cam-set-label" data-i18n="camview.preset">Preset</span>
+          <div class="chips" id="cam-presets" role="group" data-i18n-aria="camview.preset"
+               aria-label="Preset">
+            <button class="chip" type="button" data-preset="auto" data-i18n="camview.presetAuto">Auto</button>
+            <button class="chip" type="button" data-preset="night" data-i18n="camview.presetNight">Noc</button>
+            <button class="chip" type="button" data-preset="dark" data-i18n="camview.presetDark">Ciemno</button>
+            <button class="chip" type="button" data-preset="sunny" data-i18n="camview.presetSunny">Słońce</button>
+            <button class="chip" type="button" data-preset="manual" data-i18n="camview.presetManual">Ręcznie</button>
+          </div>
+        </div>
+
+        <div class="cam-set-group">
+          <label class="cam-set-row" title="Jaśniej albo ciemniej. 0 to wartość z presetu.">
+            <span data-i18n="camview.brightness">Jasność</span>
+            <input type="range" id="cam-brightness" min="-2" max="2" step="1" value="0">
+            <b id="val-cam-brightness">0</b>
+          </label>
+          <label class="cam-set-row" title="Różnica między ciemnym a jasnym.">
+            <span data-i18n="camview.contrast">Kontrast</span>
+            <input type="range" id="cam-contrast" min="-2" max="2" step="1" value="0">
+            <b id="val-cam-contrast">0</b>
+          </label>
+          <label class="cam-set-row" title="Ile koloru — od szarego po bardzo kolorowy.">
+            <span data-i18n="camview.saturation">Nasycenie</span>
+            <input type="range" id="cam-saturation" min="-2" max="2" step="1" value="0">
+            <b id="val-cam-saturation">0</b>
+          </label>
+          <label class="cam-set-row" title="Wyostrza krawędzie — pomaga wypatrzyć przeszkodę.">
+            <span data-i18n="camview.sharpness">Ostrość</span>
+            <input type="range" id="cam-sharpness" min="-2" max="2" step="1" value="0">
+            <b id="val-cam-sharpness">0</b>
+          </label>
+        </div>
+
+        <div class="cam-set-group">
+          <span class="cam-set-label" data-i18n="camview.filter">Filtr koloru</span>
+          <div class="chips" id="cam-effects" role="group" data-i18n-aria="camview.filter"
+               aria-label="Filtr koloru">
+            <button class="chip" type="button" data-effect="0" data-i18n="camview.fx0">Brak</button>
+            <button class="chip" type="button" data-effect="2" data-i18n="camview.fx2">Czarno-białe</button>
+            <button class="chip" type="button" data-effect="6" data-i18n="camview.fx6">Sepia</button>
+            <button class="chip" type="button" data-effect="1" data-i18n="camview.fx1">Negatyw</button>
+            <button class="chip" type="button" data-effect="3" data-i18n="camview.fx3">Czerwień</button>
+            <button class="chip" type="button" data-effect="4" data-i18n="camview.fx4">Zieleń</button>
+            <button class="chip" type="button" data-effect="5" data-i18n="camview.fx5">Błękit</button>
+          </div>
+        </div>
+
+        <label class="cam-set-toggle" title="Odbija obraz w poziomie — jak w lusterku.">
+          <input type="checkbox" id="cam-mirror">
+          <span data-i18n="camview.mirror">Lustro</span>
+        </label>
+        <p class="cam-set-note" id="cam-view-state" data-i18n="camview.local">zmiany tylko tutaj</p>
+      </aside>
     </div>
 
     <div class="img-scope" id="img-scope" data-state="idle">

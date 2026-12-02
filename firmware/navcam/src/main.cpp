@@ -62,6 +62,90 @@ static volatile uint32_t g_frames = 0;      // frames sent since boot
 static volatile float g_captureMs = 0;      // average camera call
 static volatile float g_writeMs = 0;        // average socket write
 
+// ------------------------------------------------------------ image settings
+
+// The picture settings a child can reach from the panel. They are plain sensor
+// values, so an explicit address such as
+//   http://camera/settings?preset=night
+// or
+//   http://camera/settings?brightness=2&effect=1
+// does the same thing the buttons do — useful when something needs checking.
+struct ViewSettings {
+  int brightness = 0;
+  int contrast = 0;
+  int saturation = 0;
+  int sharpness = 0;
+  int effect = 0;   // 0 none, 1 negative, 2 grayscale, 3 reddish, 4 greenish, 5 bluish, 6 sepia
+  int mirror = 0;
+  int flip = 1;     // the OV3660 sits upside down on this board
+  char preset[12] = "auto";
+};
+
+static ViewSettings g_view;
+
+static void applyView() {
+  sensor_t *s = esp_camera_sensor_get();
+  if (s == nullptr) return;
+  s->set_brightness(s, g_view.brightness);
+  s->set_contrast(s, g_view.contrast);
+  s->set_saturation(s, g_view.saturation);
+  s->set_sharpness(s, g_view.sharpness);
+  s->set_special_effect(s, g_view.effect);
+  s->set_hmirror(s, g_view.mirror);
+  s->set_vflip(s, g_view.flip);
+}
+
+// Presets are bundles a seven-year-old can understand: "night" opens the gain
+// and the exposure, "sunny" closes them, "auto" hands everything back to the
+// sensor. They set the sliders too, so the panel always shows what is on.
+static void applyViewPreset(const char *name) {
+  sensor_t *s = esp_camera_sensor_get();
+  if (s == nullptr) return;
+
+  strncpy(g_view.preset, name, sizeof(g_view.preset) - 1);
+  g_view.preset[sizeof(g_view.preset) - 1] = 0;
+  if (strcmp(name, "night") == 0) {
+    g_view.brightness = 1;
+    g_view.contrast = 0;
+    g_view.saturation = 0;
+    g_view.sharpness = 1;
+    g_view.effect = 0;
+    s->set_gainceiling(s, GAINCEILING_128X);
+    s->set_ae_level(s, 2);
+    s->set_aec2(s, 1);
+  } else if (strcmp(name, "dark") == 0) {
+    g_view.brightness = 2;
+    g_view.contrast = 1;
+    g_view.saturation = 0;
+    g_view.sharpness = 0;
+    g_view.effect = 0;
+    s->set_gainceiling(s, GAINCEILING_64X);
+    s->set_ae_level(s, 1);
+    s->set_aec2(s, 0);
+  } else if (strcmp(name, "sunny") == 0) {
+    g_view.brightness = -1;
+    g_view.contrast = 1;
+    g_view.saturation = 0;
+    g_view.sharpness = 0;
+    g_view.effect = 0;
+    s->set_gainceiling(s, GAINCEILING_8X);
+    s->set_ae_level(s, -1);
+    s->set_aec2(s, 0);
+  } else {
+    // "auto": the sensor decides, the sliders sit in the middle.
+    strncpy(g_view.preset, "auto", sizeof(g_view.preset));
+    g_view.brightness = 0;
+    g_view.contrast = 0;
+    g_view.saturation = 0;
+    g_view.sharpness = 0;
+    g_view.effect = 0;
+    s->set_gainceiling(s, GAINCEILING_16X);
+    s->set_ae_level(s, 0);
+    s->set_aec2(s, 1);
+  }
+  applyView();
+}
+
 // -------------------------------------------------------------------- camera
 
 static bool startCamera() {
@@ -100,10 +184,11 @@ static bool startCamera() {
   // The OV3660 on this board sits upside down and its colours are heavy.
   if (s->id.PID == OV3660_PID) {
     s->set_vflip(s, 1);
-    s->set_brightness(s, 1);
-    s->set_saturation(s, -2);
+    g_view.flip = 1;
+    g_view.saturation = -2;
   }
   s->set_framesize(s, FRAMESIZE_VGA);
+  applyView();
   return true;
 }
 
@@ -196,8 +281,65 @@ static void handleStatus() {
   sendText(pagesServer, 200, "application/json", j);
 }
 
-static void handleCapture() {
-  camera_fb_t *fb = esp_camera_fb_get();
+// Reads and changes the picture settings. With no arguments it reports what is
+// on right now, with arguments it applies them, so the panel needs one URL:
+//   /settings
+//   /settings?preset=night
+//   /settings?brightness=1&sharpness=2&effect=2
+static void handleSettings() {
+  bool touched = false;
+
+  if (pagesServer.hasArg("preset")) {
+    applyViewPreset(pagesServer.arg("preset").c_str());
+    touched = true;
+  }
+  const struct {
+    const char *name;
+    int *value;
+    int lo;
+    int hi;
+  } fields[] = {
+    {"brightness", &g_view.brightness, CAM_VIEW_MIN, CAM_VIEW_MAX},
+    {"contrast", &g_view.contrast, CAM_VIEW_MIN, CAM_VIEW_MAX},
+    {"saturation", &g_view.saturation, CAM_VIEW_MIN, CAM_VIEW_MAX},
+    {"sharpness", &g_view.sharpness, CAM_VIEW_MIN, CAM_VIEW_MAX},
+    {"effect", &g_view.effect, 0, CAM_EFFECT_COUNT - 1},
+    {"mirror", &g_view.mirror, 0, 1},
+    {"flip", &g_view.flip, 0, 1},
+  };
+  for (const auto &f : fields) {
+    if (!pagesServer.hasArg(f.name)) continue;
+    int value = pagesServer.arg(f.name).toInt();
+    if (value < f.lo) value = f.lo;
+    if (value > f.hi) value = f.hi;
+    *f.value = value;
+    // Anything set by hand is no longer one of the named presets.
+    if (strcmp(g_view.preset, "manual") != 0) strncpy(g_view.preset, "manual", sizeof(g_view.preset));
+    touched = true;
+  }
+  if (touched) applyView();
+
+  String j = F("{\"preset\":\"");
+  j += g_view.preset;
+  j += F("\",\"brightness\":");
+  j += String(g_view.brightness);
+  j += F(",\"contrast\":");
+  j += String(g_view.contrast);
+  j += F(",\"saturation\":");
+  j += String(g_view.saturation);
+  j += F(",\"sharpness\":");
+  j += String(g_view.sharpness);
+  j += F(",\"effect\":");
+  j += String(g_view.effect);
+  j += F(",\"mirror\":");
+  j += String(g_view.mirror);
+  j += F(",\"flip\":");
+  j += String(g_view.flip);
+  j += F("}");
+  sendText(pagesServer, 200, "application/json", j);
+}
+
+static void handleCapture() {  camera_fb_t *fb = esp_camera_fb_get();
   auto client = pagesServer.client();
   if (fb == nullptr) {
     sendText(pagesServer, 503, "text/plain; charset=utf-8", "camera busy");
@@ -512,6 +654,7 @@ void setup() {
 
   pagesServer.on("/", handleIndex);
   pagesServer.on("/status", handleStatus);
+  pagesServer.on("/settings", handleSettings);
   pagesServer.on("/capture", handleCapture);
   pagesServer.onNotFound([]() {
     sendText(pagesServer, 404, "text/plain; charset=utf-8", "nie ma takiej strony");

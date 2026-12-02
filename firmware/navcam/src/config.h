@@ -34,6 +34,14 @@
 #define CAM_XCLK_HZ     20000000
 #define CAM_JPEG_QUALITY 16
 
+// ------------------------------------------------------------ image settings
+// Everything the panel can play with. Values follow the sensor's own ranges:
+// brightness, contrast, saturation and sharpness run from -2 to +2, the colour
+// effect is one of seven, mirror and flip are 0 or 1.
+#define CAM_VIEW_MIN     -2
+#define CAM_VIEW_MAX      2
+#define CAM_EFFECT_COUNT  7
+
 // ---------------------------------------------------------------- microphone
 // Two PDM microphones on the expansion board.
 #define MIC_PDM_CLK_GPIO   42

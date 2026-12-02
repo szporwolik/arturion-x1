@@ -21,8 +21,35 @@ block a short one:
 | `:80/` | a small page with the picture, the addresses and the microphone level |
 | `:80/status` | JSON: firmware, address, RSSI, uptime, fps, frame count, mic level |
 | `:80/capture` | one JPEG still, 640×480 — the panel's snapshots and its plots |
-| `:81/stream` | MJPEG, the live picture in the panel, paced to 15 fps |
+| `:80/settings` | picture settings: read them, or change them with query arguments |
+| `:81/stream` | MJPEG, the live picture in the panel, paced to 18 fps |
 | `:82/audio.wav` | endless WAV, 16 kHz mono, chunked so a browser plays it |
+
+### Picture settings
+
+`/settings` with no arguments reports the current state; with arguments it
+changes the picture. The panel uses nothing else, so a browser can play with the
+same URL by hand:
+
+```
+/settings                              -> {"preset":"auto","brightness":0,...}
+/settings?preset=night                 -> gain ceiling 128x, exposure +2
+/settings?brightness=2&effect=2        -> manual, brighter, black and white
+/settings?effect=0&mirror=1&preset=auto
+```
+
+| Field | Range | Meaning |
+|---|---|---|
+| `preset` | `auto`, `night`, `dark`, `sunny`, `manual` | a bundle the sensor applies |
+| `brightness`, `contrast`, `saturation` | −2 … +2 | the sensor's own ranges |
+| `sharpness` | 0 … 2 | edge enhancement |
+| `effect` | 0 … 6 | none, negative, black and white, red, green, blue, sepia |
+| `mirror`, `flip` | 0 / 1 | orientation |
+
+Any explicit value other than `preset` moves the state to `manual`, so the
+presets never half-apply. `auto` hands control back to the sensor. The panel
+stores the last values in the rover's `/config.json` (`cam.view`) and pushes
+them here when it connects.
 
 Every answer carries `Access-Control-Allow-Origin: *`. That is what lets the
 panel read pixels (brightness histogram, motion trace) and sound (spectrogram,
@@ -90,7 +117,9 @@ explicit addresses; a value typed there wins over the default.
 - No pan/tilt: those servos are driven by the core board through the PCA9685.
   The camera sliders in the panel move them, not this board.
 - No resolution control from a browser: the frame size is a build constant
-  (`FRAMESIZE_VGA` in `src/main.cpp`). Reflash to change it.
+  (`FRAMESIZE_VGA` in `src/main.cpp`). Reflash to change it. Brightness,
+  contrast, saturation, sharpness, colour effect, mirror and flip *are*
+  adjustable at run time, through `/settings`.
 - One viewer per stream, one listener per sound port. A second viewer waits
   until the first disconnects; both ports drop a client that stops reading after
   two seconds so a closed tab cannot lock them.

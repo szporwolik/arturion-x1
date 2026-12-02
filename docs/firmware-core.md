@@ -169,6 +169,24 @@ The panel is served by the core and works without any installation:
 - **Camera in settings**: the MJPEG address is entered in the settings dialog,
   not next to the video. A missing camera leaves an empty frame with a single
   button that opens those settings.
+- **The frame is 4:3 and fills the card**: the video box keeps the camera's own
+  640×480 shape, so the picture is not letterboxed and no space is spent on
+  black bars.
+- **The stream is pumped, not an `<img>`**: the panel reads the MJPEG response
+  with `fetch()`, cuts it into frames on the boundary marker and hands each one
+  to `createImageBitmap()` and a canvas. A frame that arrives while the previous
+  one is still being decoded is dropped instead of queued, so the picture stays
+  as fresh as the link allows and a slow laptop cannot build up seconds of
+  delay. Because the pixels sit on a canvas the browser is allowed to read them,
+  which is what feeds the snapshot button and the two image plots.
+- **Picture controls beside the frame**: a narrow column on the right of the
+  video holds five presets (`Auto`, `Noc`, `Ciemno`, `Słońce`, `Ręcznie`), four
+  sliders (jasność, kontrast, nasycenie, ostrość), seven colour filters
+  (żaden, negatyw, czarno-białe, czerwony, zielony, niebieski, sepia) and a
+  mirror switch. Every change is sent to the camera's `/settings` and stored in
+  `/config.json` under `cam.view`, so the picture a child just set up survives a
+  reload and follows to another device. On connect the panel reads the camera's
+  own state first and shows that, not a guess.
 - **Camera pan/tilt** has its own card in the left column, so aiming the camera
   is a control, not part of the video block; the manipulator card keeps the four
   arm channels.
@@ -458,10 +476,11 @@ servers, each in its own task, so a long-lived response never blocks a short one
 
 | Address | What it returns |
 |---|---|
-| `:81/stream` | MJPEG 640×480, paced to 15 fps |
+| `:81/stream` | MJPEG 640×480, paced to 18 fps |
 | `:80/capture` | one JPEG still |
 | `:82/audio.wav` | endless WAV, 16 kHz mono, chunked |
 | `:80/status` | firmware, address, RSSI, uptime, fps, frames, mic level |
+| `:80/settings` | picture settings as JSON, and the way to change them |
 | `:80/` | a small page: stream, addresses, live mic level |
 
 The camera itself decides which network it joins: it tries the home network for
@@ -506,6 +525,32 @@ Details that cost time and are worth keeping:
   header that claims a size, waits for data that will never end and gives up;
 - the microphones carry a constant offset of about 1 630 counts; the mean of
   every 16 ms block is subtracted, otherwise the level reads the offset.
+
+### Picture settings
+
+`/settings` is the camera's remote control for the picture. With no arguments it
+reports the state; with arguments it applies them, and any explicit value moves
+the state to `manual`:
+
+```
+/settings                              -> {"preset":"auto","brightness":0,...}
+/settings?preset=night                 -> gain ceiling 128x, exposure +2
+/settings?brightness=2&effect=2        -> manual, brighter, black and white
+```
+
+| Field | Range | Meaning |
+|---|---|---|
+| `preset` | `auto`, `night`, `dark`, `sunny`, `manual` | a bundle applied by the sensor |
+| `brightness`, `contrast`, `saturation` | −2 … +2 | the sensor's own slider ranges |
+| `sharpness` | 0 … 2 | extra edge enhancement |
+| `effect` | 0 … 6 | none, negative, black and white, red, green, blue, sepia |
+| `mirror`, `flip` | 0 / 1 | orientation |
+
+`auto` hands control back to the sensor; `night` and `dark` raise the gain
+ceiling and exposure for the yard after dark; `sunny` lowers them so a bright
+afternoon does not wash the picture out. The panel keeps the last set of values
+in `/config.json` (`cam.view`) so a new phone starts with the same picture, and
+pushes them to the camera when it connects.
 
 Measured on the board (2026-12-02, camera at −54 dBm): **18.2 fps** delivered to
 the panel, 17.6 kB per frame, 26 ms per frame on the wire, first frame **43 ms**
