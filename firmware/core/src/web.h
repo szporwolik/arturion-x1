@@ -102,6 +102,9 @@ class WebController {
   float testLeft_ = 0.0f;
   float testRight_ = 0.0f;
   uint32_t testStartMs_ = 0;
+  // Power rides every second telemetry frame: 5 Hz for a 60 s trend is plenty,
+  // and the frame is the biggest thing on the link after the video.
+  uint8_t powerFrameTick_ = 0;
 
   // POST /api/panel: the file is written as it arrives and only swapped in once
   // it is whole, so these live across the chunks of one upload.

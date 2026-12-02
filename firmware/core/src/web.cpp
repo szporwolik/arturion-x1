@@ -1116,10 +1116,15 @@ void WebController::broadcastTelemetry() {
   test["right"] = testRight_;
   test["ms"] = testArmed_ ? static_cast<uint32_t>(millis() - testStartMs_) : 0;
 
-  // Three current monitors twice a second on top of the 10 Hz frame budget:
-  // about 700 bytes, which is nothing next to the video the browser pulls.
-  JsonObject power = doc["power"].to<JsonObject>();
-  power_.fillJson(power, millis());
+  // Power at 5 Hz, not 10: three sections are about 900 bytes a frame, and
+  // doubling that airtime on a weak link showed up as loop load (80 % against
+  // 60 % measured before) because every WebSocket write competes with the
+  // camera stream for the same radio. The requirement asks for 5-10 Hz.
+  powerFrameTick_ = (powerFrameTick_ + 1) % POWER_TELEMETRY_DIVIDER;
+  if (powerFrameTick_ == 0) {
+    JsonObject power = doc["power"].to<JsonObject>();
+    power_.fillJson(power, millis());
+  }
 
   String out;
   serializeJson(doc, out);

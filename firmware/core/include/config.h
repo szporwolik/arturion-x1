@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.2.0"
+#define FW_VERSION "0.2.1"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 #define AP_SSID "ARTURION-X1"
 
@@ -17,6 +17,9 @@
 
 // Control loop --------------------------------------------------------------
 #define TELEMETRY_PERIOD_MS 100UL   // 10 Hz telemetry
+// Power rides every second frame (5 Hz): three sections are ~900 bytes and the
+// only thing that matters at that rate is a trend somebody is watching.
+#define POWER_TELEMETRY_DIVIDER 2
 #define DRIVE_UPDATE_PERIOD_MS 20UL // 50 Hz drive ramp
 #define COMMAND_TIMEOUT_MS 300UL    // stop drive when commands go stale
 #define CONTROL_OWNER_TIMEOUT_MS 8000UL  // owner heartbeat tolerance

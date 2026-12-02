@@ -3998,7 +3998,7 @@ const POWER_SECTIONS = [
   { key: 'navcam', colour: '#4fbf87', fill: 'rgba(79, 191, 135, 0.16)' },
 ];
 const POWER_RANGES = [15, 30, 60, 120];
-const POWER_HZ = 10;                 // telemetry frames per second
+const POWER_HZ = 5;                  // the rover sends power every second frame
 const POWER_CAPACITY = 120 * POWER_HZ;
 const POWER_SCALES = [100, 200, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 8000];
 
