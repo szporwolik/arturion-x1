@@ -230,17 +230,16 @@ static void handleStream() {
     "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n");
 
   const uint32_t minIntervalMs = 1000 / STREAM_TARGET_FPS;
-  uint32_t lastFrame = millis();
   uint32_t windowStart = millis();
   uint32_t windowFrames = 0;
+  bool firstPart = true;
 
   while (client.connected()) {
-    const uint32_t now = millis();
-    if (now - lastFrame < minIntervalMs) {
-      delay(1);
-      continue;
-    }
-    const uint32_t cycleStart = now;
+    const uint32_t cycleStart = millis();
+
+    // Capture first, wait afterwards. Waiting before the capture would mean
+    // handing the viewer a frame up to one interval old before the shutter even
+    // opened; this way the picture is as fresh as the link allows.
     const uint32_t capStart = micros();
     camera_fb_t *fb = esp_camera_fb_get();
     const uint32_t capEnd = micros();
@@ -248,23 +247,28 @@ static void handleStream() {
       delay(5);
       continue;
     }
-    client.printf("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
-                  static_cast<unsigned>(fb->len));
+
+    // One write for the boundary and the headers, one for the JPEG. The
+    // trailing CRLF belongs to the next boundary, so a frame costs two writes
+    // instead of three.
+    char header[128];
+    const int headerLen = snprintf(header, sizeof(header),
+                                   "%s--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
+                                   firstPart ? "" : "\r\n", static_cast<unsigned>(fb->len));
+    firstPart = false;
+    client.write(reinterpret_cast<const uint8_t *>(header), headerLen);
+
     const uint32_t bodyStart = micros();
     const size_t bodyWritten = client.write(fb->buf, fb->len);
     const uint32_t bodyMs = (micros() - bodyStart) / 1000;
     esp_camera_fb_return(fb);
     if (bodyWritten != fb->len) break;      // the viewer went away mid-frame
     if (bodyMs > 2000) break;               // wedged socket, stop holding the port
-    client.print("\r\n");
     const uint32_t writeEnd = micros();
 
     g_captureMs = g_captureMs * 0.8f + (capEnd - capStart) / 1000.0f * 0.2f;
     g_writeMs = g_writeMs * 0.8f + (writeEnd - capEnd) / 1000.0f * 0.2f;
 
-    // Pace from the start of the cycle, not from the end: writing a frame costs
-    // about 30 ms, and measuring from the end would add that to the interval.
-    lastFrame = cycleStart;
     windowFrames++;
     g_frames = g_frames + 1;
 
@@ -273,6 +277,9 @@ static void handleStream() {
       windowStart = millis();
       windowFrames = 0;
     }
+
+    const uint32_t spent = millis() - cycleStart;
+    if (spent < minIntervalMs) delay(minIntervalMs - spent);
   }
   client.stop();
   g_streamFps = 0;

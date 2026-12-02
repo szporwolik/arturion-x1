@@ -32,7 +32,7 @@
 #define CAM_PCLK_GPIO  13
 
 #define CAM_XCLK_HZ     20000000
-#define CAM_JPEG_QUALITY 12
+#define CAM_JPEG_QUALITY 16
 
 // ---------------------------------------------------------------- microphone
 // Two PDM microphones on the expansion board.
@@ -50,7 +50,7 @@
 
 // Video pacing. The sensor can do ~25 fps at 640x480, which is 500 kB/s over
 // Wi-Fi shared with the rover's telemetry; 15 fps is plenty for driving.
-#define STREAM_TARGET_FPS 15
+#define STREAM_TARGET_FPS 18
 
 // How long to wait for the router before starting over.
 #define WIFI_RETRY_MS 5000

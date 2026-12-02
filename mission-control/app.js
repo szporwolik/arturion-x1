@@ -75,7 +75,7 @@ const els = {
   debugCopy: el('debug-copy'), debugExport: el('debug-export'), debugClose: el('debug-close'), debugFilter: el('debug-filter'),
   debugTx: el('debug-tx'), debugRx: el('debug-rx'), debugChanges: el('debug-changes'),
   clear: el('btn-clear'),
-  camState: el('cam-state'), cam: el('cam'), camEmpty: el('cam-empty'),
+  camState: el('cam-state'), cam: el('cam'), camCanvas: el('cam-canvas'), camEmpty: el('cam-empty'),
   camFrame: document.querySelector('.frame'),
   camEmptyTitle: el('cam-empty-title'), camSetup: el('cam-setup'),
   camAddr: el('cam-addr'), camConnect: el('cam-connect'), camUnlink: el('cam-unlink'),
@@ -2131,6 +2131,13 @@ function imgStatsSources() {
 }
 
 async function imgStatsFrame() {
+  // While the video runs, its canvas is the cheapest source there is: the
+  // pixels are already decoded here, and a still request to the camera would
+  // steal a frame from the stream and radio time from the link.
+  if (streamWatch.frames > 0 && performance.now() - streamWatch.lastFrameMs < 1500) {
+    imgStats.source = 'stream';
+    return { source: els.camCanvas };
+  }
   for (const url of imgStatsSources()) {
     try {
       const res = await fetch(url, { cache: 'no-store' });
@@ -2324,9 +2331,11 @@ async function imgStatsTick() {
     }
   }
 
-  const delay = !imgStats.source
-    ? IMGSTAT_RELAY_MS
-    : (imgStats.source === '/api/snapshot' ? IMGSTAT_RELAY_MS : IMGSTAT_DIRECT_MS);
+  const delay = imgStats.source === 'stream'
+    ? 350
+    : (!imgStats.source
+      ? IMGSTAT_RELAY_MS
+      : (imgStats.source === '/api/snapshot' ? IMGSTAT_RELAY_MS : IMGSTAT_DIRECT_MS));
   scheduleImgStats(delay);
 }
 
@@ -2870,13 +2879,150 @@ if (typeof ResizeObserver === 'function' && els.scope) {
 function cameraFailed() {
   clearTimeout(camTimer);
   setCamLive(false);
+  streamStop();
   els.cam.hidden = true;
+  els.camCanvas.hidden = true;
   els.camEmpty.hidden = false;
   els.camEmptyTitle.textContent = t('cam.unreachableTitle');
   els.camState.textContent = t('cam.offline');
   els.camState.removeAttribute('data-i18n');
   els.snapshotBtn.disabled = !snapshotUrl();
   log(t('log.cameraFail'), 'warn');
+}
+
+/* ------------------------------------------------------------- live video */
+
+// The <img> element renders an MJPEG stream in the browser's own time: it
+// buffers whole parts and there is no way to tell it "drop what is stale". For
+// driving that delay is the difference between reacting and crashing, so the
+// panel reads the same stream with fetch(), keeps only the newest complete JPEG
+// and draws it into a canvas. A frame that arrives while the previous one is
+// still being decoded replaces it instead of queueing.
+const streamWatch = {
+  controller: null,
+  url: '',
+  buffer: new Uint8Array(0),
+  pending: null,
+  decoding: false,
+  frames: 0,
+  dropped: 0,
+  lastFrameMs: 0,
+};
+
+const CRLF2 = [13, 10, 13, 10];
+
+function findBytes(haystack, needle, from = 0) {
+  const last = haystack.length - needle.length;
+  for (let i = from; i <= last; i += 1) {
+    let hit = true;
+    for (let j = 0; j < needle.length; j += 1) {
+      if (haystack[i + j] !== needle[j]) {
+        hit = false;
+        break;
+      }
+    }
+    if (hit) return i;
+  }
+  return -1;
+}
+
+function streamStop() {
+  if (streamWatch.controller) streamWatch.controller.abort();
+  streamWatch.controller = null;
+  streamWatch.buffer = new Uint8Array(0);
+  streamWatch.pending = null;
+}
+
+async function streamDraw() {
+  if (streamWatch.decoding || !streamWatch.pending) return;
+  streamWatch.decoding = true;
+  const bytes = streamWatch.pending;
+  streamWatch.pending = null;
+  try {
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+    const canvas = els.camCanvas;
+    if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+    }
+    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    if (typeof bitmap.close === 'function') bitmap.close();
+    streamWatch.frames += 1;
+    streamWatch.lastFrameMs = performance.now();
+    if (!state.camLive) {
+      setCamLive(true);
+      clearTimeout(camTimer);
+      els.camState.textContent = t('cam.live');
+      els.camState.removeAttribute('data-i18n');
+      log(t('log.cameraLive'));
+    }
+  } catch {
+    /* a broken frame is not worth a log line: the next one will do */
+  }
+  streamWatch.decoding = false;
+  if (streamWatch.pending) streamDraw();
+}
+
+function streamFeed(chunk) {
+  const merged = new Uint8Array(streamWatch.buffer.length + chunk.length);
+  merged.set(streamWatch.buffer, 0);
+  merged.set(chunk, streamWatch.buffer.length);
+  streamWatch.buffer = merged;
+
+  for (;;) {
+    const view = streamWatch.buffer;
+    const headerEnd = findBytes(view, CRLF2);
+    if (headerEnd < 0) return;
+
+    let header = '';
+    for (let i = 0; i < headerEnd; i += 1) header += String.fromCharCode(view[i]);
+    const match = /content-length:\s*(\d+)/i.exec(header);
+    const start = headerEnd + CRLF2.length;
+    if (!match) {
+      streamWatch.buffer = view.subarray(start);
+      continue;
+    }
+
+    const length = Number(match[1]);
+    if (view.length < start + length) return;  // wait for the rest of the frame
+    const jpeg = view.slice(start, start + length);
+    let next = start + length;
+    if (view[next] === 13 && view[next + 1] === 10) next += 2;
+    streamWatch.buffer = view.subarray(next);
+
+    if (streamWatch.pending) streamWatch.dropped += 1;  // never queue frames
+    streamWatch.pending = jpeg;
+    streamDraw();
+  }
+}
+
+async function streamStart(url, onFail) {
+  streamStop();
+  streamWatch.url = url;
+  streamWatch.dropped = 0;
+  const controller = new AbortController();
+  streamWatch.controller = controller;
+  try {
+    const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+    if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
+    const reader = res.body.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      streamFeed(value);
+    }
+    throw new Error('stream ended');
+  } catch {
+    if (controller.signal.aborted) return;
+    streamWatch.controller = null;
+    onFail();
+  }
+}
+
+function streamSupported() {
+  return typeof createImageBitmap === 'function'
+    && typeof AbortController === 'function'
+    && typeof ReadableStream === 'function';
 }
 
 function linkCamera(raw, persist = true) {
@@ -2899,7 +3045,6 @@ function linkCamera(raw, persist = true) {
   els.camState.textContent = t('cam.linking');
   els.camState.removeAttribute('data-i18n');
   els.camEmpty.hidden = true;
-  els.cam.hidden = false;
   els.snapshotBtn.disabled = false;
   updateAudioState();
 
@@ -2910,19 +3055,10 @@ function linkCamera(raw, persist = true) {
 
   // When the address came from the defaults, remember which host answered so
   // the stills and the sound use the same one, and try the next candidate if
-  // this one never loads (mDNS is not everywhere).
+  // this one never answers (mDNS is not everywhere).
   const autoHost = persist ? '' : camCandidateUrls().find((c) => url.startsWith(c.stream))?.host || '';
 
-  const bust = `${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
-  els.cam.onload = () => {
-    setCamLive(true);
-    clearTimeout(camTimer);
-    if (!persist) state.camHost = autoHost;
-    els.camState.textContent = t('cam.live');
-    els.camState.removeAttribute('data-i18n');
-    log(t('log.cameraLive'));
-  };
-  els.cam.onerror = () => {
+  const onFail = () => {
     if (autoHost) {
       const next = camCandidateUrls().find((c) => c.host !== autoHost);
       if (next) {
@@ -2933,12 +3069,36 @@ function linkCamera(raw, persist = true) {
     }
     cameraFailed();
   };
+
+  if (streamSupported()) {
+    // Low-latency path: we parse the MJPEG ourselves and draw into a canvas.
+    els.cam.hidden = true;
+    els.camCanvas.hidden = false;
+    streamStart(url, onFail);
+    return;
+  }
+
+  // Fallback for browsers without streams: the plain <img>, with its buffering.
+  streamStop();
+  els.camCanvas.hidden = true;
+  els.cam.hidden = false;
+  const bust = `${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
+  els.cam.onload = () => {
+    setCamLive(true);
+    clearTimeout(camTimer);
+    if (!persist) state.camHost = autoHost;
+    els.camState.textContent = t('cam.live');
+    els.camState.removeAttribute('data-i18n');
+    log(t('log.cameraLive'));
+  };
+  els.cam.onerror = onFail;
   els.cam.src = url + bust;
 }
 
 function unlinkCamera() {
   clearTimeout(camTimer);
   setCamLive(false);
+  streamStop();
   state.camUrl = '';
   store.set('cam.url', '');
   pushConfig();
@@ -2946,6 +3106,7 @@ function unlinkCamera() {
   els.cam.onerror = null;
   els.cam.removeAttribute('src');
   els.cam.hidden = true;
+  els.camCanvas.hidden = true;
   els.camEmpty.hidden = false;
   els.camEmptyTitle.textContent = t('cam.emptyTitle');
   els.camState.textContent = t('cam.notLinked');

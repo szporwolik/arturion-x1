@@ -196,18 +196,19 @@ The panel is served by the core and works without any installation:
   that brighten on hover and invert to dark on the accent colour when active,
   matching the toolbar icons.
 - **Image plots**: under the frame two small plots describe the picture, both
-  computed in the browser from a still it can read. "Jasność obrazu" is a
-  32-bin histogram of pixel luminance with `ciemno` / `jasno` at its ends and
-  the mean brightness in the caption; "Ruch w obrazie" is a line of the last 60
-  frames of mean absolute luminance change (`wcześniej` / `teraz`), scaled so a
-  still scene stays flat and movement fills the plot. Both come from the same
-  still: the camera's own `/capture` is read directly when it sends CORS
-  headers (the rover is not involved at all, polled every 700 ms), otherwise
-  the rover relay `/api/snapshot` is polled every 2000 ms — that call blocks
-  the rover's loop while it copies a frame, hence the slower cadence. Polling
-  stops when the tab is hidden, when no camera address is set and after three
-  failures in a row (with one line in the log explaining that the camera
-  refuses to hand over frames).
+  computed in the browser. "Jasność obrazu" is a 32-bin histogram of pixel
+  luminance with `ciemno` / `jasno` at its ends and the mean brightness in the
+  caption; "Ruch w obrazie" is a line of the last 60 samples of mean absolute
+  luminance change (`wcześniej` / `teraz`), scaled so a still scene stays flat
+  and movement fills the plot. While the video runs they are sampled from the
+  **live canvas** every 350 ms — no extra request, no frame stolen from the
+  stream, no radio time spent twice. When no video is running the panel falls
+  back to a still: the camera's own `/capture` when it sends CORS (the rover is
+  not involved at all), otherwise the rover relay `/api/snapshot` every 2000 ms
+  — that call blocks the rover's loop while it copies a frame, hence the slower
+  cadence. Polling stops when the tab is hidden, when no camera address is set
+  and after three failures in a row (with one line in the log explaining that
+  the camera refuses to hand over frames).
 - **Audio scope**: under the snapshot and sound buttons three plots follow the
   playing audio — a spectrogram ("Spektrogram", time and frequency as colour),
   a frequency spectrum ("Widmo częstotliwości") with a 4096-sample window (about
@@ -483,12 +484,22 @@ the rover's control loop is not touched while they run.
 
 Details that cost time and are worth keeping:
 
+- **the capture happens before the pacing wait**, not after it. Waiting first
+  means handing the viewer a frame up to one interval old before the shutter
+  even opens; capturing first and sleeping afterwards keeps the picture as fresh
+  as the link allows (measured: first frame 122 → 64 ms, 14.8 → 18.2 fps at the
+  same target interval);
+- the frame is **17.6 kB at JPEG quality 16** instead of 21 kB at 12: fewer bytes
+  to push means less time on the wire per frame (30 → 26 ms), and at 640×480 the
+  difference is invisible on a rover camera;
+- a frame costs **two writes**, not three: the boundary and the headers go out
+  together, and the trailing CRLF belongs to the next boundary;
 - the stream must be **paced from the start of the frame cycle**; measuring the
-  interval from the end of the previous write adds the write (~30 ms) to every
-  frame and halves the rate;
+  interval from the end of the previous write adds the write to every frame;
 - `setNoDelay(true)` on every streaming socket, or Nagle adds ~40 ms per frame;
 - a client that connects and never reads would hold the port forever, so both
-  streaming handlers drop a client whose write fails or takes over two seconds;
+  streaming handlers drop a client whose write fails or takes over two seconds,
+  and `SO_SNDTIMEO` turns a blocked write into a short write instead of a hang;
 - `NetworkClient::availableForWrite()` returned 0 on this board even while data
   was flowing, so stall detection uses the **duration of the write** instead;
 - the audio answer is **chunked**: a browser given a `Content-Length`, or a WAV
@@ -496,19 +507,22 @@ Details that cost time and are worth keeping:
 - the microphones carry a constant offset of about 1 630 counts; the mean of
   every 16 ms block is subtracted, otherwise the level reads the offset.
 
-Measured on the board (2026-12-02): 14–15 fps video at ~30 ms per frame, stills
-15–22 kB (16 back-to-back requests during video + sound, no failures), sound at
-real-time 32 kB/s, 11–15 fps with both streams open, heap steady near 208 kB.
+Measured on the board (2026-12-02, camera at −54 dBm): **18.2 fps** delivered to
+the panel, 17.6 kB per frame, 26 ms per frame on the wire, first frame **43 ms**
+after the panel asks (was 122 ms and 21 kB before the tuning); stills 15–22 kB
+with no failures in 16 back-to-back requests during video + sound; sound at
+real-time 32 kB/s. The link quality dominates everything above: the same code
+measured 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
 ## Current limitations
-
 - Motor outputs use the proposed TB6612FNG pin map from section 6 of the engineering notes;
   it has not been validated on the assembled rover. Nothing is connected yet,
   so the drive currently spins no wheels.
 - No servo, lighting, ultrasonic or bump hardware is driven yet; related
   fields are placeholders in telemetry.
 - No encoders, so no measured speed is reported.
-- The camera is linked by the browser directly (MJPEG `<img>`, stills and sound
-  from the camera's own endpoints); the core never proxies video.
+- The camera is linked by the browser directly (its MJPEG stream is parsed by
+  the panel and drawn to a canvas; stills and sound come from the camera's own
+  endpoints); the rover never touches the video.
 - The camera has no fixed address; reserve one in the router, because the panel
   is configured with the IP the camera got over DHCP.
 - Control is plain HTTP/WS on a trusted local network. Do not expose it to the

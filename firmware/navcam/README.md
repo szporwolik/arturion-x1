@@ -80,7 +80,7 @@ explicit addresses; a value typed there wins over the default.
 
 | | |
 |---|---|
-| video | 640×480 MJPEG, 14–15 fps while paced, ~30 ms per frame on the wire |
+| video | 640×480 MJPEG, 18.2 fps delivered, 17.6 kB per frame, 26 ms on the wire |
 | stills | 15–22 kB per JPEG, no failures in 16 back-to-back requests during video + sound |
 | sound | 32 kB/s, real-time 16 kHz mono, quiet room 9–36 counts RMS |
 | load | 11–15 fps with video *and* sound streaming; heap steady at ~208 kB free |

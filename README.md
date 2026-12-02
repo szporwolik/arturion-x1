@@ -145,9 +145,18 @@ microphone samples carry a constant offset of about 1 630 counts; the firmware
 subtracts the mean of every 16 ms block, without which the level meter would
 only ever show the offset.
 
-Measured on the board: 14–15 fps video at ~30 ms per frame on the wire, stills
-15–22 kB with no failure in 16 back-to-back requests during video and sound
-streaming, sound at real-time 32 kB/s, and 11–15 fps with both streams open.
+The rover is driven from this picture, so the video path is trimmed for latency:
+the camera grabs the frame *before* waiting for the frame interval, sends it at
+JPEG quality 16 (17.6 kB per frame) and writes it in two socket calls; the panel
+parses the MJPEG itself and draws it to a canvas, replacing a frame that is still
+decoding instead of queueing it, and the brightness and motion plots read that
+canvas rather than pulling extra stills.
+
+Measured on the board: **18.2 fps delivered, 0 frames dropped, empty buffer,
+first frame 43 ms after the panel asks** (122 ms before the tuning), 26 ms per
+frame on the wire, stills 15–22 kB with no failure in 16 back-to-back requests
+during video and sound, sound at real-time 32 kB/s. Link quality dominates — the
+same code gave 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
 Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/navcam/README.md).
 
 ## Development roadmap
