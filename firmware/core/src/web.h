@@ -109,6 +109,8 @@ class WebController {
   uint32_t txSkipped_ = 0;
   uint32_t txSlow_ = 0;
   uint16_t txMaxMs_ = 0;
+  uint32_t lastLoopMs_ = 0;      // start of the previous pass, for stall detection
+  uint16_t loopStalls_ = 0;
   int16_t socketRoom_ = -3;                              // last availableForWrite()
   uint8_t clientSkipFrames_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
   // Telemetry rate governor: 1 = every frame (10 Hz) ... 5 = one frame in five.

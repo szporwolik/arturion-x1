@@ -122,10 +122,17 @@ void startAccessPoint(Stream& log) {
 bool wifiBegin(Stream& log) {
   WiFi.persistent(false);
   WiFi.setHostname(HOSTNAME);
+  // Modem sleep is the default and it is what makes this board look slow: the
+  // radio wakes for the beacon, so an answer waits 100-300 ms and a burst of
+  // telemetry arrives late enough to look like a stall. Measured on the same
+  // network: camera (sleep off) answers ping in 1-4 ms, the rover (sleep on) in
+  // 39-309 ms. A rover with a 10 W power bank does not need the savings.
+  WiFi.setSleep(false);
 
   // APSTA from the start: the camera has to be able to join our access point
   // even when no router is in range, and it must not wait for the scan below.
   WiFi.mode(WIFI_AP_STA);
+  WiFi.setSleep(false);   // again after the mode: that is what actually applies it
   startAccessPoint(log);
 
   WiFi.setAutoReconnect(true);

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#define NAVCAM_FW_VERSION "0.1.17"
+#define NAVCAM_FW_VERSION "0.1.18"
 
 // --------------------------------------------------------------------- camera
 // The OV2640/OV3660 on the Sense expansion board, wired to fixed GPIOs.
@@ -32,7 +32,10 @@
 #define CAM_PCLK_GPIO  13
 
 #define CAM_XCLK_HZ     20000000
-#define CAM_JPEG_QUALITY 16
+// JPEG quality, lower is better and bigger. 22 rather than 16: the picture is a
+// driving aid, not a photograph, and on a shared 2.4 GHz channel every kilobyte
+// of video is airtime the rover's control channel does not get.
+#define CAM_JPEG_QUALITY 22
 
 // ------------------------------------------------------------ image settings
 // Everything the panel can play with. Values follow the sensor's own ranges:
@@ -84,8 +87,10 @@
 #define PORT_AUDIO   82
 
 // Video pacing. The sensor can do ~25 fps at 640x480, which is 500 kB/s over
-// Wi-Fi shared with the rover's telemetry; 18 fps is plenty for driving.
-#define STREAM_TARGET_FPS 18
+// Wi-Fi shared with the rover's telemetry; 12 fps is the compromise measured on
+// this link - 18 fps of 800x600 (about 330 kB/s) took the rover's telemetry down
+// from 10 Hz to 1.5 Hz and its socket writes from 6 ms to seconds.
+#define STREAM_TARGET_FPS 12
 
 // How long to wait for the router before starting over.
 #define WIFI_RETRY_MS 5000

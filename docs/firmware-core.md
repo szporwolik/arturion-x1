@@ -552,7 +552,9 @@ The panel is served by the core and works without any installation:
   stick pans and tilts the camera (Minecraft-style move and look). RB: both
   sticks move the arm — left X base, left Y shoulder, right X elbow, right Y
   gripper, with the D-pad and LT/RT as extra base and gripper axes. Buttons work
-  in every mode: A lights, X beacon, B clears a fault, Y stops.
+  in every mode: D-pad up toggles the lights, X sounds the horn, A toggles the
+  beacon, B clears a fault, Y stops. (A pad whose hat is an axis instead of four
+  buttons can rebind the lights to anything from the settings dialog.)
 - **Keyboard**: WASD/arrows drive, Shift enables driving, Space or Y stops,
   L lights, B or C clears a fault, Q/E pan the camera.
 - **Optional camera**: type the MJPEG address; a missing camera never blocks
@@ -910,7 +912,7 @@ servers, each in its own task, so a long-lived response never blocks a short one
 
 | Address | What it returns |
 |---|---|
-| `:81/stream` | MJPEG, 320×240 / 640×480 / 800×600 at the panel's choice, paced to 18 fps |
+| `:81/stream` | MJPEG, 320×240 / 640×480 / 800×600 at the panel's choice, paced to 12 fps |
 | `:80/preview` | one frame at the streaming size, no rebuild — what the panel's picture plots read |
 | `:80/capture` | one JPEG still at 1600×1200 |
 | `:82/audio.wav` | endless WAV, 16 kHz mono, chunked |
@@ -950,7 +952,11 @@ Details that cost time and are worth keeping:
   same target interval);
 - the frame is **17.6 kB at JPEG quality 16** instead of 21 kB at 12: fewer bytes
   to push means less time on the wire per frame (30 → 26 ms), and at 640×480 the
-  difference is invisible on a rover camera;
+  difference is invisible on a rover camera. Quality moved on to **22** and the
+  pace to **12 fps** (0.1.18) after the rover's own telemetry showed what the
+  video costs: at 800×600 / 18 fps / quality 16 the camera moved about 330 kB/s
+  and the rover's socket writes waited seconds. The stream is a driving aid, and
+  the rover's control channel goes first;
 - a frame costs **two writes**, not three: the boundary and the headers go out
   together, and the trailing CRLF belongs to the next boundary;
 - the stream must be **paced from the start of the frame cycle**; measuring the

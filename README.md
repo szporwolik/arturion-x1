@@ -83,7 +83,7 @@ proven on real hardware:
 | Servo controller | PCA9685 | planned | no | no |
 | Arm servos | 4 × Miuzei metal-gear 9 g | planned | no | no |
 | Camera servos | 2 × pan/tilt | planned | no | no |
-| Camera | Seeed XIAO ESP32-S3 Sense | yes (mast) | yes (separate firmware) | yes — 18 fps, stills, audio |
+| Camera | Seeed XIAO ESP32-S3 Sense | yes (mast) | yes (separate firmware) | yes — stream, stills, audio |
 | IMU | MPU6050 | planned | no | no |
 | Distance | HC-SR04 | yes — VCC 5 V, TRIG GPIO33, ECHO GPIO34 via a 68k/100k divider | yes — 10 Hz, interrupt-driven echo, 5-sample median | software only — no echo has been measured yet |
 | Bumpers | 3 × lever microswitch | planned | no — telemetry sends `null` | no |
@@ -458,7 +458,7 @@ It serves the panel directly:
 
 | Address | What it returns |
 |---|---|
-| `:81/stream` | MJPEG 640×480, paced to 18 fps |
+| `:81/stream` | MJPEG, 320×240 / 640×480 / 800×600 at the panel's choice, paced to 12 fps |
 | `:80/capture` | one JPEG still at 1600×1200, whatever the stream size |
 | `:82/audio.wav` | endless WAV, 16 kHz mono from the PDM microphones |
 | `:80/status` | firmware, address, RSSI, fps, microphone level |
@@ -480,16 +480,31 @@ only ever show the offset.
 
 The rover is driven from this picture, so the video path is trimmed for latency:
 the camera grabs the frame *before* waiting for the frame interval, sends it at
-JPEG quality 16 (17.6 kB per frame) and writes it in two socket calls; the panel
-parses the MJPEG itself and draws it to a canvas, replacing a frame that is still
-decoding instead of queueing it, and the brightness and motion plots read that
-canvas rather than pulling extra stills.
+JPEG quality 22 and writes it in two socket calls; the panel parses the MJPEG
+itself and draws it to a canvas, replacing a frame that is still decoding instead
+of queueing it, and the brightness and motion plots read that canvas rather than
+pulling extra stills. Quality 22 and 12 fps are a deliberate cut from 16 and 18:
+at 800×600 the video moved about 330 kB/s over the same 2.4 GHz channel the rover
+uses for telemetry, which pushed its control loop from 10 Hz to 1.5 Hz.
 
 Measured on the board: **18.2 fps delivered, 0 frames dropped, empty buffer,
 first frame 43 ms after the panel asks** (122 ms before the tuning), 26 ms per
 frame on the wire, stills 15–22 kB with no failure in 16 back-to-back requests
 during video and sound, sound at real-time 32 kB/s. Link quality dominates — the
 same code gave 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
+
+## Wi-Fi sleep, the quiet cause of "the rover is laggy"
+
+The ESP32 powers its radio down between beacons unless told otherwise, and that
+default cost this project weeks of "sometimes it lags": with modem sleep on, the
+rover answered `ping` in 39–309 ms (average 174) while the camera on the same
+network, with `WiFi.setSleep(false)`, answered in 1–4 ms. Every telemetry frame
+inherited that delay, the socket writes waited for the radio, and the panel
+sometimes saw seconds of silence. The rover now disables sleep in `net_wifi.cpp`;
+the same ping measures **5–13 ms**, telemetry 10.0 Hz with a worst gap of 153 ms,
+and with the camera streaming at 320×240 it still manages 7.4 Hz with no slow
+writes at all. It is a rover with a 10 W power bank: the savings were never worth
+the latency.
 ## Firmware updates over Wi-Fi
 
 The first firmware on each board goes in through the cable. After that both the

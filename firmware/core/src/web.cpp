@@ -99,6 +99,13 @@ void WebController::begin() {
 
 void WebController::loop() {
   const uint32_t entered = micros();
+  const uint32_t nowMs = millis();
+  // How long the previous pass took: a blocked socket write can hold this loop
+  // for seconds, and telling that apart from "the operator let go" is what keeps
+  // a radio hiccup from latching a fault nobody caused.
+  const uint32_t loopGapMs = lastLoopMs_ == 0 ? 0 : nowMs - lastLoopMs_;
+  lastLoopMs_ = nowMs;
+
   http_.handleClient();
   ws_.loop();
   updateDrive();
@@ -111,8 +118,21 @@ void WebController::loop() {
     ESP.restart();
   }
 
+  const bool stalled = loopGapMs > COMMAND_TIMEOUT_MS;
   if (armed_ && millis() - lastDriveMs_ > COMMAND_TIMEOUT_MS) {
-    stopAll("command timeout");
+    if (stalled) {
+      // The loop was blocked, not the panel: the motors stop because nobody is
+      // being heard, but a fault would be a lie and would need clearing by hand.
+      throttle_ = 0.0f;
+      steer_ = 0.0f;
+      drive_.setTargets(0.0f, 0.0f);
+      lastDriveMs_ = millis();
+      loopStalls_ += 1;
+      Serial.printf("[ctrl] loop stall %lu ms, drive zeroed\n",
+                    static_cast<unsigned long>(loopGapMs));
+    } else {
+      stopAll("command timeout");
+    }
   }
 
   // A latched DRIVE overcurrent is a fault like any other: the bridge goes to
@@ -131,6 +151,7 @@ void WebController::loop() {
     } else if (millis() - lastDriveMs_ > COMMAND_TIMEOUT_MS) {
       testLeft_ = testRight_ = 0.0f;
       drive_.setTargets(0.0f, 0.0f);
+      if (stalled) lastDriveMs_ = millis();   // a blocked loop is not a release
     }
   }
 
@@ -158,7 +179,9 @@ void WebController::loop() {
     const uint32_t slowNow = txSlow_ - governorSlow_;
     governorSlow_ = txSlow_;
     governorMs_ = now;
-    if (slowNow >= 2 && telemetryDivider_ < TELEMETRY_MAX_DIVIDER) {
+    // One slow write a second is already a saturated radio: a frame that is not
+    // sent is the only frame that cannot cost the control loop a second.
+    if (slowNow >= 1 && telemetryDivider_ < TELEMETRY_MAX_DIVIDER) {
       telemetryDivider_ += 1;
     } else if (slowNow == 0 && telemetryDivider_ > 1) {
       telemetryDivider_ -= 1;
@@ -1236,6 +1259,7 @@ void WebController::broadcastTelemetry() {
   net["maxMs"] = txMaxMs_;
   net["room"] = socketRoom_;
   net["div"] = telemetryDivider_;   // 1 = 10 Hz, 5 = 2 Hz
+  net["stall"] = loopStalls_;       // control passes that were blocked > 300 ms
   net["clients"] = static_cast<int>(ws_.connectedClients());
 
   String out;
@@ -1282,6 +1306,8 @@ bool WebController::sendTelemetryTo(uint8_t client, String& out) {
   if (tookMs > txMaxMs_) txMaxMs_ = tookMs > 65535 ? 65535 : tookMs;
   if (tookMs > TELEMETRY_SLOW_SEND_MS) {
     txSlow_ += 1;
+    // The peer's window was closed: let this client rest for two frames instead
+    // of probing it ten times a second.
     clientSkipFrames_[client] = 2;
   }
   return sent;

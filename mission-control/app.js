@@ -34,7 +34,7 @@ const GRIPPER_RATE = 0.9;     // units per second for the gripper
 const SERVO_SEND_MS = 60;
 const SERVO_EPSILON = 0.004;
 
-const MAPPING_VERSION = 2;
+const MAPPING_VERSION = 3;
 
 const DEFAULT_MAPPING = {
   version: MAPPING_VERSION,
@@ -42,23 +42,25 @@ const DEFAULT_MAPPING = {
   axes: { steer: 0, throttle: 1, pan: 2, tilt: 3 },
   invert: { steer: false, throttle: true, pan: false, tilt: true },
   // Y is the emergency stop and B clears it: both under the right thumb, no
-  // mode switch, no shoulder button. X keeps the beacon that used to sit on B,
-  // and the horn sits on View/Back, the one button nothing else wanted; it can
-  // be rebound in the settings like every other one.
-  buttons: { deadman: 4, stop: 3, armMode: 5, lights: 0, beacon: 2, clear: 1, horn: 8 },
+  // mode switch, no shoulder button. Lights moved to the D-pad (up), the horn to
+  // X, and the beacon took over A, which the lights freed; every one of them can
+  // be rebound in the settings like the rest.
+  buttons: { deadman: 4, stop: 3, armMode: 5, lights: 12, beacon: 0, clear: 1, horn: 2 },
 };
 
 // v1 shipped B = beacon, Y = clear fault and Start = STOP.
 const LEGACY_DEFAULT_BUTTONS = { deadman: 4, stop: 9, armMode: 5, lights: 0, beacon: 1, clear: 3 };
+// v2 put the lights on A, the beacon on X and the horn on View/Back.
+const LEGACY_V2_BUTTONS = { deadman: 4, stop: 3, armMode: 5, lights: 0, beacon: 2, clear: 1, horn: 8 };
 
 let mappingMigrated = false;
 
-function isLegacyDefaultButtons(buttons) {
+function isLegacyDefaultButtons(buttons, legacy) {
   if (!buttons || typeof buttons !== 'object') return false;
-  // A profile from v1 has exactly the old keys; one saved after the horn existed
-  // has an extra one and must not be mistaken for it.
-  const keys = Object.keys(LEGACY_DEFAULT_BUTTONS);
-  return keys.length === Object.keys(buttons).length && keys.every((k) => buttons[k] === LEGACY_DEFAULT_BUTTONS[k]);
+  // A profile from an older version has exactly the old keys; one that was
+  // hand-tuned differs in at least one place and is left alone.
+  const keys = Object.keys(legacy);
+  return keys.length === Object.keys(buttons).length && keys.every((k) => buttons[k] === legacy[k]);
 }
 
 const el = (id) => document.getElementById(id);
@@ -191,12 +193,16 @@ function autoHost() {
 }
 
 function loadMappingFrom(raw) {
+  mappingMigrated = false;
   if (!raw || typeof raw !== 'object') return JSON.parse(JSON.stringify(DEFAULT_MAPPING));
 
   let buttons = { ...DEFAULT_MAPPING.buttons, ...(raw.buttons || {}) };
-  // A mapping stored before v2 that still carries the factory bindings is
-  // upgraded; a hand-tuned one keeps whatever the operator chose.
-  if (!raw.version && isLegacyDefaultButtons(raw.buttons)) {
+  // A stored mapping that still carries a factory set is upgraded to the current
+  // one; a hand-tuned mapping keeps whatever the operator chose.
+  if (!raw.version && isLegacyDefaultButtons(raw.buttons, LEGACY_DEFAULT_BUTTONS)) {
+    buttons = { ...DEFAULT_MAPPING.buttons };
+    mappingMigrated = true;
+  } else if (raw.version === 2 && isLegacyDefaultButtons(raw.buttons, LEGACY_V2_BUTTONS)) {
     buttons = { ...DEFAULT_MAPPING.buttons };
     mappingMigrated = true;
   }
@@ -443,6 +449,9 @@ function applyServerConfig(cfg) {
   if (cfg.pad && cfg.pad.mapping) {
     state.mapping = loadMappingFrom(cfg.pad.mapping);
     store.set('pad.mapping', state.mapping);
+    // The rover may still be holding a factory profile from an older numbering:
+    // store the upgraded one back so the next device starts already correct.
+    if (mappingMigrated) pushConfig(300);
     changed = true;
   }
   if (cfg.pad && typeof cfg.pad.id === 'string') {
@@ -4720,6 +4729,12 @@ function startTestHold() {
   if (testMode.timer) return;
   sendTestCommand();
   testMode.timer = setInterval(() => {
+    // The rover stops the test after limitMs; answering "test not armed" for a
+    // second afterwards is pure noise on the wire, so let go just before it.
+    if (testMode.limitMs > 0 && testMode.limitMs - testMode.startedMs < 400) {
+      stopTestHold({ sendZero: true });
+      return;
+    }
     if (testMode.holding || Date.now() < testMode.burstUntil) sendTestCommand();
     else stopTestHold({ sendZero: true });
   }, TEST_SEND_MS);
