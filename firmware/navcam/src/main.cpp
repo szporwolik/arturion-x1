@@ -26,19 +26,27 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <ESP_I2S.h>
+#include <lwip/sockets.h>
 
 #include "esp_camera.h"
 
 #include "config.h"
 
 // Wi-Fi credentials live in src/secrets.h, which is git-ignored. Copy
-// secrets.h.example and fill it in.
+// secrets.h.example and fill it in. The camera prefers the home network and
+// falls back to the rover's own access point, so one card works in the house
+// and in the yard.
 #if __has_include("secrets.h")
 #include "secrets.h"
 #endif
-#ifndef NAVCAM_WIFI_SSID
-#define NAVCAM_WIFI_SSID ""
-#define NAVCAM_WIFI_PASSWORD ""
+#ifndef NAVCAM_HOME_SSID
+#define NAVCAM_HOME_SSID ""
+#define NAVCAM_HOME_PASSWORD ""
+#endif
+#ifndef NAVCAM_AP_SSID
+#define NAVCAM_AP_SSID ""
+#define NAVCAM_AP_PASSWORD ""
+#define NAVCAM_AP_IP ""
 #endif
 
 // ------------------------------------------------------------------- globals
@@ -107,6 +115,20 @@ static bool startMic() {
 }
 
 // --------------------------------------------------------------- HTTP helpers
+
+// A write to a socket whose peer stopped reading blocks for as long as lwIP
+// likes, and a blocked handler holds its port forever (that is how the stream
+// port died once and never came back). A send timeout turns the block into a
+// short write, which every loop below already treats as "client gone".
+template <typename ClientT>
+static void limitSendTimeout(ClientT &client, uint32_t ms) {
+  const int fd = client.fd();
+  if (fd < 0) return;
+  struct timeval tv;
+  tv.tv_sec = ms / 1000;
+  tv.tv_usec = (ms % 1000) * 1000;
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+}
 
 // Every answer carries this header: it is what lets the panel read pixels and
 // samples straight from the camera instead of asking the rover to relay them.
@@ -182,6 +204,7 @@ static void handleCapture() {
     return;
   }
   client.setNoDelay(true);
+  limitSendTimeout(client, 3000);
   client.printf(
     "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n"
     "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
@@ -200,6 +223,7 @@ static void handleStream() {
   // Without this, Nagle holds every small header write for ~40 ms and the
   // frame rate collapses regardless of the target.
   client.setNoDelay(true);
+  limitSendTimeout(client, 3000);
 
   client.printf(
     "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
@@ -258,6 +282,7 @@ static void handleAudio() {
   auto client = audioServer.client();
   if (!client) return;
   client.setNoDelay(true);
+  limitSendTimeout(client, 3000);
   Serial.println("audio: nowe połączenie");
 
   // Chunked on purpose: the stream has no end, and a browser that is given a
@@ -393,26 +418,61 @@ static void audioTask(void *) {
 
 // ------------------------------------------------------------------ lifecycle
 
+static String g_ssid;   // the network we ended up on, for reconnects
+static String g_pass;
+
+// Tries the home router first and only falls back to the rover's access point:
+// at home the camera is then reached directly over the home network at full
+// speed, and in the yard it is the only device on 192.168.4.2.
 static bool joinNetwork() {
-  if (strlen(NAVCAM_WIFI_SSID) == 0) {
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+
+  if (strlen(NAVCAM_HOME_SSID) > 0) {
+    Serial.printf("Próbuję domowe Wi-Fi \"%s\"", NAVCAM_HOME_SSID);
+    WiFi.begin(NAVCAM_HOME_SSID, NAVCAM_HOME_PASSWORD);
+    const uint32_t start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_HOME_TIMEOUT_MS) {
+      delay(250);
+      Serial.print(".");
+    }
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.println(" — jest (DHCP)");
+      g_ssid = NAVCAM_HOME_SSID;
+      g_pass = NAVCAM_HOME_PASSWORD;
+      return true;
+    }
+    Serial.println(" — brak, przechodzę na AP łazika");
+    WiFi.disconnect();
+    delay(200);
+  }
+
+  if (strlen(NAVCAM_AP_SSID) == 0) {
     Serial.println("Brak danych Wi-Fi: skopiuj src/secrets.h.example do src/secrets.h");
     return false;
   }
-  Serial.printf("Łączę z siecią \"%s\"", NAVCAM_WIFI_SSID);
-  WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);
-  WiFi.begin(NAVCAM_WIFI_SSID, NAVCAM_WIFI_PASSWORD);
+
+  Serial.printf("Łączę z AP łazika \"%s\"", NAVCAM_AP_SSID);
+  IPAddress ip, gateway, mask, dns;
+  if (ip.fromString(NAVCAM_AP_IP) && gateway.fromString("192.168.4.1") &&
+      mask.fromString("255.255.255.0") && dns.fromString("192.168.4.1")) {
+    WiFi.config(ip, gateway, mask, dns);
+    Serial.printf(" (stały adres %s)", NAVCAM_AP_IP);
+  }
+  WiFi.begin(NAVCAM_AP_SSID, NAVCAM_AP_PASSWORD);
 
   const uint32_t start = millis();
   while (WiFi.status() != WL_CONNECTED) {
     if (millis() - start > WIFI_RETRY_MS) {
-      Serial.println("\nRouter nie odpowiada, próbuję dalej.");
+      Serial.println("\nAP łazika nie odpowiada, próbuję dalej.");
       return false;
     }
     delay(250);
     Serial.print(".");
   }
   Serial.println();
+  g_ssid = NAVCAM_AP_SSID;
+  g_pass = NAVCAM_AP_PASSWORD;
   return true;
 }
 
@@ -472,6 +532,18 @@ void setup() {
 
 void loop() {
   pagesTask(nullptr);
+
+  // The access point of the rover can restart (a flash, a power cycle), and the
+  // station link does not always come back by itself: reconnect on our own.
+  static uint32_t lastWifiCheck = 0;
+  if (millis() - lastWifiCheck > 5000) {
+    lastWifiCheck = millis();
+    if (WiFi.status() != WL_CONNECTED && g_ssid.length()) {
+      Serial.printf("Wi-Fi: brak łącza, łączę ponownie z \"%s\"\n", g_ssid.c_str());
+      WiFi.disconnect();
+      WiFi.begin(g_ssid.c_str(), g_pass.c_str());
+    }
+  }
 
   static uint32_t lastBeat = 0;
   if (millis() - lastBeat > 10000) {

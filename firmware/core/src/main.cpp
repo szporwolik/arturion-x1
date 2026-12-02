@@ -38,12 +38,15 @@ void setup() {
   mountFilesystem();
 
   const bool station = wifiBegin(Serial);
-  Serial.printf("[wifi] mode=%s ip=%s\n", station ? "sta" : "ap",
-                wifiStatus().ip.toString().c_str());
+  Serial.printf("[wifi] ap=%s sta=%s\n", wifiStatus().apIp.toString().c_str(),
+                station ? wifiStatus().ip.toString().c_str() : "brak routera");
 
   g_web.begin();
-  Serial.printf("[web] mission control: http://%s/\n",
-                wifiStatus().ip.toString().c_str());
+
+  const WifiStatus& net = wifiStatus();
+  Serial.printf("[web] mission control: http://%s/  (AP: http://%s/)\n",
+                station ? net.ip.toString().c_str() : net.apIp.toString().c_str(),
+                net.apIp.toString().c_str());
 }
 
 void loop() {

@@ -55,16 +55,26 @@ mDNS: http://arturion-x1-navcam.local
 Gotowe: / , /status , /capture na porcie 80, /stream na 81, /audio.wav na 82
 ```
 
+## Which network it joins
+
+The camera tries the home Wi-Fi first for 12 seconds, then falls back to the
+rover's own access point with the fixed address 192.168.4.2. That gives the best
+of both places: at home the panel reaches the camera directly by name
+(`http://arturion-x1-navcam.local`) at full speed, and in the yard a phone
+joined to `ARTURION-X1` finds it on the access point. Each credential set lives
+in `src/secrets.h` (`NAVCAM_HOME_*` and `NAVCAM_AP_*`); the access point password
+must match `AP_PASSWORD` in the core firmware.
+
+If the link drops (the rover restarted, the router rebooted) the firmware
+reconnects to the network it chose, every five seconds, on its own.
+
 ## Pointing the panel at it
 
-Settings (gear icon) → **Kamera**:
-
-- stream: `http://192.168.x.x:81/stream`
-- still: `http://192.168.x.x/capture`
-- sound: `http://192.168.x.x:82/audio.wav`
-
-All three are stored on the rover (`/api/config`), so every device that opens
-the panel inherits them.
+Normally nothing has to be typed: the panel derives all three addresses from the
+camera's name — stream `http://arturion-x1-navcam.local:81/stream`, still
+`/capture`, sound `:82/audio.wav` — and falls back to `192.168.4.2` when a device
+cannot resolve mDNS. The settings dialog (gear icon → **Kamera**) still accepts
+explicit addresses; a value typed there wins over the default.
 
 ## Measured on the board (2026-12-02)
 

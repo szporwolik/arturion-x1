@@ -68,16 +68,23 @@ Never commit `include/secrets.h`; it is listed in the repository `.gitignore`.
 1. Drive outputs are initialised safe: motor direction pins low, PWM duty 0,
    TB6612 `STBY` low (standby), no arming.
 2. LittleFS is mounted and the panel is served on port 80.
-3. The Wi-Fi station scans only 2.4 GHz channels and logs every visible SSID
-   with RSSI and channel. It then tries the SSIDs listed in `secrets.h` in
-   order, followed by any other SSID sharing the primary name prefix,
-   strongest signal first (maximum four attempts, 15 s each).
-4. If no candidate connects, the core starts the WPA2 access point defined by
-   `AP_SSID` and `AP_PASSWORD` at 192.168.4.1.
-5. `http://arturion-x1.local/` is advertised over mDNS in both modes.
+3. The access point `AP_SSID` / `AP_PASSWORD` comes up **first**, at
+   192.168.4.1, and stays up. The rover works as a station and as an access
+   point at the same time (`WiFi.mode(WIFI_AP_STA)`), because the camera has to
+   be able to join even when no router is in range.
+4. The Wi-Fi station then scans only 2.4 GHz channels and logs every visible
+   SSID with RSSI and channel. It tries the SSIDs listed in `secrets.h` in
+   order, followed by any other SSID sharing the primary name prefix, strongest
+   signal first (maximum four attempts, 15 s each).
+5. If no candidate connects, nothing else happens: the access point is already
+   serving the panel and the camera. `/api/status` reports `mode` as `sta+ap`
+   when both are up, `ap` when only the access point is.
+6. `http://arturion-x1.local/` is advertised over mDNS for the station side;
+   on the access point the panel lives at `http://192.168.4.1/`.
 
 The ESP32 cannot see 5 GHz networks. An SSID that only exists on the 5 GHz
-radio never appears in the scan and is skipped.
+radio never appears in the scan and is skipped. The access point follows the
+station channel, because both share one radio.
 
 ## Mission control panel
 
@@ -455,6 +462,19 @@ servers, each in its own task, so a long-lived response never blocks a short one
 | `:82/audio.wav` | endless WAV, 16 kHz mono, chunked |
 | `:80/status` | firmware, address, RSSI, uptime, fps, frames, mic level |
 | `:80/` | a small page: stream, addresses, live mic level |
+
+The camera itself decides which network it joins: it tries the home network for
+12 s and falls back to the rover's access point with the fixed address
+192.168.4.2. At home it is reached directly by name —
+`http://arturion-x1-navcam.local` — so the panel talks to it at full speed and
+the rover never touches the video; in the yard a phone joined to `ARTURION-X1`
+reaches the same camera at 192.168.4.2.
+
+**Forwarding through the rover was measured and rejected.** With the camera on
+the rover's access point and the rover piping its ports to the home network, the
+single radio had to carry every frame twice: 4 fps instead of 15, and sessions
+died on a stale socket. The camera preferring the home network gives 14.6 fps at
+the same place, so that is what the firmware does.
 
 Every answer carries `Access-Control-Allow-Origin: *`. The panel therefore reads
 pixels and sound **directly** from the camera: the brightness histogram, the

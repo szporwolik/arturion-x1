@@ -16,7 +16,12 @@ const char* const kConfigPath = "/config.json";
 const size_t kConfigMaxBytes = 2048;
 const uint32_t kSnapshotMaxBytes = 900UL * 1024UL;
 
-const char* modeName() { return wifiStatus().sta ? "sta" : "ap"; }
+const char* modeName() {
+  const WifiStatus& net = wifiStatus();
+  if (net.sta && net.connected && net.ap) return "sta+ap";
+  if (net.ap) return "ap";
+  return "sta";
+}
 
 // The camera still lives on another origin, so the browser cannot read its
 // pixels. Resolve the address here and let the rover relay the image.
@@ -136,6 +141,7 @@ void WebController::handleStatus() {
   doc["fw"] = FW_VERSION;
   doc["host"] = HOSTNAME;
   doc["ip"] = wifiStatus().ip.toString();
+  doc["apIp"] = wifiStatus().apIp.toString();
   doc["mode"] = modeName();
   doc["ssid"] = wifiStatus().ssid;
   doc["rssi"] = wifiStatus().rssi;
@@ -553,6 +559,7 @@ void WebController::broadcastTelemetry() {
   doc["rssi"] = wifiStatus().rssi;
   doc["mode"] = modeName();
   doc["ip"] = wifiStatus().ip.toString();
+  doc["apIp"] = wifiStatus().apIp.toString();
   doc["ssid"] = wifiStatus().ssid;
   doc["clients"] = static_cast<int>(ws_.connectedClients());
   doc["control"] = controlOwner_ == 255 ? -1 : static_cast<int>(controlOwner_);

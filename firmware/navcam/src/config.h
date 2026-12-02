@@ -54,3 +54,6 @@
 
 // How long to wait for the router before starting over.
 #define WIFI_RETRY_MS 5000
+
+// How long to look for the home network before falling back to the rover's AP.
+#define WIFI_HOME_TIMEOUT_MS 12000

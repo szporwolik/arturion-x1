@@ -204,6 +204,8 @@ const state = {
   camUrl: store.get('cam.url', '') || '',
   snapshotUrl: store.get('cam.snapshot', '') || '',
   audioUrl: store.get('cam.audio', '') || '',
+  camSrc: '',
+  camHost: '',
   audioPlaying: false,
   camLive: false,
   seq: 0,
@@ -215,6 +217,35 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const applyDeadzone = (v, dz) => (Math.abs(v) < dz ? 0 : (v - Math.sign(v) * dz) / (1 - dz));
 const pct = (v) => `${Math.round(v * 100)}%`;
 const signed = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
+
+// The camera is a device of its own. It tries the home network first and falls
+// back to the rover's access point, so the panel addresses it by name — the
+// same name resolves at home and in the yard. If the name does not resolve
+// (no mDNS on this device), the address the camera keeps on the rover's access
+// point is the fallback. Anything typed into the camera settings overrides all
+// of this.
+const CAM_HOST_NAME = 'arturion-x1-navcam.local';
+const CAM_AP_ADDRESS = '192.168.4.2';
+
+function camCandidateUrls() {
+  const proto = location.protocol === 'https:' ? 'https:' : 'http:';
+  return [
+    { host: CAM_HOST_NAME, stream: `${proto}//${CAM_HOST_NAME}:81/stream`, still: `${proto}//${CAM_HOST_NAME}/capture`, audio: `${proto}//${CAM_HOST_NAME}:82/audio.wav` },
+    { host: CAM_AP_ADDRESS, stream: `${proto}//${CAM_AP_ADDRESS}:81/stream`, still: `${proto}//${CAM_AP_ADDRESS}/capture`, audio: `${proto}//${CAM_AP_ADDRESS}:82/audio.wav` }
+  ];
+}
+
+function autoCamUrl(kind) {
+  if (state.camHost) {
+    const pick = camCandidateUrls().find((c) => c.host === state.camHost) || camCandidateUrls()[0];
+    return pick[kind];
+  }
+  return camCandidateUrls()[0][kind];
+}
+
+const camStreamUrl = () => state.camUrl || autoCamUrl('stream');
+const camStillUrl = () => state.snapshotUrl || autoCamUrl('still');
+const camAudioUrl = () => state.audioUrl || autoCamUrl('audio');
 
 // Short pan/tilt readout: it sits in the corner of the video and inside every
 // saved snapshot, so it has to stay one line.
@@ -384,7 +415,7 @@ async function syncConfig() {
 
   if (applyServerConfig(cfg)) {
     refreshPadUi();
-    if (state.camUrl && !state.camLive) linkCamera(state.camUrl);
+    if (!state.camLive) linkCamera(camStreamUrl(), false);
   }
   // A default mapping upgraded by loadMappingFrom has to reach the rover too,
   // otherwise the next sync would hand the old bindings back.
@@ -1756,7 +1787,7 @@ function normalizeCamera(raw) {
 
 function directStillUrl() {
   if (state.snapshotUrl) return state.snapshotUrl;
-  if (!state.camUrl) return '';
+  if (!state.camUrl) return autoCamUrl('snapshot');
   try {
     return `${new URL(state.camUrl).origin}/capture`;
   } catch {
@@ -2000,10 +2031,10 @@ async function takeSnapshot() {
 }
 
 function updateAudioState() {
-  const hasUrl = !!state.audioUrl;
+  const hasUrl = !!camAudioUrl();
   els.audioBtn.disabled = !hasUrl;
   els.audioBtn.classList.toggle('on', state.audioPlaying);
-  els.audioBtn.title = hasUrl ? state.audioUrl : t('cam.audioNone');
+  els.audioBtn.title = hasUrl ? camAudioUrl() : t('cam.audioNone');
   els.audioState.textContent = !hasUrl
     ? t('cam.audioNone')
     : t(state.audioPlaying ? 'cam.audioOn' : 'cam.audioOff');
@@ -2012,7 +2043,7 @@ function updateAudioState() {
 
 async function toggleAudio() {
   const audio = els.audio;
-  if (!state.audioUrl) {
+  if (!camAudioUrl()) {
     log(t('cam.audioNone'), 'warn');
     return;
   }
@@ -2027,7 +2058,7 @@ async function toggleAudio() {
   // The analyser needs readable samples, which a cross-origin camera only
   // provides with CORS; decide before the element starts loading.
   if (!scope.audio) await prepareScopeSource();
-  if (audio.src !== state.audioUrl) audio.src = state.audioUrl;
+  if (audio.src !== camAudioUrl()) audio.src = camAudioUrl();
   if (audio.ended) audio.currentTime = 0;
   audio.volume = Number(els.audioVolume.value) / 100;
   try {
@@ -2319,9 +2350,9 @@ function stopImgStats() {
 // Called whenever the camera address or the link state changes: the plots need
 // a still to read and at least one source to read it from.
 function syncImgStats() {
-  if (imgStats.camUrl !== state.camUrl) {
+  if (imgStats.camUrl !== state.camSrc) {
     // A different camera invalidates the still URL and the history behind it.
-    imgStats.camUrl = state.camUrl;
+    imgStats.camUrl = state.camSrc;
     imgStats.source = '';
     imgStats.misses = 0;
     clearImgStats();
@@ -2440,12 +2471,12 @@ async function prepareScopeSource() {
   }
   let sameOrigin = false;
   try {
-    sameOrigin = new URL(state.audioUrl).origin === location.origin;
+    sameOrigin = new URL(camAudioUrl()).origin === location.origin;
   } catch {
     sameOrigin = false;
   }
   if (!sameOrigin) {
-    if (!(await corsReadable(state.audioUrl))) {
+    if (!(await corsReadable(camAudioUrl()))) {
       log(t('log.scopeNoCors'), 'warn');
       return false;
     }
@@ -2848,18 +2879,23 @@ function cameraFailed() {
   log(t('log.cameraFail'), 'warn');
 }
 
-function linkCamera(raw) {
+function linkCamera(raw, persist = true) {
   const url = normalizeCamera(raw);
   if (!url) {
     log(t('log.cameraBad'), 'warn');
     return;
   }
 
-  state.camUrl = url;
+  state.camSrc = url;
+  if (persist) {
+    state.camUrl = url;
+    store.set('cam.url', raw.trim());
+    pushConfig();
+    els.camAddr.value = raw.trim();
+  } else {
+    els.camAddr.value = '';
+  }
   setCamLive(false);
-  store.set('cam.url', raw.trim());
-  pushConfig();
-  els.camAddr.value = raw.trim();
   els.camState.textContent = t('cam.linking');
   els.camState.removeAttribute('data-i18n');
   els.camEmpty.hidden = true;
@@ -2872,15 +2908,31 @@ function linkCamera(raw) {
     if (!state.camLive) cameraFailed();
   }, 7000);
 
+  // When the address came from the defaults, remember which host answered so
+  // the stills and the sound use the same one, and try the next candidate if
+  // this one never loads (mDNS is not everywhere).
+  const autoHost = persist ? '' : camCandidateUrls().find((c) => url.startsWith(c.stream))?.host || '';
+
   const bust = `${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
   els.cam.onload = () => {
     setCamLive(true);
     clearTimeout(camTimer);
+    if (!persist) state.camHost = autoHost;
     els.camState.textContent = t('cam.live');
     els.camState.removeAttribute('data-i18n');
     log(t('log.cameraLive'));
   };
-  els.cam.onerror = () => cameraFailed();
+  els.cam.onerror = () => {
+    if (autoHost) {
+      const next = camCandidateUrls().find((c) => c.host !== autoHost);
+      if (next) {
+        log(t('log.cameraFallback', { host: next.host }), 'warn');
+        linkCamera(next.stream, false);
+        return;
+      }
+    }
+    cameraFailed();
+  };
   els.cam.src = url + bust;
 }
 
@@ -3227,7 +3279,14 @@ function setupActions() {
     store.set('cam.audio', state.audioUrl);
 
     if (stream) linkCamera(stream);
-    else pushConfig();
+    else {
+      // Empty field means "use the rover's own forwarding", which is the
+      // normal setup: the rover serves video on 8081 from any network.
+      state.camUrl = '';
+      store.set('cam.url', '');
+      linkCamera(camStreamUrl(), false);
+      pushConfig();
+    }
     updateAudioState();
   });
   els.camUnlink.addEventListener('click', () => {
@@ -3316,13 +3375,19 @@ function boot() {
   if (state.camUrl) els.camAddr.value = state.camUrl;
   els.camSnapshot.value = state.snapshotUrl;
   els.camAudioUrl.value = state.audioUrl;
+  // Empty fields mean "the camera's default address", so show that as a hint.
+  els.camAddr.placeholder = autoCamUrl('stream');
+  els.camSnapshot.placeholder = autoCamUrl('still');
+  els.camAudioUrl.placeholder = autoCamUrl('audio');
   els.audioVolume.value = String(store.get('cam.volume', 70));
   els.audio.volume = Number(els.audioVolume.value) / 100;
-  els.snapshotBtn.disabled = !state.camUrl;
+  els.snapshotBtn.disabled = !camStillUrl();
   updateAudioState();
   log(t('log.ready'));
   if (state.host) connect(state.host);
   else log(t('log.noAddress'), 'warn');
+  // The camera is a device of its own: link it whether or not a rover answered.
+  if (!state.camLive) linkCamera(camStreamUrl(), false);
 
   setInterval(pollPad, 16);
   setInterval(sendDriveLoop, SEND_PERIOD_MS);

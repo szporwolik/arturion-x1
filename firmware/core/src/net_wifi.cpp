@@ -14,7 +14,6 @@ namespace {
 WifiStatus g_status;
 uint32_t g_lastRetryMs = 0;
 uint8_t g_retryCount = 0;
-bool g_startedAp = false;
 
 struct Candidate {
   String ssid;
@@ -108,20 +107,14 @@ bool tryConnect(const Candidate& candidate, Stream& log) {
   return false;
 }
 
-void startFallbackAp(Stream& log) {
-  log.println("[wifi] starting fallback access point");
-  WiFi.mode(WIFI_AP);
+void startAccessPoint(Stream& log) {
+  log.println("[wifi] starting access point " AP_SSID);
   const bool ok = WiFi.softAP(AP_SSID, AP_PASSWORD, /*channel=*/6, /*hidden=*/0,
                               /*max_connection=*/4);
-  g_startedAp = ok;
-  g_status.sta = false;
-  g_status.connected = ok;
-  g_status.ssid = AP_SSID;
-  g_status.ip = WiFi.softAPIP();
-  g_status.rssi = 0;
+  g_status.ap = ok;
+  g_status.apIp = WiFi.softAPIP();
   log.printf("[wifi] AP %s ip=%s %s\n", ok ? "up" : "FAILED",
-             g_status.ip.toString().c_str(), ok ? "" : "(check AP_PASSWORD length)");
-  startMdns(log);
+             g_status.apIp.toString().c_str(), ok ? "" : "(check AP_PASSWORD length)");
 }
 
 }  // namespace
@@ -129,13 +122,21 @@ void startFallbackAp(Stream& log) {
 bool wifiBegin(Stream& log) {
   WiFi.persistent(false);
   WiFi.setHostname(HOSTNAME);
-  WiFi.mode(WIFI_STA);
+
+  // APSTA from the start: the camera has to be able to join our access point
+  // even when no router is in range, and it must not wait for the scan below.
+  WiFi.mode(WIFI_AP_STA);
+  startAccessPoint(log);
+
   WiFi.setAutoReconnect(true);
   delay(200);
 
+  g_status.sta = true;
   const auto candidates = scanCandidates(log);
   if (candidates.empty()) {
-    startFallbackAp(log);
+    log.println("[wifi] no router in range - access point only");
+    g_status.sta = false;
+    startMdns(log);
     return false;
   }
 
@@ -149,12 +150,23 @@ bool wifiBegin(Stream& log) {
     }
   }
 
-  startFallbackAp(log);
+  log.println("[wifi] router join failed - access point only");
+  g_status.sta = false;
+  startMdns(log);
   return false;
 }
 
 void wifiMaintain(Stream& log) {
-  if (!g_status.sta) return;
+  if (!g_status.ap) startAccessPoint(log);
+  if (!g_status.sta) {
+    // Nothing else to do: the rover keeps serving its own network. A reboot or
+    // a later scan finds the router again.
+    if (WiFi.status() == WL_CONNECTED) {
+      g_status.sta = true;
+    } else {
+      return;
+    }
+  }
 
   if (WiFi.status() == WL_CONNECTED) {
     g_status.connected = true;
@@ -165,6 +177,7 @@ void wifiMaintain(Stream& log) {
   }
 
   g_status.connected = false;
+  g_status.ip = IPAddress(0, 0, 0, 0);
   const uint32_t now = millis();
   if (now - g_lastRetryMs < WIFI_RETRY_INTERVAL_MS) return;
   g_lastRetryMs = now;
