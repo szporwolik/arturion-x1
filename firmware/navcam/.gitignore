@@ -1,0 +1,2 @@
+# Wi-Fi credentials for the camera. Copy secrets.h.example to secrets.h.
+src/secrets.h

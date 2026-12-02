@@ -441,20 +441,34 @@ frame, reticle, title and ISO timestamp — cameras do not send CORS headers.
   command watchdog is compensated by the blocked time; taking a photo cannot
   trip the 300 ms drive timeout.
 
-## Navcam requirements (not implemented yet)
+## Navcam (camera head)
 
-The panel is ready for the camera module, but the XIAO firmware does not exist
-yet. When it does, it should expose:
+The camera is a Seeed Studio XIAO ESP32S3 Sense running the **stock
+CameraWebServer example from the Arduino ESP32 core 4.0.0**, not firmware
+written here. The files live in `firmware/navcam` (Apache-2.0, © Espressif),
+changed in four lines: the camera model, the Wi-Fi credentials from a git-ignored
+`secrets.h`, and the initial 640×480 frame size. See
+`firmware/navcam/README.md` for the upstream links, the build and the settings.
 
-- `/stream` — MJPEG, embedded directly by the browser.
-- a still endpoint (default `/capture`) returning a single JPEG. With the relay
-  above no CORS headers are required; sending them still helps when the panel
-  talks to the camera directly.
-- an audio endpoint returning a format the browser can play (for example a WAV
-  stream). Raw PCM needs a container; this has not been tested with real
-  hardware. Add `Access-Control-Allow-Origin` to the stream response — without
-  it the browser plays the sound but refuses to hand the samples to the audio
-  scope, so the frequency spectrum and oscillogram stay flat.
+Measured on the board (2026-12-02):
+
+| | |
+|---|---|
+| stream | `http://<camera-ip>:81/stream`, MJPEG, 640×480, ~25 fps, ~500 kB/s |
+| still | `http://<camera-ip>/capture`, one JPEG, ~21 kB |
+| settings page | `http://<camera-ip>/`, upstream UI on port 80 |
+
+Two things the panel has to live with:
+
+- the **stream is on port 81**, one above the page server; `/stream` on port 80
+  answers 404;
+- there is no `Access-Control-Allow-Origin` header, so the brightness histogram
+  and the motion trace read pixels through `/api/snapshot` (the relay above)
+  rather than from the camera directly. The stream itself is an `<img>`, which
+  needs no CORS.
+
+There is no audio endpoint: the XIAO Sense microphones are not streamed by the
+upstream example, so the audio button stays disabled until someone adds one.
 
 ## Current limitations
 
@@ -464,7 +478,11 @@ yet. When it does, it should expose:
 - No servo, lighting, ultrasonic or bump hardware is driven yet; related
   fields are placeholders in telemetry.
 - No encoders, so no measured speed is reported.
-- The camera is linked by the browser directly (MJPEG `<img>`); the core never
-  proxies video.
+- The camera is linked by the browser directly (MJPEG `<img>`, and the rover
+  relays stills through `/api/snapshot`); the core never proxies video.
+- The camera has no fixed address; reserve one in the router, because the panel
+  is configured with the IP the camera got over DHCP.
+- No audio: the camera firmware has no audio endpoint, so the panel's audio
+  player stays idle and the three sound plots stay flat.
 - Control is plain HTTP/WS on a trusted local network. Do not expose it to the
   internet.
