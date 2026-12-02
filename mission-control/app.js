@@ -236,7 +236,6 @@ const state = {
   camView: camViewDefaults(),
   camViewFromConfig: false,
   camTele: null,          // last /status from the camera, for language switches
-  camZoomOk: true,        // the camera can crop its own window for zoom
   // Horizontal field of view of the whole sensor, in degrees. 100 is a guess
   // until somebody measures it; the number is only used to draw an angle.
   camFov: Number(store.get('cam.fov', 100)) || 100,
@@ -295,15 +294,39 @@ function cameraPoseText() {
 
 /* ------------------------------------------------------------- field of view */
 
-// How much of the sensor width the running window covers. The camera measures
-// it from its own registers (crop = window / full window); before the first
-// answer the chosen zoom is the best guess, because a centred crop of 1/zoom is
-// exactly what the firmware does.
+// The display zoom is the panel's own: the frame arrives at one size and the
+// canvas takes the middle 1/1, 1/2 or 1/3 of it and scales it back up. Nothing
+// is asked of the camera, so it works on this sensor (which does not survive
+// cropping its own window) — what it cannot do is invent detail that was never
+// sent, which is why the HUD keeps saying what the lens really sees.
+function displayZoom() {
+  return clamp(Number(state.camView.zoom) || 1, 1, 3);
+}
+
+// The centre window of a w×h picture for the current display zoom.
+function zoomWindow(w, h) {
+  const zoom = displayZoom();
+  if (zoom <= 1.001) return { sx: 0, sy: 0, sw: w, sh: h };
+  const sw = Math.max(1, Math.round(w / zoom));
+  const sh = Math.max(1, Math.round(h / zoom));
+  return { sx: Math.round((w - sw) / 2), sy: Math.round((h - sh) / 2), sw, sh };
+}
+
+// How much of the sensor width the camera's own window covers. The panel does
+// not ask for a crop any more, but /status still reports one, so it is read
+// rather than assumed.
+function cameraCropBase() {
+  const reported = Number(state.camTele && state.camTele.crop);
+  return Number.isFinite(reported) && reported > 0.01 && reported <= 1.001
+    ? clamp(reported, 0.01, 1)
+    : 1;
+}
+
+// How much of the sensor width the picture shows. Two crops multiply: what the
+// camera's own window covers and what the panel then cuts away for its display
+// zoom.
 function camCropFactor() {
-  const crop = Number(state.camTele && state.camTele.crop);
-  if (Number.isFinite(crop) && crop > 0.01 && crop <= 1.001) return clamp(crop, 0.01, 1);
-  const zoom = Number(state.camView.zoom) || 1;
-  return 1 / clamp(zoom, 1, 3);
+  return clamp(cameraCropBase() / displayZoom(), 0.01, 1);
 }
 
 // Half the width of a centred crop maps to the same fraction of tan(angle):
@@ -329,7 +352,7 @@ function fovShort(deg) {
 // would buy before it is pressed.
 function fovAtZoom(zoom) {
   const full = clamp(state.camFov, 5, 179);
-  const crop = 1 / clamp(zoom, 1, 3);
+  const crop = cameraCropBase() / clamp(zoom, 1, 3);
   return (2 * Math.atan(Math.tan((full * Math.PI) / 360) * crop) * 180) / Math.PI;
 }
 
@@ -1389,7 +1412,6 @@ function camTelemetryDash() {
     els.camTeleChip.className = 'readouts-chip off';
   }
   if (els.camStream) els.camStream.textContent = '—';
-  state.camZoomOk = true;
   renderCamView();
 }
 
@@ -1434,21 +1456,6 @@ function applyCamTelemetry(st) {
     parts.push(Number.isFinite(fps) && fps > 0 ? `${Math.round(fps)} ${t('camview.fpsUnit')}` : '—');
     if (pxW > 0 && pxH > 0) parts.push(`${pxW}×${pxH} px`);
     els.camStream.textContent = parts.join(' · ');
-  }
-  const zoomOk = st.zoomOk !== false;
-  if (zoomOk !== state.camZoomOk) {
-    state.camZoomOk = zoomOk;
-    renderCamView();
-    // Greyed buttons with no explanation are just a mystery, so the camera
-    // giving up on cropping says so once, out loud.
-    if (!zoomOk) log(t('log.zoomOff'), 'warn');
-  }
-  // The camera is the truth about its own window: after a crop it could not
-  // survive it falls back to 1x by itself, and the chips have to follow.
-  const camZoom = Number(st.zoom);
-  if (Number.isFinite(camZoom) && camZoom > 0 && camZoom !== state.camView.zoom) {
-    state.camView = { ...state.camView, zoom: camZoom };
-    renderCamView();
   }
 
   if (els.camTeleChip) {
@@ -2430,13 +2437,18 @@ function decorateSnapshot(ctx, w, h, stamp) {
 }
 
 function snapshotFrom(source, w, h, name) {
+  // A photograph is cropped, never enlarged: the display zoom decides which part
+  // of the sensor is saved, and the file keeps the pixels the sensor really had.
+  const srcW = Number(source.width) || w;
+  const srcH = Number(source.height) || h;
+  const win = zoomWindow(srcW, srcH);
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = win.sw;
+  canvas.height = win.sh;
   const ctx = canvas.getContext('2d');
   if (!ctx) return Promise.resolve(false);
-  ctx.drawImage(source, 0, 0, w, h);
-  decorateSnapshot(ctx, w, h, isoStamp());
+  ctx.drawImage(source, win.sx, win.sy, win.sw, win.sh, 0, 0, win.sw, win.sh);
+  decorateSnapshot(ctx, win.sw, win.sh, isoStamp());
   return new Promise((resolve) => {
     try {
       canvas.toBlob((blob) => {
@@ -4193,7 +4205,13 @@ async function streamDraw() {
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
     }
-    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    // The display zoom happens here and nowhere else: the middle of the frame is
+    // scaled up into the same canvas, so the HUD, the plots and the snapshot all
+    // describe the picture the operator is looking at.
+    const win = zoomWindow(bitmap.width, bitmap.height);
+    canvas.getContext('2d').drawImage(
+      bitmap, win.sx, win.sy, win.sw, win.sh, 0, 0, canvas.width, canvas.height,
+    );
     if (typeof bitmap.close === 'function') bitmap.close();
     streamWatch.frames += 1;
     streamWatch.lastFrameMs = performance.now();
@@ -4341,12 +4359,11 @@ function renderCamView() {
     }
   }
   if (els.camZoom) {
-    // A camera that cannot crop its own window says so in /status; the buttons
-    // then read as unavailable instead of silently doing nothing.
-    const canZoom = state.camZoomOk !== false;
+    // The zoom is the panel's own crop, so the camera has no say in whether the
+    // buttons work; its own window crop (zoomOk) is simply not used any more.
     for (const chip of els.camZoom.querySelectorAll('[data-zoom]')) {
       chip.classList.toggle('on', Number(chip.dataset.zoom) === Number(view.zoom));
-      chip.disabled = !canZoom;
+      chip.disabled = false;
       const chipZoom = Number(chip.dataset.zoom);
       chip.title = t('camview.zoomChip', { zoom: chipZoom, fov: fovShort(fovAtZoom(chipZoom)) });
     }
@@ -4373,13 +4390,16 @@ function sendCamView(delay = 150, presetOnly = false) {
         + CAM_VIEW_KEYS.map((k) => `&${k}=${encodeURIComponent(view[k])}`).join('')
         + `&mirror=${view.mirror ? 1 : 0}`
         + `&flip=${view.flip ? 1 : 0}`
-        + `&size=${encodeURIComponent(view.size)}`
-        + `&zoom=${encodeURIComponent(view.zoom)}`;
+        + `&size=${encodeURIComponent(view.size)}`;
+    // The zoom is not in the query on purpose: it is the panel's own crop, not
+    // the camera's, so there is nothing for the camera to apply.
     try {
       const res = await fetch(`${origin}/settings?${query}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       const applied = await res.json();
-      state.camView = { ...camViewDefaults(), ...applied };
+      // Keep our display zoom: the camera always answers with its own 1x.
+      const display = displayZoom();
+      state.camView = { ...camViewDefaults(), ...applied, zoom: display };
       renderCamView();
       pushConfig();
     } catch {
@@ -4464,9 +4484,12 @@ function setupCamView() {
     els.camZoom.addEventListener('click', (event) => {
       const chip = event.target.closest('[data-zoom]');
       if (!chip || chip.disabled) return;
+      // A display zoom: the panel crops the frame it already has, so there is
+      // nothing to send the camera and the picture changes on the next frame.
       state.camView.zoom = Number(chip.dataset.zoom);
       renderCamView();
-      sendCamView(0);
+      store.set('cam.view', state.camView);
+      pushConfig();
       log(t('log.camZoom', { zoom: chip.dataset.zoom }));
     });
   }

@@ -265,9 +265,11 @@ The panel is served by the core and works without any installation:
 - **Field of view in degrees**: the picture answers "how much does the camera
   see" instead of leaving it to guesswork. The panel holds one number — the
   horizontal angle at 1×, stored on the rover as `cam.fov` — and derives the
-  rest from the crop the camera reports: `h = 2·atan(tan(h₀/2) · crop)`, with
-  `crop = window ÷ sensor width` measured in `/status` from the sensor's own
-  registers, not assumed from the zoom button. A rectilinear lens maps distance
+  rest from how much of the frame is actually shown: `h = 2·atan(tan(h₀/2) · crop)`,
+  with `crop = camera window ÷ sensor width × 1/display zoom`. The camera window
+  comes from `/status`, so it is measured from the sensor's own registers rather
+  than assumed; the display zoom is the browser's crop, so the two multiply. A
+  rectilinear lens maps distance
   on the sensor to `tan` of the angle, which is why zoom narrows the angle
   *faster* than the crop factor: 100° → 62° → 43° at 1×/2×/3×. Vertical follows
   from the 4:3 frame (`2·atan(tan(h/2) · 3/4)`), so 100° horizontal is 84°
@@ -300,10 +302,16 @@ The panel is served by the core and works without any installation:
   frame. Recovering needed `esp_camera_deinit()` while a task sat blocked in the
   driver, which trips a FreeRTOS assert (`xTaskRemoveFromEventList`, tasks.c:3894)
   and reboots the board. That is a freeze with a crash for afters, so the crop is
-  now compiled out (`CAM_ZOOM_ALLOWED 0` in the navcam config): the camera reports
-  `zoomOk:false`, the panel greys all three chips and says once in the log that
-  the camera cannot crop its picture. The code is still there behind the flag for
-  the day a sensor revision survives it. A new watchdog covers the general case —
+  now compiled out (`CAM_ZOOM_ALLOWED 0` in the navcam config) and the zoom moved
+  to where it costs nothing: the panel crops the frame it already has and scales
+  the middle 1/1, 1/2 or 1/3 of it back up into the same canvas. The chips work
+  again, the camera is never asked to do anything (`zoom` is not even in the
+  `/settings` query any more), and the FOV, the plots and the HUD all follow the
+  cropped picture — `~100° → ~62° → ~43°` at 1×/2×/3×. What a display zoom cannot
+  do is invent detail: the pixels were never sent, so 3× looks softer, and the
+  saved photograph is the cropped region at native resolution rather than an
+  enlarged one. The camera code stays behind the flag for the day a sensor
+  revision survives it. A new watchdog covers the general case —
   every frame grab is stamped, and a grab still in flight after 3 s restarts the
   board instead of leaving the camera holding its own gate for ever.
 - **Camera pan/tilt** has its own card in the left column, so aiming the camera
@@ -887,7 +895,7 @@ the state to `manual`:
 | `effect` | 0 … 6 | none, negative, black and white, red, green, blue, sepia |
 | `mirror`, `flip` | 0 / 1 | orientation |
 | `size` | 0 … 2 | stream size: 0 Niska 320×240 (default), 1 Średnia 640×480, 2 Wysoka 800×600 |
-| `zoom` | 1 … 3 | digital zoom **disabled on this sensor** (see above): the camera answers `zoom: 1` and `zoomOk: false` |
+| `zoom` | 1 … 3 | **not used**: the panel does the zoom itself by cropping the frame, so the camera stays at 1× |
 
 `auto` hands control back to the sensor; `night` and `dark` raise the gain
 ceiling and exposure for the yard after dark; `sunny` lowers them so a bright
@@ -895,14 +903,15 @@ afternoon does not wash the picture out. The panel keeps the last set of values
 in `/config.json` (`cam.view`) so a new phone starts with the same picture, and
 pushes them to the camera when it connects.
 
-`size` and `zoom` are handled inside the sensor, not by re-encoding anything: a
-new size reopens the camera at another framesize, and a zoom shrinks the sensor's
+`size` is handled inside the sensor, not by re-encoding anything: a new size
+reopens the camera at another framesize. A `zoom` was meant to shrink the sensor's
 own readout window while asking for the same number of output pixels, so the JPEG
-stays the same size and the picture is a real crop rather than an enlarged blur.
-The window registers are read back from the driver before they are changed, which
-is what makes the same code work in binned (QVGA/VGA/SVGA) and unbinned modes. If
-the sensor refuses, the full window is restored, `zoomOk` goes false in `/status`
-and the panel greys out the zoom buttons. Both changes rebuild the camera, which
+stays the same size and the picture is a real crop rather than an enlarged blur;
+the window registers are read back from the driver before they are changed, which
+is what makes the same code work in binned (QVGA/VGA/SVGA) and unbinned modes. The
+sensor freezes under that crop, so the path is compiled out and the camera always
+answers `zoom: 1` with `zoomOk: false`; the panel zooms by cropping the frame in
+the browser instead. Both changes rebuild the camera, which
 takes a fraction of a second; the streaming task holds one mutex from taking a
 frame to giving it back, so the rebuild waits for the frame in flight and the
 MJPEG connection survives. `:80/capture` uses the same route: it reopens the

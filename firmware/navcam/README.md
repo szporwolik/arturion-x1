@@ -48,8 +48,9 @@ inside `esp_camera_fb_get()`, freezing the picture and every other camera
 endpoint (measured 2026-12-02 — the details are in `docs/firmware-core.md`).
 Freeing it needs a driver teardown while a task is blocked there, which reboots
 the board. So `CAM_ZOOM_ALLOWED` is 0: the firmware reports `zoom: 1` and
-`zoomOk: false`, the panel greys the three zoom chips and says why, and the
-crop code stays behind the flag for a sensor revision that can take it.
+`zoomOk: false`, the panel does the zoom itself by cropping the frame it already
+receives (so the chips work again, see `docs/firmware-core.md`), and the crop
+code stays behind the flag for a sensor revision that can take it.
 
 Both mean tearing the camera down and starting it again, because the driver
 sizes its frame buffers for the framesize it was opened with. A rebuild takes a

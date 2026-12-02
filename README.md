@@ -115,9 +115,10 @@ the right. The camera card also takes snapshots and plays the module's audio str
 and holds a small picture column next to the frame: five presets (auto, night, dark,
 sun, manual), four sliders, seven colour-filter chips, two more chips that toggle the
 picture's orientation (mirror and upside down), and a stream group with three sizes
-(low, medium, high - low by default) and 1x-3x digital zoom done inside the camera
-sensor, so the picture
-can be set up from the panel instead of a reflash. The card header next to the
+(low, medium, high - low by default) and 1x-3x digital zoom done in the browser: the panel
+crops the middle of the frame it already has and scales it up, so the camera is never asked
+to do anything and the picture can be set up from the panel instead of a reflash. The card
+header next to the
 picture state shows the stream's frames per second and its real pixel size, and the
 shutter is the first button in the picture panel itself, above the presets, saving a
 snapshot at the camera's full 1600x1200.
