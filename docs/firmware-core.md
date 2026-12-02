@@ -288,9 +288,24 @@ The panel is served by the core and works without any installation:
   (`1×`, `2×`, `3×`) — sent to the camera as `size` and `zoom`. The card header
   next to `OBRAZ JEST` carries the stream's own numbers, read from the camera's
   `/status`: frames per second and the **real** pixel size (`17 kl./s ·
-  320×240 px`), which shrinks when a zoom crops the sensor, so a child can see
-  what the zoom did rather than guess. A camera that cannot crop reports
-  `zoomOk:false` and the zoom chips turn grey and disabled.
+  320×240 px`), so a child can see what the picture really is rather than guess.
+- **Digital zoom is switched off, because this sensor cannot survive it**
+  (2026-12-02, measured on the board). The crop was written into the sensor's
+  window registers with `set_res_raw`, exactly as the driver intends, and it
+  looked like a success: `/settings` answered, the stream ran at 18 fps for three
+  or four seconds, `/status` reported `crop: 0.5`. Then `esp_camera_fb_get()`
+  blocked inside the driver for ever — the panel showed a still frame, the stream
+  port sent its headers and then nothing, `/capture` and `/preview` answered
+  `503 camera busy`, and only `/status` kept working because it never waits for a
+  frame. Recovering needed `esp_camera_deinit()` while a task sat blocked in the
+  driver, which trips a FreeRTOS assert (`xTaskRemoveFromEventList`, tasks.c:3894)
+  and reboots the board. That is a freeze with a crash for afters, so the crop is
+  now compiled out (`CAM_ZOOM_ALLOWED 0` in the navcam config): the camera reports
+  `zoomOk:false`, the panel greys all three chips and says once in the log that
+  the camera cannot crop its picture. The code is still there behind the flag for
+  the day a sensor revision survives it. A new watchdog covers the general case —
+  every frame grab is stamped, and a grab still in flight after 3 s restarts the
+  board instead of leaving the camera holding its own gate for ever.
 - **Camera pan/tilt** has its own card in the left column, so aiming the camera
   is a control, not part of the video block; the manipulator card keeps the four
   arm channels.
@@ -872,7 +887,7 @@ the state to `manual`:
 | `effect` | 0 … 6 | none, negative, black and white, red, green, blue, sepia |
 | `mirror`, `flip` | 0 / 1 | orientation |
 | `size` | 0 … 2 | stream size: 0 Niska 320×240 (default), 1 Średnia 640×480, 2 Wysoka 800×600 |
-| `zoom` | 1 … 3 | digital zoom: the middle 1/1, 1/2 or 1/3 of the sensor, same bandwidth |
+| `zoom` | 1 … 3 | digital zoom **disabled on this sensor** (see above): the camera answers `zoom: 1` and `zoomOk: false` |
 
 `auto` hands control back to the sensor; `night` and `dark` raise the gain
 ceiling and exposure for the yard after dark; `sunny` lowers them so a bright

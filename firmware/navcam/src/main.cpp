@@ -113,6 +113,9 @@ struct StreamSettings {
 
 static StreamSettings g_stream;
 static bool g_zoomOk = true;    // the sensor accepted a cropped window
+// Set once a crop has wedged the driver: from then on the panel is told the
+// zoom is unavailable instead of being offered a button that freezes the picture.
+static volatile bool g_zoomBroken = false;
 static volatile uint16_t g_streamW = 0;   // what the last frame really measured
 static volatile uint16_t g_streamH = 0;
 // How much of the sensor width the running window covers, measured from the
@@ -205,6 +208,7 @@ static void applyViewPreset(const char *name) {
 #define CAM_X_ALIGN 8
 #define CAM_Y_ALIGN 4
 
+#if CAM_ZOOM_ALLOWED
 static int alignDown(int value, int step) { return value - (value % step); }
 
 // One 16-bit sensor register, read back through the driver's own accessor.
@@ -263,6 +267,8 @@ static bool applyZoomWindow(int zoom) {
 // Opens the camera at one picture size. The driver sizes its frame buffers for
 // whatever is asked here, so a new size — or a full-resolution still — means
 // closing and opening the camera rather than turning a register.
+#endif
+
 static bool startCamera(framesize_t fs, int zoom) {
   camera_config_t c = {};
   c.ledc_channel = LEDC_CHANNEL_0;
@@ -312,6 +318,13 @@ static bool startCamera(framesize_t fs, int zoom) {
   g_zoomOk = true;
   g_windowCrop = 1.0f;
   g_windowW = 0;
+#if !CAM_ZOOM_ALLOWED
+  // The crop is refused by configuration, not by the sensor: see the note next
+  // to CAM_ZOOM_ALLOWED. The panel is told at once — zoomOk:false in the very
+  // first /status — so the chips are greyed before anyone clicks one.
+  (void)zoom;
+  g_zoomOk = false;
+#else
   if (zoom > 1 && !applyZoomWindow(zoom)) {
     // A sensor that refuses the crop still shows a picture; the panel is told
     // (zoomOk) and greys the zoom buttons out instead of pretending.
@@ -319,6 +332,11 @@ static bool startCamera(framesize_t fs, int zoom) {
     g_windowCrop = 1.0f;
     s->set_framesize(s, fs);   // put the full window back after a half-written crop
   }
+#endif
+  // A crop that already wedged the driver stays unavailable for the rest of the
+  // session: every rebuild passes through here, and believing in itself again
+  // would send the panel a second attempt at the same freeze.
+  if (g_zoomBroken) g_zoomOk = false;
   return true;
 }
 
@@ -333,6 +351,22 @@ static bool startCamera(framesize_t fs, int zoom) {
 static volatile int g_captureFails = 0;
 static volatile bool g_cameraOk = false;
 static volatile uint32_t g_cameraRecoveries = 0;
+
+// A grab that never returns is worse than a failed one: it holds g_camGate, and
+// with it the whole camera — the stream port then answers with headers and says
+// nothing for ever, while /capture and /preview report "camera busy". That is
+// exactly what the digital zoom did on this board: the sensor accepted the
+// window written into its registers and then left esp_camera_fb_get() waiting
+// inside the driver. So every grab is stamped here and a watchdog tears the
+// driver down when one has been in flight for too long.
+static volatile uint32_t g_grabSince = 0;    // millis() at grab start, 0 when idle
+
+static camera_fb_t *camGrab() {
+  g_grabSince = millis() | 1;   // never 0, so "in flight" is unambiguous
+  camera_fb_t *fb = esp_camera_fb_get();
+  g_grabSince = 0;
+  return fb;
+}
 
 static bool cameraUnhealthy() { return g_captureFails >= CAM_FAILS_BEFORE_RECOVER; }
 
@@ -382,6 +416,27 @@ static bool applyStreamGeometry() {
                 resolution[streamFramesize()].height, g_stream.zoom,
                 g_zoomOk ? "" : " (zoom niedostępny)");
   return g_cameraOk;
+}
+
+// The watchdog for a grab that never comes back. A blocked grab holds g_camGate
+// and with it the whole camera, so this is the last line of defence: it cannot
+// free the driver without tripping a kernel assert, so it restarts the board,
+// which brings the camera back with the crop switched off.
+static void cameraWatchdogTask(void *) {
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(500));
+    const uint32_t since = g_grabSince;
+    if (since == 0 || millis() - since < CAM_GRAB_TIMEOUT_MS || g_otaActive) continue;
+    // esp_camera_deinit() here would trip a FreeRTOS assert: a task is blocked
+    // inside the driver, and removing a task from an event list in that state is
+    // exactly what the kernel refuses to do (xTaskRemoveFromEventList). A reboot
+    // is the only recovery that is known to bring the camera back.
+    Serial.println("Kamera: pobranie klatki wisi — restartuję kamerę");
+    g_grabSince = 0;
+    g_zoomBroken = true;
+    delay(100);
+    ESP.restart();
+  }
 }
 
 // ---------------------------------------------------------------- microphone
@@ -571,7 +626,11 @@ static void handleSettings() {
     }
   }
   if (pagesServer.hasArg("zoom")) {
-    const int value = constrain(pagesServer.arg("zoom").toInt(), 1, CAM_ZOOM_MAX);
+    int value = constrain(pagesServer.arg("zoom").toInt(), 1, CAM_ZOOM_MAX);
+    // The crop once wedged this sensor (or is switched off for it), so the only
+    // honest answer is 1x: the panel greys the buttons and says why instead of
+    // freezing the picture.
+    if (value > 1 && (!CAM_ZOOM_ALLOWED || g_zoomBroken)) value = 1;
     if (value != g_stream.zoom) {
       g_stream.zoom = value;
       geometry = true;
@@ -579,7 +638,13 @@ static void handleSettings() {
   }
 
   if (touched) applyView();
-  if (geometry) applyStreamGeometry();
+  if (geometry) {
+    // The change is applied and answered at once; whether it really produced
+    // pictures is the watchdog's business. Waiting here for a frame that may
+    // never come would hold the panel's request open for half a minute, and the
+    // panel already reads /status once a second.
+    applyStreamGeometry();
+  }
 
   String j = F("{\"preset\":\"");
   j += g_view.preset;
@@ -615,7 +680,7 @@ static void handleSettings() {
 static void handlePreview() {
   bool served = false;
   if (g_camGate != nullptr && xSemaphoreTake(g_camGate, pdMS_TO_TICKS(3000)) == pdTRUE) {
-    camera_fb_t *fb = esp_camera_fb_get();
+    camera_fb_t *fb = camGrab();
     if (fb != nullptr) {
       auto client = pagesServer.client();
       client.setNoDelay(true);
@@ -658,10 +723,10 @@ static void handleCapture() {
     if (startCamera(maxFs, g_stream.zoom)) {
       camera_fb_t *fb = nullptr;
       for (int i = 0; i < 3; i++) {           // let the auto-exposure catch up
-        fb = esp_camera_fb_get();
+        fb = camGrab();
         if (fb != nullptr) esp_camera_fb_return(fb);
       }
-      fb = esp_camera_fb_get();
+      fb = camGrab();
       if (fb != nullptr) {
         jpeg = static_cast<uint8_t *>(heap_caps_malloc(fb->len, MALLOC_CAP_SPIRAM));
         if (jpeg == nullptr) jpeg = static_cast<uint8_t *>(malloc(fb->len));
@@ -771,7 +836,7 @@ static void handleStream() {
     // handing the viewer a frame up to one interval old before the shutter even
     // opened; this way the picture is as fresh as the link allows.
     const uint32_t capStart = micros();
-    camera_fb_t *fb = esp_camera_fb_get();
+    camera_fb_t *fb = camGrab();
     const uint32_t capEnd = micros();
     if (fb == nullptr) {
       xSemaphoreGive(g_camGate);
@@ -1152,6 +1217,9 @@ void setup() {
 
   xTaskCreatePinnedToCore(streamTask, "stream", 8192, nullptr, 2, nullptr, 1);
   xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 2, nullptr, 0);
+  // A camera whose grab hangs takes the whole picture with it, so one task only
+  // watches the clock on the current grab.
+  xTaskCreatePinnedToCore(cameraWatchdogTask, "camdog", 3072, nullptr, 1, nullptr, 0);
   startOta();
 
   Serial.println("Gotowe: / , /status , /capture na porcie 80, /stream na 81, /audio.wav na 82");}

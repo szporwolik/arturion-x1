@@ -36,12 +36,20 @@ Two more arguments decide what the picture costs and what it looks at:
 | `zoom` | 1 … 3 | 1 full view, 2 the middle half, 3 the middle third |
 
 Neither is done in software on the ESP32. `size` reopens the sensor at another
-framesize; `zoom` moves the sensor's own readout window into the middle of the
-array (registers 0x3800–0x3812, read back from the driver first so binned and
-unbinned modes both work) and asks for the same number of output pixels, so a
-zoomed picture is a genuine crop **and costs exactly the same bandwidth**. If the
-sensor ever refuses the crop, `zoomOk` turns false in `/status` and the panel
-greys the zoom buttons out rather than pretending.
+framesize; `zoom` was meant to move the sensor's own readout window into the
+middle of the array (registers 0x3800–0x3812, read back from the driver first so
+binned and unbinned modes both work) and ask for the same number of output
+pixels, so a zoomed picture is a genuine crop **and costs exactly the same
+bandwidth**.
+
+**On the OV3660 in this board that crop does not survive**: the window is
+accepted, the stream runs for a few seconds and then the driver blocks for ever
+inside `esp_camera_fb_get()`, freezing the picture and every other camera
+endpoint (measured 2026-12-02 — the details are in `docs/firmware-core.md`).
+Freeing it needs a driver teardown while a task is blocked there, which reboots
+the board. So `CAM_ZOOM_ALLOWED` is 0: the firmware reports `zoom: 1` and
+`zoomOk: false`, the panel greys the three zoom chips and says why, and the
+crop code stays behind the flag for a sensor revision that can take it.
 
 Both mean tearing the camera down and starting it again, because the driver
 sizes its frame buffers for the framesize it was opened with. A rebuild takes a

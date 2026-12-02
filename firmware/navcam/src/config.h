@@ -8,7 +8,7 @@
 
 #pragma once
 
-#define NAVCAM_FW_VERSION "0.1.16"
+#define NAVCAM_FW_VERSION "0.1.17"
 
 // --------------------------------------------------------------------- camera
 // The OV2640/OV3660 on the Sense expansion board, wired to fixed GPIOs.
@@ -54,6 +54,16 @@
 // bandwidth nor processor time here.
 #define CAM_ZOOM_MAX 3
 
+// Whether the sensor survives that crop. On the OV3660 in the XIAO Sense
+// expansion board it does not: set_res_raw() accepts the window, the stream runs
+// for a couple of seconds and then esp_camera_fb_get() blocks inside the driver
+// for ever — the picture freezes while /status still answers. Recovering needs
+// esp_camera_deinit() while a task is blocked in it, which trips a FreeRTOS
+// assert (xTaskRemoveFromEventList) and reboots the board. Measured on the
+// hardware, 2026-12-02. So the crop stays off and the panel is told zoomOk:false;
+// the chips grey out and say why instead of freezing the video.
+#define CAM_ZOOM_ALLOWED 0
+
 // ---------------------------------------------------------------- microphone
 // Two PDM microphones on the expansion board.
 #define MIC_PDM_CLK_GPIO   42
@@ -88,3 +98,7 @@
 // board reboots rather than sit there blind.
 #define CAM_FAILS_BEFORE_RECOVER   40   // ~ half a second of failed frames
 #define CAM_RECOVERIES_BEFORE_REBOOT 3
+// How long a frame grab may stay in flight before the watchdog decides the
+// driver is wedged. A healthy grab at QVGA takes a few milliseconds; the number
+// is generous so a slow full-resolution still is never mistaken for a freeze.
+#define CAM_GRAB_TIMEOUT_MS        3000

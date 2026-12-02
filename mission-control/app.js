@@ -1439,6 +1439,16 @@ function applyCamTelemetry(st) {
   if (zoomOk !== state.camZoomOk) {
     state.camZoomOk = zoomOk;
     renderCamView();
+    // Greyed buttons with no explanation are just a mystery, so the camera
+    // giving up on cropping says so once, out loud.
+    if (!zoomOk) log(t('log.zoomOff'), 'warn');
+  }
+  // The camera is the truth about its own window: after a crop it could not
+  // survive it falls back to 1x by itself, and the chips have to follow.
+  const camZoom = Number(st.zoom);
+  if (Number.isFinite(camZoom) && camZoom > 0 && camZoom !== state.camView.zoom) {
+    state.camView = { ...state.camView, zoom: camZoom };
+    renderCamView();
   }
 
   if (els.camTeleChip) {
