@@ -1,12 +1,15 @@
-"""Bundle ../../mission-control into one minified, gzipped index.html.
+"""Bundle ../../mission-control into one minified, gzipped index.html.gz.
 
 The Arduino WebServer closes the connection after every response and handles
 one client at a time, so a page that requests six separate assets makes the
 browser open six parallel connections and some responses get truncated.
 Bundling CSS and JS into the HTML removes that problem and shrinks the image.
 
-Writes data/index.html and data/index.html.gz. The generated data/ directory is
-gitignored; sources in mission-control/ stay split for local development.
+Only the gzipped file is written: every browser sends `Accept-Encoding: gzip`,
+the plain copy is 218 kB of LittleFS that would never be served, and that space
+is what POST /api/panel needs to hold a new bundle beside the running one while
+it uploads. The data/ directory is gitignored; sources in mission-control/ stay
+split for local development.
 
 Minification uses rjsmin/rcssmin when available (pip install rjsmin rcssmin).
 """
@@ -84,7 +87,6 @@ if dst.exists():
 dst.mkdir(parents=True)
 
 data = html.encode("utf-8")
-(dst / "index.html").write_bytes(data)
 with open(dst / "index.html.gz", "wb") as fh:
     with gzip.GzipFile(filename="", mode="wb", fileobj=fh, mtime=0) as gz:
         gz.write(data)

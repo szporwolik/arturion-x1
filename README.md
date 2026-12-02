@@ -219,6 +219,25 @@ always fall back to the previous one; the camera reports the slot it is running
 in `/status` (`"ota":"app0"` or `"app1"`), which flips on every update. Leave the
 password out of `secrets.h` and the listener never starts.
 
+`espota` carries the application only, so a panel-only change used to mean a
+cable. It does not any more: `POST /api/panel` takes the gzipped bundle, with the
+same password in a header, writes it beside the running one and swaps it in only
+once the whole file has arrived and looks like gzip:
+
+```powershell
+cd firmware/core
+pio run -e core -t buildfs        # data/index.html.gz
+curl -X POST --data-binary "@data/index.html.gz" `
+     -H "Content-Type: application/octet-stream" `
+     -H "X-Ota-Password: the password from secrets.h" `
+     http://arturion-x1.local/api/panel
+```
+
+It answers `{"ok":true,"bytes":61578,"free":315392}` and reboots; measured on the
+board, the new panel was on the air 8 s after the request. A wrong password is a
+`403` that writes nothing and restarts nothing, and an interrupted upload leaves
+the old panel running.
+
 Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/navcam/README.md).
 
 ## Development roadmap

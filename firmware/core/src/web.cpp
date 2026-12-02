@@ -7,6 +7,7 @@
 
 #include "config.h"
 #include "net_wifi.h"
+#include "secrets.h"
 
 namespace {
 
@@ -15,6 +16,20 @@ namespace {
 const char* const kConfigPath = "/config.json";
 const size_t kConfigMaxBytes = 2048;
 const uint32_t kSnapshotMaxBytes = 900UL * 1024UL;
+
+// The panel is a file in LittleFS, and ArduinoOTA only carries the application,
+// so the picture-less case - a rover on its wheels with no cable - could not be
+// given a new panel at all. POST /api/panel takes the gzipped bundle with the
+// OTA password in a header, writes it beside the running one and swaps it in
+// only after the whole file has arrived and starts with the gzip magic. A
+// half-uploaded panel would otherwise be served to the next browser.
+const char* const kPanelPath = "/index.html.gz";
+const char* const kPanelTempPath = "/panel.new";
+const char* const kPanelPlainPath = "/index.html";
+const char* const kPanelPasswordHeader = "X-Ota-Password";
+const size_t kPanelMinBytes = 8UL * 1024UL;
+const size_t kPanelMaxBytes = 240UL * 1024UL;
+const uint32_t kPanelRestartDelayMs = 800;
 
 const char* modeName() {
   const WifiStatus& net = wifiStatus();
@@ -55,14 +70,18 @@ WebController::WebController(Drive& drive) : drive_(drive) {}
 
 void WebController::begin() {
   // WebServer in Arduino-ESP32 3.x only collects the headers it is told about,
-  // so Accept-Encoding has to be requested explicitly before we can honour it.
-  static const char* kCollectedHeaders[] = {"Accept-Encoding"};
-  http_.collectHeaders(kCollectedHeaders, 1);
+  // so Accept-Encoding has to be requested explicitly before we can honour it,
+  // and the panel upload needs the password and the declared length.
+  static const char* kCollectedHeaders[] = {
+      "Accept-Encoding", kPanelPasswordHeader, "Content-Length"};
+  http_.collectHeaders(kCollectedHeaders, 3);
 
   http_.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
   http_.on("/api/config", HTTP_GET, [this]() { handleConfigGet(); });
   http_.on("/api/config", HTTP_POST, [this]() { handleConfigPost(); });
   http_.on("/api/snapshot", HTTP_GET, [this]() { handleSnapshot(); });
+  http_.on("/api/panel", HTTP_POST, [this]() { handlePanelDone(); },
+           [this]() { handlePanelUpload(); });
   http_.onNotFound([this]() { handleStatic(); });
   http_.begin();
 
@@ -79,6 +98,14 @@ void WebController::loop() {
   http_.handleClient();
   ws_.loop();
   updateDrive();
+
+  // A replaced panel is only picked up by a boot (LittleFS caches handles), and
+  // the reply has to leave the socket first, so the restart is scheduled.
+  if (panelRestartMs_ && millis() >= panelRestartMs_) {
+    Serial.println("[panel] restarting for the new bundle");
+    delay(50);
+    ESP.restart();
+  }
 
   if (armed_ && millis() - lastDriveMs_ > COMMAND_TIMEOUT_MS) {
     stopAll("command timeout");
@@ -285,6 +312,149 @@ void WebController::handleSnapshot() {
   // The relay blocks the main loop, so give the command watchdog the blocked
   // time back: a photo must not look like a stale drive command.
   lastDriveMs_ += millis() - started;
+}
+
+// One chunk of POST /api/panel. The password has to be right before a single
+// byte is written, so a stranger cannot fill the filesystem by guessing.
+//
+// This WebServer calls a handler's upload function for a raw body as well as
+// for multipart, and tells the two apart with hasRaw()/hasUpload(); the state
+// enums differ, so both are folded into the same four steps here.
+void WebController::handlePanelUpload() {
+  enum class Step { Start, Write, End, Abort };
+
+  Step step = Step::Abort;
+  const uint8_t* chunk = nullptr;
+  size_t chunkSize = 0;
+
+  if (http_.hasRaw()) {
+    HTTPRaw& raw = http_.raw();
+    chunk = raw.buf;
+    chunkSize = raw.currentSize;
+    step = raw.status == RAW_START    ? Step::Start
+           : raw.status == RAW_WRITE  ? Step::Write
+           : raw.status == RAW_END    ? Step::End
+                                      : Step::Abort;
+  } else if (http_.hasUpload()) {
+    HTTPUpload& up = http_.upload();
+    chunk = up.buf;
+    chunkSize = up.currentSize;
+    step = up.status == UPLOAD_FILE_START   ? Step::Start
+           : up.status == UPLOAD_FILE_WRITE ? Step::Write
+           : up.status == UPLOAD_FILE_END   ? Step::End
+                                            : Step::Abort;
+  } else {
+    return;
+  }
+
+  if (step == Step::Start) {
+    panelUploadOk_ = false;
+    panelUploadBytes_ = 0;
+    if (strlen(OTA_PASSWORD) == 0 ||
+        http_.header(kPanelPasswordHeader) != OTA_PASSWORD) {
+      Serial.println("[panel] refused: bad password");
+      return;
+    }
+    // Refuse before touching the disk when there is no room for the new bundle
+    // beside the running one: the plain, uncompressed copy is dropped for it if
+    // that is what makes the difference.
+    const size_t free = LittleFS.totalBytes() - LittleFS.usedBytes();
+    const long declared = http_.header("Content-Length").toInt();
+    const size_t need =
+        (declared > 0 ? static_cast<size_t>(declared) : kPanelMaxBytes) + 8UL * 1024UL;
+    size_t plainSize = 0;
+    if (LittleFS.exists(kPanelPlainPath)) {
+      File plain = LittleFS.open(kPanelPlainPath, "r");
+      if (plain) {
+        plainSize = plain.size();
+        plain.close();
+      }
+    }
+    if (free < need && free + plainSize < need) {
+      Serial.printf("[panel] refused: %u B free, %u B needed\n",
+                    static_cast<unsigned>(free), static_cast<unsigned>(need));
+      return;
+    }
+    if (free < need) {
+      Serial.println("[panel] dropping the plain panel copy to make room");
+      LittleFS.remove(kPanelPlainPath);
+    }
+    if (LittleFS.exists(kPanelTempPath)) LittleFS.remove(kPanelTempPath);
+    panelFile_ = LittleFS.open(kPanelTempPath, "w");
+    if (!panelFile_) {
+      Serial.println("[panel] refused: cannot open the temporary file");
+      return;
+    }
+    panelUploadOk_ = true;
+    Serial.printf("[panel] upload started, %ld declared\n", declared);
+  }
+
+  if (!panelUploadOk_) return;
+
+  if (step == Step::Write && chunkSize > 0) {
+    if (panelUploadBytes_ + chunkSize > kPanelMaxBytes) {
+      Serial.println("[panel] aborted: bundle too large");
+      panelUploadOk_ = false;
+      panelFile_.close();
+      LittleFS.remove(kPanelTempPath);
+      return;
+    }
+    panelUploadBytes_ += panelFile_.write(chunk, chunkSize);
+    return;
+  }
+
+  if (step == Step::End || step == Step::Abort) {
+    if (panelFile_) panelFile_.close();
+    if (step == Step::Abort) {
+      panelUploadOk_ = false;
+      LittleFS.remove(kPanelTempPath);
+    }
+  }
+}
+
+// The upload is on disk; decide whether it is a panel, and swap it in.
+void WebController::handlePanelDone() {
+  if (!panelUploadOk_) {
+    if (LittleFS.exists(kPanelTempPath)) LittleFS.remove(kPanelTempPath);
+    http_.send(403, "application/json",
+               "{\"ok\":false,\"error\":\"password or size\"}");
+    return;
+  }
+  panelUploadOk_ = false;
+
+  File file = LittleFS.open(kPanelTempPath, "r");
+  const size_t size = file ? file.size() : 0;
+  uint8_t magic[2] = {0, 0};
+  const bool complete = file && size == panelUploadBytes_;
+  if (complete) file.read(magic, 2);
+  if (file) file.close();
+
+  if (!complete || size < kPanelMinBytes || magic[0] != 0x1f || magic[1] != 0x8b) {
+    LittleFS.remove(kPanelTempPath);
+    Serial.printf("[panel] rejected: %u B, gzip %02x%02x\n",
+                  static_cast<unsigned>(size), magic[0], magic[1]);
+    http_.send(400, "application/json",
+               "{\"ok\":false,\"error\":\"not a complete gzipped panel\"}");
+    return;
+  }
+
+  LittleFS.remove(kPanelPath);
+  if (!LittleFS.rename(kPanelTempPath, kPanelPath)) {
+    http_.send(500, "application/json", "{\"ok\":false,\"error\":\"rename\"}");
+    return;
+  }
+  // A stale plain copy would be served to any client without gzip, and it also
+  // costs the space the next upload needs.
+  if (LittleFS.exists(kPanelPlainPath)) LittleFS.remove(kPanelPlainPath);
+
+  char reply[96];
+  snprintf(reply, sizeof(reply),
+           "{\"ok\":true,\"bytes\":%u,\"free\":%u}", static_cast<unsigned>(size),
+           static_cast<unsigned>(LittleFS.totalBytes() - LittleFS.usedBytes()));
+  http_.send(200, "application/json", reply);
+  Serial.printf("[panel] replaced with %u B, restarting\n", static_cast<unsigned>(size));
+  panelRestartMs_ = millis() + kPanelRestartDelayMs;
+  if (!panelRestartMs_) panelRestartMs_ = 1;
 }
 
 String WebController::mimeFor(const String& path) const {

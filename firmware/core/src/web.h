@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <FS.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 
@@ -31,6 +32,8 @@ class WebController {
   void handleConfigGet();
   void handleConfigPost();
   void handleSnapshot();
+  void handlePanelUpload();
+  void handlePanelDone();
   void onWsEvent(uint8_t client, WStype_t type, uint8_t* payload, size_t length);
   void handleCommand(uint8_t client, const char* type, JsonVariantConst doc);
   void broadcastTelemetry();
@@ -83,4 +86,11 @@ class WebController {
   bool lightFront_ = false;
   bool lightRear_ = false;
   bool lightBeacon_ = false;
+
+  // POST /api/panel: the file is written as it arrives and only swapped in once
+  // it is whole, so these live across the chunks of one upload.
+  fs::File panelFile_;
+  bool panelUploadOk_ = false;
+  size_t panelUploadBytes_ = 0;
+  uint32_t panelRestartMs_ = 0;
 };

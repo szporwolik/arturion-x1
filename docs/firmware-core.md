@@ -43,8 +43,31 @@ so a failed upload leaves a working rover. An upload cuts the drive immediately
 (`onStart` stops the motors and drops the driver into standby) and the panel
 reconnects by itself after the reboot.
 
+`espota` carries the application only, and the panel is a file in LittleFS, so a
+panel-only change used to mean a cable. `POST /api/panel` closes that gap: it
+takes the gzipped bundle as a raw body with the OTA password in a header, writes
+it beside the running one and swaps it in only when the whole file has arrived
+and starts with the gzip magic, then reboots:
+
+```powershell
+cd firmware/core
+pio run -e core -t buildfs                                           # data/index.html.gz
+curl -X POST --data-binary "@data/index.html.gz" `
+     -H "Content-Type: application/octet-stream" `
+     -H "X-Ota-Password: the password from secrets.h" `
+     http://arturion-x1.local/api/panel
+```
+
+It answers `{"ok":true,"bytes":61578,"free":315392}` and restarts half a second
+later; a wrong password or a bundle that is not gzip gets `403`/`400` and leaves
+the running panel untouched. Measured on the board (2026-12-02): 61 578 bytes in
+one request, panel replaced, board back with 0.1.19, `identity` requests then
+404 because the plain copy is gone — a browser always sends
+`Accept-Encoding: gzip`, and it was 218 kB of LittleFS that the next upload
+needs. The build now ships only the gzipped bundle for the same reason.
+
 The very first update still goes through the cable, and so does any change to
-`partitions_arturion.csv` or to LittleFS. When flashing by hand with `esptool`,
+`partitions_arturion.csv`. When flashing by hand with `esptool`,
 write `boot_app0.bin` too — it resets the OTA selector, otherwise the board
 keeps booting the slot an earlier over-the-air update filled:
 
@@ -68,7 +91,9 @@ default 1.25 MB application slot was already 84% full:
 | littlefs | 0x390000 | 384 KB | Web panel, future mission logs |
 | coredump | 0x3F0000 | 64 KB | Crash dump |
 
-Flashing this table once is required; afterwards the cable is only needed for LittleFS or a table change - the firmware itself goes over Wi-Fi.
+Flashing this table once is required; afterwards the cable is only needed for a
+table change - the firmware goes over Wi-Fi with `espota` and the panel goes over
+Wi-Fi with `POST /api/panel`.
 
 ### Web asset pipeline
 
@@ -76,13 +101,15 @@ Flashing this table once is required; afterwards the cable is only needed for Li
 
 1. reads `mission-control/index.html`, `styles.css`, `i18n.js` and `app.js`,
 2. minifies CSS/JS and inlines them, plus the favicon as a data URI,
-3. writes a single `data/index.html` and its gzip copy.
+3. writes a single gzipped `data/index.html.gz`.
 
 One request instead of six matters because the Arduino `WebServer` handles one
 client at a time and closes the connection after every response; parallel asset
-requests occasionally came back truncated. Final size: 171 kB minified, 47 kB
-gzipped. The panel is served with `Content-Encoding: gzip` when the browser
-accepts it and falls back to the plain file otherwise.
+requests occasionally came back truncated. Final size: 219 kB minified, 60 kB
+gzipped. Only the gzipped file is stored: every browser accepts it, and the plain
+copy was 218 kB of a 384 kB filesystem that `POST /api/panel` needs to hold a new
+bundle beside the running one. A client that does not send `Accept-Encoding: gzip`
+(e.g. `curl` without `--compressed`) gets `404`.
 
 Sources stay split in `mission-control/` for local development: open
 `mission-control/index.html` over any static server and it loads the three files
@@ -794,6 +821,31 @@ Payload written by the panel:
 
 `cam.snapshot` and `cam.audio` are optional; the panel derives the snapshot
 address from the stream origin plus `/capture` when the field is empty.
+
+## Panel upload
+
+`POST /api/panel` replaces the panel bundle in LittleFS without a cable. The
+body is the gzipped `index.html.gz` exactly as `pio run -e core -t buildfs`
+writes it, and the `X-Ota-Password` header must equal `OTA_PASSWORD` from
+`secrets.h` — the check runs before a single byte reaches the disk, so a stranger
+cannot fill the filesystem by guessing.
+
+- The file is written to `/panel.new` as it arrives (1436-byte chunks) and is
+  capped at 240 kB; an upload that exceeds the cap is dropped, not truncated.
+- It replaces `/index.html.gz` only when it is complete and starts with the gzip
+  magic (`1f 8b`); anything else is deleted and answered with `400`, leaving the
+  running panel alone. A half-written panel would otherwise be served to the next
+  browser.
+- The free space is checked first. The old plain `/index.html` is dropped to make
+  room if that is what makes the difference, and it is removed after a successful
+  swap (the build no longer writes one at all).
+- Answers `{"ok":true,"bytes":61578,"free":315392}` and reboots after 800 ms so
+  the next request gets the new file. `403` means a bad password or no room,
+  `400` means the body was not a complete gzipped panel.
+
+Measured on the board, 2026-12-02: 61 578 bytes accepted in one request, panel
+replaced and 0.1.19 back on the air in 8 s; a wrong password answered `403` with
+`uptime` continuing to climb, so nothing was written and nothing restarted.
 
 ## Snapshot relay
 
