@@ -492,9 +492,14 @@ servers, each in its own task, so a long-lived response never blocks a short one
 The camera itself decides which network it joins: it tries the home network for
 12 s and falls back to the rover's access point with the fixed address
 192.168.4.2. At home it is reached directly by name —
-`http://arturion-x1-navcam.local` — so the panel talks to it at full speed and
+`http://arturion-x1-cam01.local` — so the panel talks to it at full speed and
 the rover never touches the video; in the yard a phone joined to `ARTURION-X1`
 reaches the same camera at 192.168.4.2.
+
+The name is one constant, `NAVCAM_HOSTNAME` in the camera's `src/config.h`, and
+it drives both the DHCP hostname (so a router's client list reads `arturion-x1`
+and `arturion-x1-cam01` side by side rather than a nameless `espressif`) and the
+mDNS name the panel resolves. `/status` echoes it as `"host"`.
 
 **Forwarding through the rover was measured and rejected.** With the camera on
 the rover's access point and the rover piping its ports to the home network, the

@@ -140,7 +140,7 @@ It serves the panel directly:
 
 The camera picks its own network: it tries the home Wi-Fi for 12 seconds and
 falls back to the rover's access point at `192.168.4.2`. At home the panel finds
-it by name (`http://arturion-x1-navcam.local`) and the video never goes through
+it by name (`http://arturion-x1-cam01.local`) and the video never goes through
 the rover; in the yard a phone joined to `ARTURION-X1` reaches the same camera on
 the access point. The rover itself is a station *and* an access point at the same
 time (`sta+ap`), so both ways of driving work without changing anything.

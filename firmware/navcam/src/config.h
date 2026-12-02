@@ -50,6 +50,11 @@
 #define MIC_BLOCK_SAMPLES  256     // 16 ms per block
 
 // ------------------------------------------------------------------- network
+// The name this camera answers to. It follows the rover's own name
+// (arturion-x1) plus the camera number the panel shows in the HUD, so a router
+// client list reads as one family: arturion-x1, arturion-x1-cam01.
+#define NAVCAM_HOSTNAME "arturion-x1-cam01"
+
 // Three tiny servers: pages, video and sound. The stream has its own port so a
 // long-lived MJPEG response can never block a still or the status page.
 #define PORT_PAGES   80

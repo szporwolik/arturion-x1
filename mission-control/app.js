@@ -232,7 +232,7 @@ const signed = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
 // (no mDNS on this device), the address the camera keeps on the rover's access
 // point is the fallback. Anything typed into the camera settings overrides all
 // of this.
-const CAM_HOST_NAME = 'arturion-x1-navcam.local';
+const CAM_HOST_NAME = 'arturion-x1-cam01.local';
 const CAM_AP_ADDRESS = '192.168.4.2';
 
 function camCandidateUrls() {

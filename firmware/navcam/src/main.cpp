@@ -231,12 +231,18 @@ static void sendText(WebServer &srv, int code, const char *type, const String &b
 
 static void handleIndex() {
   String h;
-  h += F("<!doctype html><meta charset=utf-8><title>ARTURION-X1 navcam</title>");
+  h += F("<!doctype html><meta charset=utf-8><title>ARTURION-X1 ");
+  h += NAVCAM_HOSTNAME;
+  h += F("</title>");
   h += F("<style>body{background:#070a0f;color:#e6edf6;font:14px/1.6 system-ui,sans-serif;margin:0;padding:18px}");
   h += F("code{color:#f0a96e}img{display:block;width:100%;max-width:960px;margin:14px 0;");
   h += F("border:1px solid #1d2a3a;border-radius:8px}#lvl{font-weight:700}</style>");
-  h += F("<h1>ARTURION-X1 navcam</h1><p>");
-  h += F("<b>Strumie&nacute; / stream</b>: <code>http://");
+  h += F("<h1>ARTURION-X1 ");
+  h += NAVCAM_HOSTNAME;
+  h += F("</h1><p>");
+  h += F("<b>Nazwa w sieci / name</b>: <code>http://");
+  h += NAVCAM_HOSTNAME;
+  h += F(".local</code><br><b>Strumie&nacute; / stream</b>: <code>http://");
   h += WiFi.localIP().toString();
   h += F(":");
   h += String(PORT_STREAM);
@@ -259,6 +265,8 @@ static void handleIndex() {
 static void handleStatus() {
   String j = F("{\"fw\":\"");
   j += NAVCAM_FW_VERSION;
+  j += F("\",\"host\":\"");
+  j += NAVCAM_HOSTNAME;
   j += F("\",\"ip\":\"");
   j += WiFi.localIP().toString();
   j += F("\",\"rssi\":");
@@ -576,6 +584,9 @@ static String g_pass;
 static bool joinNetwork() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
+  // The DHCP client announces this name, so the camera shows up in a router's
+  // client list as arturion-x1-cam01 next to the rover's own arturion-x1.
+  WiFi.setHostname(NAVCAM_HOSTNAME);
 
   if (strlen(NAVCAM_HOME_SSID) > 0) {
     Serial.printf("Próbuję domowe Wi-Fi \"%s\"", NAVCAM_HOME_SSID);
@@ -629,7 +640,7 @@ void setup() {
   Serial.begin(115200);
   delay(1200);
   Serial.println();
-  Serial.println("ARTURION-X1 navcam " NAVCAM_FW_VERSION);
+  Serial.println("ARTURION-X1 " NAVCAM_HOSTNAME " " NAVCAM_FW_VERSION);
 
   if (!startCamera()) {
     Serial.println("Kamera nie wystartowała — sprawdź taśmę i złącze B2B.");
@@ -647,9 +658,11 @@ void setup() {
   }
   Serial.print("Adres: http://");
   Serial.println(WiFi.localIP());
+  Serial.print("Nazwa w sieci (DHCP): ");
+  Serial.println(WiFi.getHostname());
 
-  if (MDNS.begin("arturion-x1-navcam")) {
-    Serial.println("mDNS: http://arturion-x1-navcam.local");
+  if (MDNS.begin(NAVCAM_HOSTNAME)) {
+    Serial.printf("mDNS: http://%s.local\n", NAVCAM_HOSTNAME);
   }
 
   pagesServer.on("/", handleIndex);
