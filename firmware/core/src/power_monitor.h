@@ -1,0 +1,78 @@
+#pragma once
+
+#include <Arduino.h>
+#include <ArduinoJson.h>
+
+#include "config.h"
+#include "ina219.h"
+
+// Three current monitors and the overload decisions that follow from them.
+//
+// DRIVE is the two N20 motors, ARM the four manipulator servos, NAVCAM the two
+// camera servos. Each one is an independent circuit behind its own INA219, so
+// each gets its own thresholds, its own alarm and its own reset. Nothing here
+// guesses a safe current: the defaults in config.h are starting points to be
+// calibrated on the bench, and a section only reports protection as active when
+// its device answers and its threshold is above zero.
+class PowerMonitor {
+ public:
+  enum class Section : uint8_t { Drive = 0, Arm = 1, Navcam = 2, Count = 3 };
+
+  struct Limits {
+    uint16_t warnMa = 0;
+    uint16_t tripMa = 0;
+    uint32_t tripMs = POWER_TRIP_MS;
+    uint32_t blankMs = POWER_BLANK_MS;
+    float hysteresis = POWER_HYSTERESIS;
+  };
+
+  struct Alarm {
+    bool active = false;
+    uint16_t peakMa = 0;
+    uint32_t ms = 0;
+    char reason[40] = "";
+  };
+
+  void begin();
+
+  // Polls whichever device is due. Called from the main loop every iteration.
+  void poll(uint32_t nowMs);
+
+  // Called when the drive is armed or a test run starts: the inrush of a motor
+  // starting is not an overload, so the detector ignores this window.
+  void blank(Section section, uint32_t nowMs);
+
+  Ina219& device(Section section);
+  const Ina219& device(Section section) const;
+  Limits& limits(Section section);
+  const Limits& limits(Section section) const;
+  const Alarm& alarm(Section section) const;
+
+  // Feeds the values, evaluates the thresholds and latches alarms. `nowMs` is
+  // the same millis() the readings were taken with.
+  void evaluate(uint32_t nowMs);
+
+  bool protectionActive(Section section, uint32_t nowMs) const;
+  bool driveTripLatched() const { return alarms_[0].active; }
+
+  // Manual resets; false when the section has no device to reset.
+  bool resetAlarm(Section section);
+  bool resetPeak(Section section);
+  bool resetEnergy(Section section);
+  void resetAllPeaks();
+  void resetAllEnergy();
+  void resetAllAlarms();
+
+  static const char* name(Section section);
+  static const char* statusText(const Ina219& device, uint32_t nowMs);
+
+  // Section object for the telemetry frame.
+  void fillJson(JsonObject root, uint32_t nowMs) const;
+
+ private:
+  Ina219 devices_[3];
+  Limits limits_[3];
+  Alarm alarms_[3];
+  uint32_t overSinceMs_[3] = {0, 0, 0};
+  uint32_t blankUntilMs_[3] = {0, 0, 0};
+};

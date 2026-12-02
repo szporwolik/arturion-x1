@@ -66,7 +66,8 @@ bool cameraStillUrl(String& out) {
 
 }  // namespace
 
-WebController::WebController(Drive& drive) : drive_(drive) {}
+WebController::WebController(Drive& drive, PowerMonitor& power)
+    : drive_(drive), power_(power) {}
 
 void WebController::begin() {
   // WebServer in Arduino-ESP32 3.x only collects the headers it is told about,
@@ -109,6 +110,25 @@ void WebController::loop() {
 
   if (armed_ && millis() - lastDriveMs_ > COMMAND_TIMEOUT_MS) {
     stopAll("command timeout");
+  }
+
+  // A latched DRIVE overcurrent is a fault like any other: the bridge goes to
+  // standby (STBY low) and nothing moves again until the operator clears it.
+  if (power_.driveTripLatched() &&
+      (armed_ || testArmed_ || drive_.mode() == DriveMode::Run)) {
+    stopAll("drive overcurrent");
+  }
+
+  // Test mode is hold-to-run: the 300 ms window is the whole guarantee, and the
+  // time limit stops a slider somebody walked away from. Silence zeroes the
+  // motors without latching a fault, because a stopped test is not a failure.
+  if (testArmed_) {
+    if (millis() - testStartMs_ > TEST_TIME_LIMIT_MS) {
+      stopTest("test time limit");
+    } else if (millis() - lastDriveMs_ > COMMAND_TIMEOUT_MS) {
+      testLeft_ = testRight_ = 0.0f;
+      drive_.setTargets(0.0f, 0.0f);
+    }
   }
 
   // A panel that stopped talking (Wi-Fi drop, sleeping laptop, frozen tab)
@@ -158,6 +178,7 @@ void WebController::updateDrive() {
 }
 
 void WebController::stopAll(const char* reason) {
+  stopTest("stop all");
   armed_ = false;
   fault_ = true;
   faultText_ = reason;
@@ -188,10 +209,31 @@ void WebController::handleStatus() {
   doc["rssi"] = wifiStatus().rssi;
   doc["uptime"] = millis() / 1000UL;
   doc["armed"] = armed_;
+  doc["testArmed"] = testArmed_;
   doc["fault"] = fault_ ? faultText_ : "";
   doc["clients"] = static_cast<int>(ws_.connectedClients());
   doc["freeHeap"] = ESP.getFreeHeap();
   doc["wsPort"] = WS_PORT;
+
+  // What is actually on the bus, and whether the three monitors answered. A
+  // scan pokes every address, so it only runs when asked for (?scan=1) or at
+  // boot; the rest of the time this reports the cached list.
+  if (http_.arg("scan") == "1") {
+    uint8_t list[I2cBus::kMaxDevices];
+    i2cBus().scan(list, I2cBus::kMaxDevices);
+  }
+  const uint8_t* cached = nullptr;
+  const uint8_t count = i2cBus().cachedDevices(&cached);
+  JsonObject bus = doc["i2c"].to<JsonObject>();
+  JsonArray found = bus["found"].to<JsonArray>();
+  for (uint8_t i = 0; i < count; i += 1) found.add(cached[i]);
+  bus["list"] = i2cBus().describe();
+  bus["errors"] = i2cBus().failures();
+  bus["timeouts"] = i2cBus().timeouts();
+  bus["drive"] = power_.device(PowerMonitor::Section::Drive).present();
+  bus["arm"] = power_.device(PowerMonitor::Section::Arm).present();
+  bus["navcam"] = power_.device(PowerMonitor::Section::Navcam).present();
+
   String out;
   serializeJson(doc, out);
   http_.sendHeader("Cache-Control", "no-store");
@@ -578,6 +620,161 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
   }
 }
 
+void WebController::handleTestArm(uint8_t client, JsonVariantConst doc) {
+  const bool want = doc["armed"] | false;
+  if (!want) {
+    const bool was = testArmed_;
+    stopTest("disarmed by operator");
+    sendAck(client, was ? "test disarmed" : "test idle");
+    return;
+  }
+  if (fault_) {
+    sendError(client, "fault latched, clear first");
+    return;
+  }
+  // Normal driving gives way rather than being refused: the diagnostic is what
+  // an operator asks for, and one armed mode at a time is the point.
+  if (armed_) {
+    armed_ = false;
+    drive_.stop();
+    drive_.enable(false);
+  }
+  float max = doc["max"] | testMax_;
+  if (!(max > 0.0f)) max = TEST_MAX_PWM_DEFAULT;
+  testMax_ = constrain(max, 0.05f, TEST_MAX_PWM_LIMIT);
+  testArmed_ = true;
+  testLeft_ = testRight_ = 0.0f;
+  testStartMs_ = millis();
+  lastDriveMs_ = millis();
+  drive_.setTargets(0.0f, 0.0f);
+  drive_.setMode(DriveMode::Run);
+  power_.blank(PowerMonitor::Section::Drive, millis());
+  Serial.printf("[test] armed, limit %.0f%%\n", testMax_ * 100.0f);
+  sendAck(client, "test armed");
+}
+
+void WebController::handleTestDrive(uint8_t client, JsonVariantConst doc) {
+  if (!testArmed_) {
+    sendError(client, "test not armed");
+    return;
+  }
+  if (millis() - testStartMs_ > TEST_TIME_LIMIT_MS) {
+    stopTest("test time limit");
+    sendError(client, "test time limit");
+    return;
+  }
+  // The panel sends -1..1 per side; the test ceiling scales it down, so a slider
+  // pushed to the end can never ask for full duty on the first run.
+  const float left = constrain(doc["left"] | 0.0f, -1.0f, 1.0f);
+  const float right = constrain(doc["right"] | 0.0f, -1.0f, 1.0f);
+  testLeft_ = left;
+  testRight_ = right;
+  drive_.setTargets(left * testMax_, right * testMax_);
+  lastDriveMs_ = millis();
+  ++commands_;
+}
+
+void WebController::stopTest(const char* reason) {
+  if (!testArmed_ && testLeft_ == 0.0f && testRight_ == 0.0f) return;
+  const bool was = testArmed_;
+  testArmed_ = false;
+  testLeft_ = testRight_ = 0.0f;
+  drive_.stop();
+  drive_.enable(false);
+  Serial.printf("[test] %s\n", reason);
+  if (!was) return;
+  JsonDocument doc;
+  doc["type"] = "test";
+  doc["armed"] = false;
+  doc["reason"] = reason;
+  String out;
+  serializeJson(doc, out);
+  sendEveryone(out);
+}
+
+void WebController::handlePowerCommand(uint8_t client, JsonVariantConst doc) {
+  const char* sectionName = doc["section"] | "all";
+  const char* what = doc["what"] | "all";
+  const bool allSections = strcmp(sectionName, "all") == 0;
+  PowerMonitor::Section target = PowerMonitor::Section::Drive;
+  if (!allSections) {
+    if (strcmp(sectionName, "drive") == 0) target = PowerMonitor::Section::Drive;
+    else if (strcmp(sectionName, "arm") == 0) target = PowerMonitor::Section::Arm;
+    else if (strcmp(sectionName, "navcam") == 0) target = PowerMonitor::Section::Navcam;
+    else {
+      sendError(client, "unknown power section");
+      return;
+    }
+  }
+
+  const bool doPeak = strcmp(what, "peak") == 0 || strcmp(what, "all") == 0;
+  const bool doEnergy = strcmp(what, "energy") == 0 || strcmp(what, "all") == 0;
+  const bool doAlarm = strcmp(what, "alarm") == 0 || strcmp(what, "all") == 0;
+  if (!doPeak && !doEnergy && !doAlarm) {
+    sendError(client, "unknown power reset");
+    return;
+  }
+
+  auto apply = [&](PowerMonitor::Section section) {
+    if (doPeak) power_.resetPeak(section);
+    if (doEnergy) power_.resetEnergy(section);
+    if (doAlarm) power_.resetAlarm(section);
+  };
+  if (allSections) {
+    for (uint8_t i = 0; i < 3; i += 1) {
+      apply(static_cast<PowerMonitor::Section>(i));
+    }
+  } else {
+    apply(target);
+  }
+  // Clearing a DRIVE alarm also clears the drive fault it latched, otherwise the
+  // rover would stay blocked by a fault nobody can see any more.
+  if (doAlarm && (allSections || target == PowerMonitor::Section::Drive)) {
+    if (fault_ && faultText_ == "drive overcurrent") {
+      fault_ = false;
+      faultText_ = "";
+    }
+  }
+  Serial.printf("[power] reset %s/%s\n", sectionName, what);
+  sendAck(client, "power reset");
+}
+
+void WebController::handleDriveConfig(uint8_t client, JsonVariantConst doc) {
+  if (doc["invertLeft"].is<bool>() || doc["invertRight"].is<bool>()) {
+    drive_.setInverted(doc["invertLeft"] | drive_.leftInverted(),
+                       doc["invertRight"] | drive_.rightInverted());
+  }
+  if (doc["slew"].is<float>()) {
+    const float slew = constrain(doc["slew"] | drive_.slewPerSec(), 0.2f, 20.0f);
+    drive_.setSlewPerSec(slew);
+  }
+  if (doc["max"].is<float>()) {
+    const float max = constrain(doc["max"] | drive_.maxDuty(), 0.05f, DRIVE_MAX_DUTY);
+    drive_.setMaxDuty(max);
+  }
+  // Coast and brake are bridge states the operator may want on purpose (chassis
+  // on the bench, wheels free to turn). Run is never set from here: that is what
+  // arming is for.
+  const char* mode = doc["mode"] | "";
+  if (mode[0]) {
+    if (armed_ || testArmed_) {
+      sendError(client, "disarm first");
+      return;
+    }
+    if (strcmp(mode, "coast") == 0) drive_.setMode(DriveMode::Coast);
+    else if (strcmp(mode, "brake") == 0) drive_.setMode(DriveMode::Brake);
+    else if (strcmp(mode, "standby") == 0) drive_.setMode(DriveMode::Standby);
+    else {
+      sendError(client, "unknown bridge mode");
+      return;
+    }
+  }
+  Serial.printf("[drive] cfg invert=%d/%d slew=%.1f max=%.2f mode=%s\n",
+                drive_.leftInverted() ? 1 : 0, drive_.rightInverted() ? 1 : 0,
+                drive_.slewPerSec(), drive_.maxDuty(), drive_.modeName());
+  sendAck(client, "drive config");
+}
+
 void WebController::handleCommand(uint8_t client, const char* type,
                                   JsonVariantConst doc) {
   const bool isOwner = (client == controlOwner_);
@@ -667,11 +864,14 @@ void WebController::handleCommand(uint8_t client, const char* type,
         sendError(client, "fault latched, clear first");
         return;
       }
+      if (testArmed_) stopTest("normal drive armed");
       armed_ = true;
       drive_.enable(true);
       lastDriveMs_ = millis();
       throttle_ = steer_ = 0.0f;
       drive_.setTargets(0, 0);
+      // Starting a motor is not an overload: ignore the inrush for a moment.
+      power_.blank(PowerMonitor::Section::Drive, millis());
       Serial.println("[ctrl] armed");
     } else {
       armed_ = false;
@@ -685,6 +885,12 @@ void WebController::handleCommand(uint8_t client, const char* type,
   }
 
   if (strcmp(type, "drive") == 0) {
+    if (testArmed_) {
+      // One pair of wheels, one owner: the diagnostic and normal driving never
+      // run at the same time.
+      sendError(client, "test mode active");
+      return;
+    }
     if (!armed_) {
       sendError(client, "not armed");
       return;
@@ -693,7 +899,17 @@ void WebController::handleCommand(uint8_t client, const char* type,
     const float s = constrain(doc["s"] | 0.0f, -1.0f, 1.0f);
     throttle_ = t;
     steer_ = s;
-    drive_.setTargets(constrain(t + s, -1.0f, 1.0f), constrain(t - s, -1.0f, 1.0f));
+    // left = throttle + steering, right = throttle - steering. When the pair
+    // leaves [-1, 1] both are scaled by the same factor, so a hard turn keeps
+    // the ratio between the wheels instead of clamping one and skewing the arc.
+    float left = t + s;
+    float right = t - s;
+    const float peak = fmaxf(fabsf(left), fabsf(right));
+    if (peak > 1.0f) {
+      left /= peak;
+      right /= peak;
+    }
+    drive_.setTargets(left, right);
     lastDriveMs_ = millis();
     lastSeq_ = doc["seq"] | lastSeq_;
     ++commands_;
@@ -704,6 +920,26 @@ void WebController::handleCommand(uint8_t client, const char* type,
     fault_ = false;
     faultText_ = "";
     sendAck(client, "cleared");
+    return;
+  }
+
+  if (strcmp(type, "test_arm") == 0) {
+    handleTestArm(client, doc);
+    return;
+  }
+
+  if (strcmp(type, "test_drive") == 0) {
+    handleTestDrive(client, doc);
+    return;
+  }
+
+  if (strcmp(type, "power") == 0) {
+    handlePowerCommand(client, doc);
+    return;
+  }
+
+  if (strcmp(type, "drive_cfg") == 0) {
+    handleDriveConfig(client, doc);
     return;
   }
 
@@ -845,7 +1081,8 @@ void WebController::broadcastTelemetry() {
   // Four bumpers: front-left, front-right, rear-left, rear-right.
   doc["bump"] = nullptr;
   // Supply voltage needs a divider on an ADC pin; until one is fitted the panel
-  // keeps the Voltage row hidden instead of showing a made-up number.
+  // keeps the Voltage row hidden instead of showing a made-up number. The
+  // per-rail voltages do come from the INA219 monitors once they answer.
   doc["volt"] = nullptr;
 
   JsonArray servos = doc["servos"].to<JsonArray>();
@@ -855,6 +1092,34 @@ void WebController::broadcastTelemetry() {
   lights["front"] = lightFront_;
   lights["rear"] = lightRear_;
   lights["beacon"] = lightBeacon_;
+
+  // Bridge state, so the panel can show what the driver is really doing rather
+  // than what was asked of it.
+  JsonObject bridge = doc["bridge"].to<JsonObject>();
+  bridge["mode"] = drive_.modeName();
+  bridge["bits"] = PWM_RESOLUTION_BITS;
+  bridge["hz"] = PWM_FREQ_HZ;
+  bridge["max"] = drive_.maxDuty();
+  bridge["slew"] = drive_.slewPerSec();
+  bridge["invertLeft"] = drive_.leftInverted();
+  bridge["invertRight"] = drive_.rightInverted();
+  bridge["rawLeft"] = drive_.leftRaw();
+  bridge["rawRight"] = drive_.rightRaw();
+  bridge["dirLeft"] = drive_.leftDirection();
+  bridge["dirRight"] = drive_.rightDirection();
+
+  JsonObject test = doc["test"].to<JsonObject>();
+  test["armed"] = testArmed_;
+  test["max"] = testMax_;
+  test["limitMs"] = TEST_TIME_LIMIT_MS;
+  test["left"] = testLeft_;
+  test["right"] = testRight_;
+  test["ms"] = testArmed_ ? static_cast<uint32_t>(millis() - testStartMs_) : 0;
+
+  // Three current monitors twice a second on top of the 10 Hz frame budget:
+  // about 700 bytes, which is nothing next to the video the browser pulls.
+  JsonObject power = doc["power"].to<JsonObject>();
+  power_.fillJson(power, millis());
 
   String out;
   serializeJson(doc, out);

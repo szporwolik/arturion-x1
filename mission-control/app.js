@@ -78,6 +78,16 @@ const els = {
   debugCopy: el('debug-copy'), debugExport: el('debug-export'), debugClose: el('debug-close'), debugFilter: el('debug-filter'),
   debugTx: el('debug-tx'), debugRx: el('debug-rx'), debugChanges: el('debug-changes'),
   clear: el('btn-clear'),
+  // Power monitoring: three measured circuits and their own controls.
+  powerGrid: el('power-grid'), powerBus: el('power-bus'), powerRange: el('power-range'),
+  powerPause: el('power-pause'), powerAlarm: el('power-alarm'),
+  powerAlarmText: el('power-alarm-text'), powerAlarmReset: el('power-alarm-reset'),
+  // Motor test mode.
+  cardTest: el('card-test'), testState: el('test-state'), testReadout: el('test-readout'),
+  testLeft: el('test-left'), testRight: el('test-right'), testLimit: el('test-limit'),
+  testLeftVal: el('test-left-val'), testRightVal: el('test-right-val'),
+  testLimitVal: el('test-limit-val'),
+  testArmBtn: el('test-arm'), testDisarmBtn: el('test-disarm'), testStopBtn: el('test-stop'),
   camState: el('cam-state'), cam: el('cam'), camCanvas: el('cam-canvas'), camEmpty: el('cam-empty'),
   camFrame: document.querySelector('.frame'),
   camEmptyTitle: el('cam-empty-title'), camSetup: el('cam-setup'),
@@ -654,7 +664,7 @@ const wire = {
 };
 
 // Types that must never be dropped by the outgoing rate limit.
-const WIRE_CRITICAL = new Set(['stop', 'arm', 'claim', 'release', 'clear']);
+const WIRE_CRITICAL = new Set(['stop', 'arm', 'claim', 'release', 'clear', 'test_arm']);
 
 const WIRE_TYPES = {
   hello: 'rover greeting, firmware version',
@@ -668,6 +678,10 @@ const WIRE_TYPES = {
   servo: 'one servo target (future: pid block)',
   pid: 'reserved: per-servo PID gains',
   light: 'lamp states',
+  test_arm: 'arm or disarm the motor test',
+  test_drive: 'hold-to-run motor test setpoint',
+  power: 'reset peaks, energy or a latched overload',
+  drive_cfg: 'inversion, slew, duty ceiling, bridge mode',
   ping: 'keepalive',
   pong: 'keepalive answer',
   ack: 'command accepted',
@@ -1287,6 +1301,8 @@ function applyTelemetry(tm) {
   if (Number.isFinite(Number(tm.control)) && Number(tm.control) >= 0 && !state.claimed) {
     setPassive(true, { name: tm.controlName || '', ip: tm.controlIp || '' });
   }
+  applyPowerTelemetry(tm.power);
+  applyTestTelemetry(tm);
   renderAll();
 }
 
@@ -1669,6 +1685,9 @@ function renderAll() {
   renderStatus();
   renderRover();
   renderTakeover();
+  // The test card follows the link: with no rover there is nothing to arm, and
+  // a slider that looks live but sends nowhere would be a lie.
+  if (els.cardTest) syncTestSliders();
 }
 
 /* --------------------------------------------------------------- deadman */
@@ -3967,6 +3986,556 @@ function startSignalPlot() {
   signalPlot.timer = setInterval(sampleSignal, SIGNAL_SAMPLE_MS);
 }
 
+/* ------------------------------------------------------------ power monitor
+ * Three circuits, three charts. The samples arrive with the telemetry frame
+ * (10 Hz), so the history is a fixed-capacity ring buffer in the browser: the
+ * rover never has to remember a trend, and switching the window is instant.
+ */
+
+const POWER_SECTIONS = [
+  { key: 'drive', colour: '#e07a3f', fill: 'rgba(224, 122, 63, 0.16)' },
+  { key: 'arm', colour: '#5b9bd5', fill: 'rgba(91, 155, 213, 0.16)' },
+  { key: 'navcam', colour: '#4fbf87', fill: 'rgba(79, 191, 135, 0.16)' },
+];
+const POWER_RANGES = [15, 30, 60, 120];
+const POWER_HZ = 10;                 // telemetry frames per second
+const POWER_CAPACITY = 120 * POWER_HZ;
+const POWER_SCALES = [100, 200, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 8000];
+
+const powerView = {
+  rangeSec: 60,
+  paused: false,
+  frozenAt: 0,
+  sample: {},        // key -> [{ t, ma }]
+  ctx: {},           // key -> 2d context
+  cells: {},         // key -> { article, pill, ... }
+  lastData: null,
+  drawing: false,
+};
+
+function powerCells() {
+  if (Object.keys(powerView.cells).length) return powerView.cells;
+  for (const section of POWER_SECTIONS) {
+    const article = els.powerGrid
+      ? els.powerGrid.querySelector(`[data-power="${section.key}"]`)
+      : null;
+    if (!article) continue;
+    powerView.cells[section.key] = {
+      article,
+      pill: article.querySelector('[data-power-pill]'),
+      ma: article.querySelector('[data-power-ma]'),
+      mv: article.querySelector('[data-power-mv]'),
+      mw: article.querySelector('[data-power-mw]'),
+      peak: article.querySelector('[data-power-peak]'),
+      wh: article.querySelector('[data-power-wh]'),
+      mah: article.querySelector('[data-power-mah]'),
+      limit: article.querySelector('[data-power-limit]'),
+      caption: article.querySelector('[data-power-caption]'),
+      canvas: article.querySelector('[data-power-canvas]'),
+      peakBtn: article.querySelector('[data-power-peak-reset]'),
+      energyBtn: article.querySelector('[data-power-energy-reset]'),
+    };
+    powerView.sample[section.key] = [];
+  }
+  return powerView.cells;
+}
+
+function formatMa(value) {
+  const v = Number(value);
+  if (!Number.isFinite(v)) return '—';
+  return Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(2)} A` : `${Math.round(v)} mA`;
+}
+
+function formatWatts(value) {
+  const v = Number(value);
+  if (!Number.isFinite(v)) return '—';
+  return v >= 1000 ? `${(v / 1000).toFixed(2)} W` : `${Math.round(v)} mW`;
+}
+
+// Rounds the top of the chart up to a value a person reads without thinking:
+// a scale that ends at 1379 mA is harder to judge than one that ends at 1500.
+function powerScale(maxMa) {
+  const wanted = Math.max(100, Number(maxMa) || 0);
+  return POWER_SCALES.find((step) => step >= wanted) || 8000;
+}
+
+function pushPowerSample(key, ma) {
+  const history = powerView.sample[key];
+  if (!history) return;
+  const now = Date.now() / 1000;
+  history.push({ t: now, ma: Number.isFinite(ma) ? ma : null });
+  // Keep one extra window so switching to a longer range still has data.
+  const keep = POWER_CAPACITY;
+  if (history.length > keep) history.splice(0, history.length - keep);
+}
+
+function powerStatusKey(section) {
+  if (!section) return 'offline';
+  if (section.alarm && section.alarm.active) return 'overload';
+  const status = String(section.status || 'offline');
+  if (status === 'ok') return 'ok';
+  if (status === 'stale') return 'stale';
+  return 'offline';
+}
+
+function applyPowerTelemetry(power) {
+  const cells = powerCells();
+  powerView.lastData = power || null;
+  if (!power) return;
+
+  let present = 0;
+  for (const section of POWER_SECTIONS) {
+    const data = power[section.key] || {};
+    const cell = cells[section.key];
+    const kind = powerStatusKey(data);
+    if (data.present) present += 1;
+    if (!cell) continue;
+
+    if (!powerView.paused) pushPowerSample(section.key, data.ma);
+
+    cell.article.dataset.status = kind;
+    if (cell.pill) {
+      cell.pill.textContent = t(`power.state.${kind}`);
+    }
+    if (cell.ma) cell.ma.textContent = kind === 'ok' || kind === 'overload' ? formatMa(data.ma) : '—';
+    if (cell.mv) cell.mv.textContent = Number.isFinite(data.mv) ? `${(data.mv / 1000).toFixed(2)} V` : '—';
+    if (cell.mw) cell.mw.textContent = formatWatts(data.mw);
+    if (cell.peak) cell.peak.textContent = formatMa(data.peakMa);
+    if (cell.wh) cell.wh.textContent = Number.isFinite(data.wh) ? `${data.wh.toFixed(3)} Wh` : '—';
+    if (cell.mah) cell.mah.textContent = Number.isFinite(data.mah) ? `${data.mah} mAh` : '—';
+
+    const trip = Number(data.limit && data.limit.tripMa) || 0;
+    const active = !!(data.limit && data.limit.active);
+    if (cell.limit) {
+      // The threshold alone leaves the question open: is anything watching it?
+      // The second half of the line answers that, including when it cannot.
+      const threshold = trip > 0 ? t('power.trip', { ma: trip }) : t('power.tripOff');
+      cell.limit.textContent = `${threshold} · ${t(active ? 'power.protectionOn' : 'power.noProtection')}`;
+    }
+    if (cell.caption) {
+      const scale = powerScale(Math.max(trip, ...powerView.sample[section.key].slice(-powerView.rangeSec * POWER_HZ).map((s) => s.ma || 0)));
+      cell.caption.textContent = `${powerView.rangeSec} s · ${t('power.scaleTo', { ma: scale })}`;
+    }
+    const offline = kind === 'offline';
+    if (cell.peakBtn) cell.peakBtn.disabled = offline;
+    if (cell.energyBtn) cell.energyBtn.disabled = offline;
+  }
+
+  if (els.powerBus) {
+    els.powerBus.textContent = `${present}/3 INA219`;
+    els.powerBus.dataset.state = present === 3 ? 'ok' : (present === 0 ? 'bad' : 'warn');
+  }
+
+  const alarmed = POWER_SECTIONS.map((s) => ({ s, a: (power[s.key] || {}).alarm }))
+    .filter((entry) => entry.a && entry.a.active);
+  if (els.powerAlarm) {
+    els.powerAlarm.hidden = alarmed.length === 0;
+    if (alarmed.length && els.powerAlarmText) {
+      els.powerAlarmText.textContent = alarmed
+        .map((entry) => `${t(`power.${entry.s.key}`)}: ${entry.a.reason || ''}`)
+        .join(' · ');
+    }
+  }
+
+  schedulePowerDraw();
+}
+
+function preparePowerCanvas(cell) {
+  if (!cell || !cell.canvas) return null;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const rect = cell.canvas.getBoundingClientRect();
+  const width = Math.max(40, Math.round(rect.width * dpr));
+  const height = Math.max(30, Math.round(rect.height * dpr));
+  if (cell.canvas.width !== width) cell.canvas.width = width;
+  if (cell.canvas.height !== height) cell.canvas.height = height;
+  if (!powerView.ctx[cell.canvas.dataset.key || '']) {
+    // willReadFrequently is not needed here: nothing is read back from these.
+  }
+  const ctx = cell.canvas.getContext('2d');
+  return ctx;
+}
+
+function drawPowerChart(key) {
+  const cell = powerCells()[key];
+  const ctx = preparePowerCanvas(cell);
+  if (!ctx) return;
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (w < 8 || h < 8) return;
+
+  const section = POWER_SECTIONS.find((s) => s.key === key);
+  const data = (powerView.lastData && powerView.lastData[key]) || {};
+  const trip = Number(data.limit && data.limit.tripMa) || 0;
+  const windowSec = powerView.rangeSec;
+  const now = powerView.paused && powerView.frozenAt ? powerView.frozenAt : Date.now() / 1000;
+  const from = now - windowSec;
+
+  const history = powerView.sample[key] || [];
+  const visible = history.filter((sample) => sample.t >= from);
+  let peakInWindow = 0;
+  for (const sample of visible) {
+    if (sample.ma !== null && sample.ma > peakInWindow) peakInWindow = sample.ma;
+  }
+  const scale = powerScale(Math.max(trip, peakInWindow));
+
+  const top = 4;
+  const bottom = h - 4;
+  const yOf = (ma) => bottom - (clamp(ma / scale, 0, 1) * (bottom - top));
+
+  // Grid at a quarter, a half and three quarters: enough to judge a value, few
+  // enough to stay out of the way of a 54 px tall plot.
+  ctx.strokeStyle = 'rgba(120, 140, 160, 0.14)';
+  ctx.lineWidth = 1;
+  for (const part of [0.25, 0.5, 0.75]) {
+    const y = Math.round(top + (bottom - top) * part) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  if (trip > 0 && trip <= scale) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(242, 193, 78, 0.75)';
+    ctx.setLineDash([4, 4]);
+    const y = Math.round(yOf(trip)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (visible.length >= 2) {
+    const xOf = (t) => ((t - from) / windowSec) * w;
+    ctx.beginPath();
+    let open = false;
+    let lastPoint = null;
+    for (const sample of visible) {
+      if (sample.ma === null) {
+        open = false;
+        continue;
+      }
+      const x = xOf(sample.t);
+      const y = yOf(sample.ma);
+      if (!open) {
+        ctx.moveTo(x, y);
+        open = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+      lastPoint = { x, y };
+    }
+    // Area under the line, then the line itself: the fill makes a 20 mA idle
+    // current visible instead of leaving an empty box.
+    if (lastPoint) {
+      ctx.save();
+      ctx.lineTo(lastPoint.x, bottom);
+      ctx.lineTo(xOf(visible.find((s) => s.ma !== null).t), bottom);
+      ctx.closePath();
+      ctx.fillStyle = section.fill;
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.strokeStyle = section.colour;
+    ctx.lineWidth = Math.max(1.2, window.devicePixelRatio > 1 ? 1.8 : 1.4);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    open = false;
+    for (const sample of visible) {
+      if (sample.ma === null) {
+        open = false;
+        continue;
+      }
+      const x = xOf(sample.t);
+      const y = yOf(sample.ma);
+      if (!open) {
+        ctx.moveTo(x, y);
+        open = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    ctx.stroke();
+    if (lastPoint) {
+      ctx.beginPath();
+      ctx.arc(lastPoint.x, lastPoint.y, 2.4, 0, Math.PI * 2);
+      ctx.fillStyle = section.colour;
+      ctx.fill();
+    }
+  }
+
+  // Scale ends, tiny and grey: they are reference, not data.
+  ctx.fillStyle = 'rgba(127, 147, 168, 0.75)';
+  ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'top';
+  ctx.fillText(String(scale), w - 3, 2);
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('0', w - 3, h - 2);
+}
+
+function schedulePowerDraw() {
+  if (powerView.drawing) return;
+  powerView.drawing = true;
+  requestAnimationFrame(() => {
+    powerView.drawing = false;
+    for (const section of POWER_SECTIONS) drawPowerChart(section.key);
+  });
+}
+
+function setPowerRange(seconds) {
+  const value = POWER_RANGES.includes(Number(seconds)) ? Number(seconds) : 60;
+  powerView.rangeSec = value;
+  if (els.powerRange) {
+    for (const chip of els.powerRange.querySelectorAll('[data-range]')) {
+      chip.classList.toggle('on', Number(chip.dataset.range) === value);
+    }
+  }
+  for (const section of POWER_SECTIONS) {
+    const cell = powerCells()[section.key];
+    if (cell && cell.caption) {
+      cell.caption.textContent = `${value} s · ${t('power.scaleTo', { ma: powerScale(0) })}`;
+    }
+  }
+  schedulePowerDraw();
+}
+
+function setPowerPaused(paused) {
+  powerView.paused = paused;
+  powerView.frozenAt = paused ? Date.now() / 1000 : 0;
+  if (els.powerPause) {
+    els.powerPause.classList.toggle('on', paused);
+    els.powerPause.textContent = t(paused ? 'power.resume' : 'power.pause');
+  }
+  schedulePowerDraw();
+}
+
+function setupPower() {
+  const cells = powerCells();
+  if (els.powerRange) {
+    els.powerRange.addEventListener('click', (event) => {
+      const chip = event.target.closest('[data-range]');
+      if (chip) setPowerRange(chip.dataset.range);
+    });
+  }
+  if (els.powerPause) {
+    els.powerPause.addEventListener('click', () => setPowerPaused(!powerView.paused));
+  }
+  if (els.powerAlarmReset) {
+    els.powerAlarmReset.addEventListener('click', () => {
+      send({ type: 'power', section: 'all', what: 'alarm' });
+      log(t('log.powerAlarmCleared'));
+    });
+  }
+  for (const section of POWER_SECTIONS) {
+    const cell = cells[section.key];
+    if (!cell) continue;
+    if (cell.peakBtn) {
+      cell.peakBtn.addEventListener('click', () => {
+        send({ type: 'power', section: section.key, what: 'peak' });
+        log(t('log.powerPeakReset', { section: t(`power.${section.key}`) }));
+      });
+    }
+    if (cell.energyBtn) {
+      cell.energyBtn.addEventListener('click', () => {
+        send({ type: 'power', section: section.key, what: 'energy' });
+        log(t('log.powerEnergyReset', { section: t(`power.${section.key}`) }));
+      });
+    }
+  }
+  setPowerRange(powerView.rangeSec);
+  if (typeof ResizeObserver === 'function' && els.powerGrid) {
+    new ResizeObserver(() => schedulePowerDraw()).observe(els.powerGrid);
+  }
+}
+
+/* ---------------------------------------------------------------- motor test
+ * The diagnostic aims each motor at a duty between -100 % and +100 %, but only
+ * while a slider is held: releasing it sends zero and the rover's own 300 ms
+ * watchdog is the second guarantee. The duty ceiling is applied by the rover,
+ * so a forgotten slider cannot become a full-throttle command on a cable.
+ */
+
+const TEST_SEND_MS = 40;
+const TEST_BURST_MS = 600;   // a keyboard nudge keeps the motor alive this long
+
+const testMode = {
+  armed: false,
+  max: 0.25,
+  limitMs: 10000,
+  startedMs: 0,
+  timer: null,
+  burstUntil: 0,
+  holding: false,
+};
+
+function testMaxFromSlider() {
+  const value = els.testLimit ? Number(els.testLimit.value) : 25;
+  return clamp((Number.isFinite(value) ? value : 25) / 100, 0.1, 0.6);
+}
+
+function testValues() {
+  const left = els.testLeft ? Number(els.testLeft.value) / 100 : 0;
+  const right = els.testRight ? Number(els.testRight.value) / 100 : 0;
+  return {
+    left: clamp(Number.isFinite(left) ? left : 0, -1, 1),
+    right: clamp(Number.isFinite(right) ? right : 0, -1, 1),
+  };
+}
+
+function sendTestCommand() {
+  if (!testMode.armed) return;
+  const { left, right } = testValues();
+  send({ type: 'test_drive', left, right });
+}
+
+function startTestHold() {
+  if (!testMode.armed) return;
+  testMode.holding = true;
+  if (testMode.timer) return;
+  sendTestCommand();
+  testMode.timer = setInterval(() => {
+    if (testMode.holding || Date.now() < testMode.burstUntil) sendTestCommand();
+    else stopTestHold({ sendZero: true });
+  }, TEST_SEND_MS);
+}
+
+function stopTestHold({ sendZero = false } = {}) {
+  testMode.holding = false;
+  testMode.burstUntil = 0;
+  if (testMode.timer) {
+    clearInterval(testMode.timer);
+    testMode.timer = null;
+  }
+  if (sendZero) send({ type: 'test_drive', left: 0, right: 0 });
+  if (els.testLeft) els.testLeft.value = '0';
+  if (els.testRight) els.testRight.value = '0';
+  syncTestSliders();
+}
+
+function syncTestSliders() {
+  const { left, right } = testValues();
+  if (els.testLeftVal) els.testLeftVal.textContent = `${Math.round(left * 100)}%`;
+  if (els.testRightVal) els.testRightVal.textContent = `${Math.round(right * 100)}%`;
+  if (els.testLimitVal) els.testLimitVal.textContent = `${Math.round(testMaxFromSlider() * 100)}%`;
+  if (els.testLeft) els.testLeft.disabled = !testMode.armed;
+  if (els.testRight) els.testRight.disabled = !testMode.armed;
+  if (els.testArmBtn) els.testArmBtn.disabled = testMode.armed || state.status !== 'online';
+  if (els.testDisarmBtn) els.testDisarmBtn.disabled = !testMode.armed;
+}
+
+function applyTestTelemetry(tm) {
+  const test = tm.test || {};
+  const armed = !!test.armed;
+  if (armed !== testMode.armed) {
+    testMode.armed = armed;
+    if (!armed) {
+      testMode.holding = false;
+      testMode.burstUntil = 0;
+      if (testMode.timer) {
+        clearInterval(testMode.timer);
+        testMode.timer = null;
+      }
+      if (els.testLeft) els.testLeft.value = '0';
+      if (els.testRight) els.testRight.value = '0';
+    }
+  }
+  testMode.max = Number(test.max) || testMode.max;
+  testMode.limitMs = Number(test.limitMs) || testMode.limitMs;
+  testMode.startedMs = Number(test.ms) || 0;
+
+  if (els.cardTest) els.cardTest.dataset.live = armed ? 'true' : 'false';
+  if (els.testState) {
+    els.testState.textContent = t(armed ? 'test.armed' : 'test.off');
+    els.testState.dataset.kind = armed ? 'armed' : '';
+  }
+  syncTestSliders();
+
+  if (els.testReadout) {
+    const bridge = tm.bridge || {};
+    const power = tm.power && tm.power.drive ? tm.power.drive : {};
+    if (!armed) {
+      els.testReadout.textContent = t('test.readoutIdle', { mode: bridge.mode || '—' });
+    } else {
+      // Raw duty with the ceiling it is measured against and the percentage a
+      // person reads: "204/1023 (20 %)" says both what was written and what it
+      // means, and the ceiling comes from the rover because it is the chip's.
+      const bits = Number(bridge.bits) || 10;
+      const maxDuty = (1 << bits) - 1;
+      const fmt = (raw) => {
+        const value = Number.isFinite(raw) ? raw : 0;
+        return `${value}/${maxDuty} (${Math.round((value / maxDuty) * 100)}%)`;
+      };
+      els.testReadout.textContent = t('test.readout', {
+        mode: bridge.mode || '—',
+        left: fmt(bridge.rawLeft),
+        right: fmt(bridge.rawRight),
+        ma: Number.isFinite(power.ma) ? formatMa(power.ma) : '—',
+        seconds: (testMode.startedMs / 1000).toFixed(1),
+      });
+    }
+  }
+}
+
+function setupTestMode() {
+  const hold = (slider) => {
+    if (!slider) return;
+    slider.addEventListener('pointerdown', () => startTestHold());
+    slider.addEventListener('pointerup', () => stopTestHold({ sendZero: true }));
+    slider.addEventListener('pointercancel', () => stopTestHold({ sendZero: true }));
+    slider.addEventListener('lossyPointerCapture', () => stopTestHold({ sendZero: true }));
+    slider.addEventListener('input', () => {
+      const { left, right } = testValues();
+      if (els.testLeftVal) els.testLeftVal.textContent = `${Math.round(left * 100)}%`;
+      if (els.testRightVal) els.testRightVal.textContent = `${Math.round(right * 100)}%`;
+      // A keyboard sends no pointer events, so an input nudge keeps the motor
+      // running for a moment and then falls silent.
+      if (!testMode.holding) {
+        testMode.burstUntil = Date.now() + TEST_BURST_MS;
+        startTestHold();
+      }
+    });
+  };
+  hold(els.testLeft);
+  hold(els.testRight);
+  window.addEventListener('blur', () => stopTestHold({ sendZero: true }));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopTestHold({ sendZero: true });
+  });
+
+  if (els.testLimit) {
+    els.testLimit.addEventListener('input', () => syncTestSliders());
+  }
+  if (els.testArmBtn) {
+    els.testArmBtn.addEventListener('click', () => {
+      if (!state.claimed) {
+        log(t('test.notOwner'), 'warn');
+        return;
+      }
+      send({ type: 'test_arm', armed: true, max: testMaxFromSlider() });
+      log(t('log.testArm', { max: Math.round(testMaxFromSlider() * 100) }), 'warn');
+    });
+  }
+  if (els.testDisarmBtn) {
+    els.testDisarmBtn.addEventListener('click', () => {
+      stopTestHold({ sendZero: true });
+      send({ type: 'test_arm', armed: false });
+      log(t('log.testDisarm'));
+    });
+  }
+  if (els.testStopBtn) {
+    els.testStopBtn.addEventListener('click', () => {
+      stopTestHold({ sendZero: true });
+      send({ type: 'stop' });
+      log(t('log.stopSent'), 'bad');
+    });
+  }
+  syncTestSliders();
+}
+
 // The scope canvases are sized in device pixels, so the backing store has to
 // follow layout changes inside the panel (not just window resizes) or the
 // drawn labels end up stretched.
@@ -4967,6 +5536,8 @@ function boot() {
   syncSliders();
   setupCamView();
   setupAudioSettings();
+  setupPower();
+  setupTestMode();
   renderAll();
 
   if (state.camUrl) els.camAddr.value = state.camUrl;

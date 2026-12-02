@@ -2,11 +2,21 @@
 
 #include <Arduino.h>
 
-// Motor driver abstraction for the TB6612FNG.
+#include "config.h"
+
+// TB6612FNG motor driver.
 //
-// Both channels take a normalized command in [-1, 1]. The class ramps duty
-// towards the commanded value so the gearmotors do not receive step changes,
-// and keeps the driver in standby unless explicitly enabled.
+// Both channels take a normalized command in [-1, 1]: positive is forward, and
+// a per-side inversion flips that if the motor is wired the other way round.
+// Duty is ramped towards the command so the gearboxes never see a step, and a
+// side that reverses stops and waits at zero first: flipping the inputs at
+// speed brakes hard through the windings and pulls a current spike.
+//
+// The bridge state is explicit, because "stopped" has three different meanings
+// on this chip: standby (STBY low, outputs high-Z, logic reset), coast
+// (STBY high, both inputs low) and brake (STBY high, both inputs high).
+enum class DriveMode : uint8_t { Standby, Coast, Brake, Run };
+
 class Drive {
  public:
   void begin();
@@ -17,27 +27,60 @@ class Drive {
   // Normalized command per side, positive = forward.
   void setTargets(float left, float right);
 
-  // Immediate zero duty; the ramp starts again from the last known values.
+  // Zero the targets; the ramp brings the duty down.
   void stop();
 
-  // Standby pin; disabling also forces both duties to zero.
-  void enable(bool on);
-  bool enabled() const { return enabled_; }
+  // Zero now, inputs low, back to standby. Used for faults and emergencies.
+  void emergencyStop();
 
-  float leftCommand() const { return targetLeft_; }
-  float rightCommand() const { return targetRight_; }
-  float leftDuty() const { return dutyLeft_; }
-  float rightDuty() const { return dutyRight_; }
+  void setMode(DriveMode mode);
+  DriveMode mode() const { return mode_; }
+  const char* modeName() const;
+  void enable(bool on);
+  bool enabled() const { return mode_ == DriveMode::Run; }
+
+  void setInverted(bool left, bool right);
+  bool leftInverted() const { return invertLeft_; }
+  bool rightInverted() const { return invertRight_; }
+
+  void setMaxDuty(float fraction);
+  float maxDuty() const { return maxDuty_; }
+  void setSlewPerSec(float perSecond);
+  float slewPerSec() const { return slewPerSec_; }
+
+  float leftCommand() const { return left_.target; }
+  float rightCommand() const { return right_.target; }
+  // Signed duty actually applied, -1..1.
+  float leftDuty() const { return left_.duty; }
+  float rightDuty() const { return right_.duty; }
+  // Raw LEDC compare value actually written (0..PWM_MAX_DUTY).
+  uint16_t leftRaw() const { return leftRaw_; }
+  uint16_t rightRaw() const { return rightRaw_; }
+  // -1, 0 or 1: which way the bridge is driving that side right now.
+  int8_t leftDirection() const { return directionOf(left_.duty); }
+  int8_t rightDirection() const { return directionOf(right_.duty); }
 
  private:
-  void applyOutputs();
-  static int8_t signOf(float value);
-  static uint8_t toDuty(float magnitude);
+  struct Side {
+    float target = 0.0f;
+    float duty = 0.0f;
+    bool waitingAtZero = false;
+    uint32_t zeroSinceMs = 0;
+  };
 
-  float targetLeft_ = 0.0f;
-  float targetRight_ = 0.0f;
-  float dutyLeft_ = 0.0f;
-  float dutyRight_ = 0.0f;
-  bool enabled_ = false;
+  void step(Side& side, bool inverted, uint32_t nowMs, float dt);
+  void applyOutputs();
+  static int8_t directionOf(float value);
+  static uint16_t toDuty(float magnitude);
+
+  Side left_;
+  Side right_;
+  DriveMode mode_ = DriveMode::Standby;
+  bool invertLeft_ = false;
+  bool invertRight_ = false;
+  float maxDuty_ = DRIVE_MAX_DUTY;
+  float slewPerSec_ = DRIVE_SLEW_PER_SEC;
+  uint16_t leftRaw_ = 0;
+  uint16_t rightRaw_ = 0;
   uint32_t lastUpdateMs_ = 0;
 };

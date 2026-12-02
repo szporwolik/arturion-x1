@@ -22,7 +22,11 @@ teaches more than a plan that happened to work, and this repository carries both
 
 ## Project status
 
-Early design and hardware procurement. The architecture below describes planned capabilities, not a fully assembled or validated rover.
+The electronics are being assembled on a 90 × 150 mm prototyping board: the
+controller, the motor driver and the three current monitors are wired, and the
+first bench tests of the drive are next. Everything below distinguishes what is
+mounted, what the firmware implements, and what has actually been measured on
+hardware.
 
 ## Planned capabilities
 
@@ -30,6 +34,7 @@ Early design and hardware procurement. The architecture below describes planned 
 - Browser-based mission control with keyboard, touch and compatible gamepad input.
 - Live FPV video from a dedicated ESP32-S3 camera module.
 - Six servo channels: four for a sampling arm and two for camera pan/tilt.
+- Three current-monitored circuits with live charts and overload alarms.
 - Ultrasonic ranging, contact bump sensors, lighting and audible alerts.
 - Local command watchdog and automatic motor stop on communication loss.
 - Modular printed mounts, replaceable gears and interchangeable wheels.
@@ -44,32 +49,157 @@ flowchart TD
   B <-->|WebSocket commands and telemetry| C[ESP32-WROOM-32D Core]
   V[XIAO ESP32-S3 Sense] -->|HTTP MJPEG via rover Wi-Fi| B
   C -. Wi-Fi access point .- V
-  C --> D[TB6612FNG motor driver]
+  C -->|LEDC 20 kHz| D[TB6612FNG motor driver]
   D --> M[Two N20 gearmotors]
+  I1[INA219 0x41] -.measures.- D
+  C -->|I2C| I1
   C --> P[PCA9685 servo controller]
   P --> S[Arm and camera servos]
-  C --> I[Sensors and bump switches]
+  I2[INA219 0x44] -.measures arm servos.- S
+  I3[INA219 0x45] -.measures camera servos.- S
   C --> L[ULN2803A lighting driver]
+  C --> N[Sensors: sonar, bumpers, IMU]
+  C -->|I2C| I2
+  C -->|I2C| I3
 ```
 
-The main ESP32 hosts the web interface and handles real-time control. The camera module produces its own JPEG/MJPEG stream; the browser renders it directly. In standalone access-point mode, camera traffic still traverses the main ESP32's Wi-Fi interface, but the core does not decode or re-encode video.
+The main ESP32 hosts the web interface and handles real-time control. The camera
+module produces its own JPEG/MJPEG stream; the browser renders it directly. In
+standalone access-point mode, camera traffic still traverses the main ESP32's
+Wi-Fi interface, but the core does not decode or re-encode video.
 
 ## Hardware overview
 
-| Subsystem | Planned hardware |
-|---|---|
-| Main controller | ESP32-WROOM-32D development board |
-| Camera | Seeed Studio XIAO ESP32-S3 Sense |
-| Drive | 2 × GA12-N20, 3–6 V, nominal 100 RPM |
-| Motor driver | TB6612FNG dual H-bridge |
-| Servos | 6 × Miuzei metal-gear 9 g, nominal 180° |
-| Servo controller | PCA9685, 16 channels |
-| Lighting driver | ULN2803A |
-| Sensors | HC-SR04, lever microswitches; additional modules for experiments |
-| Power | 5 V USB power bank, nominal 10,000 mAh / 3 A target |
-| Chassis | 400 × 300 × 6 mm plywood |
-| Wheels | Four reused SUNLU spools (~200 mm) or plywood discs (150 × 6 mm) |
-| Transmission | Replaceable printed spur gears; initial 4:1 reduction candidate |
+What is on the board today, what the firmware does with it, and what has been
+proven on real hardware:
+
+| Subsystem | Part | Mounted | Firmware | Tested on hardware |
+|---|---|---|---|---|
+| Main controller | ESP32-WROOM-32D, HW-394, 30-pin, USB-C | yes | yes | yes — boots, joins Wi-Fi, serves the panel |
+| Motor driver | TB6612FNG | yes | yes — 20 kHz LEDC, 10 bit, ramps, modes | no — nothing has turned yet |
+| Current monitor | 3 × INA219, R100 (0.1 Ω) shunt | yes | yes — 20 Hz sampling, peaks, energy | no — readings not yet checked against a meter |
+| Lighting driver | ULN2803A | yes | no — lights are still UI state only | no |
+| Drive motors | 2 × GA12-N20, 100 RPM | yes | yes — differential mix, soft start | no |
+| Servo controller | PCA9685 | planned | no | no |
+| Arm servos | 4 × Miuzei metal-gear 9 g | planned | no | no |
+| Camera servos | 2 × pan/tilt | planned | no | no |
+| Camera | Seeed XIAO ESP32-S3 Sense | yes (mast) | yes (separate firmware) | yes — 18 fps, stills, audio |
+| IMU | MPU6050 | planned | no | no |
+| Distance | HC-SR04 | planned | no — telemetry sends `null` | no |
+| Bumpers | 3 × lever microswitch | planned | no — telemetry sends `null` | no |
+| Buzzer | passive buzzer | planned | no | no |
+| Power | 5 V power bank, nominal 10,000 mAh | yes | — | partly — 5 V rail measured by the INA219s |
+| Chassis | 400 × 300 × 6 mm plywood | no | — | no |
+
+### Power distribution
+
+```mermaid
+flowchart LR
+  PB[Power bank 5 V] --> MB[Distribution block 5 V]
+  MB -->|5 V| CORE[ESP32 core, USB-C]
+  MB -->|5 V via INA219 0x41| TB[TB6612FNG VM]
+  MB -->|5 V via INA219 0x44| ARM[Arm servo rail 5 V]
+  MB -->|5 V via INA219 0x45| CAM[Camera servo rail 5 V]
+  MB -->|5 V| LED[Lighting branch]
+  CORE -->|3.3 V| LOGIC[Logic: TB6612 VCC, PCA9685 VCC, MPU6050]
+  TB --> M1[Left N20]
+  TB --> M2[Right N20]
+  GND[Common ground star] --- PB
+```
+
+- The three servo/light rails are separate branches, each behind its own INA219,
+  so a stuck servo cannot hide inside a total.
+- Motor and servo return currents go to the distribution point, never through
+  the controller board.
+- The PCA9685 runs with VCC 3.3 V and a **separate** servo supply per group; the
+  arm and the camera must not share one V+ rail, or the two current monitors
+  measure the sum of both.
+- Lighting is fed from its own 5 V branch, outside the monitored servo circuits.
+- `STBY` has a 10 kΩ pull-down to ground, so the bridge is inert before the ESP32
+  has even booted.
+
+### ESP32 pinout
+
+| GPIO | Function | Status |
+|---|---|---|
+| 25 | TB6612 PWMA (left, LEDC 20 kHz) | wired |
+| 26 | TB6612 AIN1 | wired |
+| 27 | TB6612 AIN2 | wired |
+| 32 | TB6612 PWMB (right, LEDC 20 kHz) | wired |
+| 18 | TB6612 BIN1 | wired |
+| 19 | TB6612 BIN2 | wired |
+| 23 | TB6612 STBY (10 kΩ pull-down) | wired |
+| 21 | I²C SDA | wired |
+| 22 | I²C SCL | wired |
+| 33 | HC-SR04 TRIG | planned |
+| 34 | HC-SR04 ECHO (input only, needs a divider) | planned |
+| 36 | Bumper 1 (input only, needs a pull-up) | planned |
+| 39 | Bumper 2 (input only, needs a pull-up) | planned |
+| 35 | Bumper 3 (input only, needs a pull-up) | planned |
+| 4 | Buzzer (boot strap behaviour to check) | planned |
+| 14 | SPI SCK | reserve |
+| 13 | SPI MOSI | reserve |
+| 17 | SPI MISO | reserve |
+| 5 | SPI CS (strapping pin) | reserve |
+| 16 | free | — |
+| 1, 3 | UART TX/RX | debug console |
+| 2, 12, 15 | free, strapping pins | reserve |
+
+GPIO 34–39 are input-only and have no internal pull-ups: every switch there
+needs an external resistor. No pin in the table is assigned twice; the pin map
+lives in one place, `firmware/core/include/config.h`.
+
+### I²C bus
+
+100 kHz, 3.3 V logic, `Wire.setTimeOut(12 ms)` so a stuck device cannot stall the
+control loop.
+
+| Device | Address | Purpose | State |
+|---|---|---|---|
+| INA219 DRIVE | 0x41 | both drive motors, through the TB6612 | fitted |
+| INA219 ARM | 0x44 | four arm servos | fitted |
+| INA219 NAVCAM | 0x45 | two camera servos | fitted |
+| PCA9685 | 0x40 | arm, camera and lighting PWM | planned |
+| MPU6050 | 0x68 | orientation | planned |
+
+The addresses match the solder jumpers on the modules; `0x41`, `0x44` and `0x45`
+are read from `config.h` and printed at boot together with a full bus scan. A
+missing device shows up as `offline` in one card and changes nothing else.
+
+### PCA9685 channel map
+
+50 Hz, 12-bit; lighting uses full-on/full-off states.
+
+| Channel | Function | Channel | Function |
+|---|---|---|---|
+| 0 | arm base | 8 | ULN2803 B3 — camera light |
+| 1 | arm shoulder | 9 | ULN2803 B4 — arm light |
+| 2 | arm elbow | 10 | ULN2803 B5 — rear light |
+| 3 | arm gripper | 11 | ULN2803 B6 — side light |
+| 4 | camera pan | 12 | ULN2803 B7 — signal light |
+| 5 | camera tilt | 13 | ULN2803 B8 — auxiliary |
+| 6 | ULN2803 B1 — left headlight | 14 | spare |
+| 7 | ULN2803 B2 — right headlight | 15 | spare |
+
+### First drive on the bench
+
+1. Put the rover on blocks so both wheels turn freely and nothing can drive off
+   the table.
+2. Power the board and open `http://arturion-x1.local/`. Check the boot log on
+   UART 115200: it prints the I²C scan and the three INA219 addresses.
+3. Confirm the panel shows three current cards. Without the monitors it shows
+   `OFFLINE` and no numbers, which is correct.
+4. In **Test napędu** press **Uzbrój test**, leave the limit at 25 %, and hold the
+   left slider at 20 %. The wheel should turn slowly. Release: it must stop
+   within 0.3 s.
+5. Watch the DRIVE current while it turns: a free-running N20 at 25 % duty draws
+   tens of milliamps; a stalled one climbs into the hundreds.
+6. Repeat on the right slider, then try +20 % and −20 % to check direction. If a
+   wheel turns the wrong way, flip it in `drive_cfg` instead of rewiring.
+7. Only when both wheels behave: hold the gamepad deadman (LB) and drive. This is
+   still the bench, still on blocks.
+
+Never test on a surface where the rover can fall, and never leave a test armed.
 
 ## Repository layout
 
@@ -151,6 +281,25 @@ Gamepad mapping, camera addresses and language are stored on the rover, so a new
 device starts fully configured.
 Web assets are minified and gzipped during the build, and the firmware uses a
 custom partition table so the application slot is 1.75 MB instead of 1.25 MB.
+
+### Power monitoring and the motor test
+
+The middle column carries a **Zasilanie** card with three charts — Drive, Arm and
+Camera — each fed by its own INA219 at 0.1 Ω. A card shows the current, the rail
+voltage, the power, the session peak, the charge and the energy, a 60 s trend
+(15/30/60/120 s windows, pause, reset peak, reset energy) and an ONLINE / STALE /
+OFFLINE / OVERLOAD pill. The dashed line on each chart is the overload threshold,
+and a latched alarm is named in red with a clear button. The history lives in the
+browser as a fixed ring buffer, so the rover never keeps a trend and switching the
+window costs nothing; a section with no device shows dashes and never a made-up
+number.
+
+The **Test napędu** card in the left column is the bench diagnostic: two sliders
+from −100 % to +100 %, a 10–60 % duty limit (25 % by default) and arm / disarm /
+STOP. A motor only turns while a slider is held — releasing sends zero, and the
+rover's own 300 ms command watchdog is the second guarantee — and the rover stops
+the test after 10 s regardless. Test mode and normal driving are mutually
+exclusive: arming one disarms the other, on both sides of the link.
 
 Build, flash and protocol details, including the local `secrets.h` setup, are
 documented in [docs/firmware-core.md](docs/firmware-core.md). Opening
@@ -244,18 +393,47 @@ Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/na
 
 ## Development roadmap
 
+- [x] Bring up motor control: 20 kHz LEDC, ramps, bridge modes, failsafes.
+- [x] Three INA219 monitors, live charts and overload alarms.
+- [x] Motor test mode with a duty ceiling and a time limit.
 - [ ] Verify motor stall current, power-bank behavior and actual component masses.
+- [ ] Calibrate the overload thresholds against measured motor and servo currents.
 - [ ] Assemble and test a single wheel, hub, shaft and reduction gearbox.
 - [ ] Build four-wheel rolling chassis and validate steering on a smooth floor.
-- [ ] Bring up motor control, local failsafes and sensors.
-- [ ] Implement web mission control and gamepad compatibility tests.
+- [ ] Add servo control (PCA9685), sensors and lighting.
 - [ ] Integrate camera and measure video latency and control responsiveness.
 - [ ] Build and calibrate the robotic arm and pan/tilt mechanism.
-- [ ] Integrate lighting and telemetry; document the first mission.
+- [ ] Document the first mission.
 
 ## Safety and limitations
 
-This is a low-voltage educational prototype, not a ride-on vehicle or a safety-rated autonomous robot. Keep fingers away from gears and servo linkages. Test with wheels raised, supervise children, limit motor and servo current, and provide a physical means of disconnecting power. Do not rely on video, ultrasonic sensing or a browser connection as the sole safety mechanism.
+This is a low-voltage educational prototype, not a ride-on vehicle or a
+safety-rated autonomous robot. Keep fingers away from gears and servo linkages.
+Test with wheels raised, supervise children, limit motor and servo current, and
+provide a physical means of disconnecting power.
+
+- **The INA219 monitors are software protection only.** They do not replace a
+  fuse or a hardware current limiter, and they cannot see a short that happens
+  between the monitor and the load.
+- **The overload thresholds are guesses until measured.** `POWER_TRIP_DRIVE_MA`
+  2000, `POWER_TRIP_ARM_MA` 2500 and `POWER_TRIP_NAVCAM_MA` 1500 are starting
+  points chosen below the 3.2 A measurement range, not safe values for these
+  motors and servos. The panel says "protection active" only while the device
+  answers, and that only means the detector is running.
+- **3.2 A is where the measurement stops**, not a rating: with a 0.1 Ω shunt and
+  the ±320 mV gain the chip saturates there, and the firmware treats a saturated
+  reading as invalid rather than as a number. At 2 A the shunt alone already
+  dissipates 0.4 W.
+- **A DRIVE overload switches the bridge to standby (STBY low).** ARM and NAVCAM
+  alarms latch and are reported, but nothing physically removes servo power yet:
+  that needs a MOSFET switch per rail, which is not fitted. Switching a servo's
+  PWM off does not disconnect its motor, and cutting its power may drop the arm.
+- **The drive fails safe, not gracefully**: a stale command, a lost control
+  panel, an overload or STOP puts the bridge in standby immediately, so the rover
+  stops rather than coasting to a planned halt.
+- **No encoders**, so speed and distance remain estimates.
+- Control is plain HTTP/WebSocket on a trusted local network. Do not expose the
+  rover to the internet.
 
 ## First mission
 

@@ -3,14 +3,17 @@
 
 #include "config.h"
 #include "drive.h"
+#include "i2c_bus.h"
 #include "net_wifi.h"
 #include "ota.h"
+#include "power_monitor.h"
 #include "web.h"
 
 namespace {
 
 Drive g_drive;
-WebController g_web(g_drive);
+PowerMonitor g_power;
+WebController g_web(g_drive, g_power);
 uint32_t g_lastStatMs = 0;
 uint32_t g_lastWifiMs = 0;
 
@@ -57,6 +60,19 @@ void setup() {
   g_drive.begin();
   mountFilesystem();
 
+  // The bus comes up before anything that could want it, and says out loud what
+  // it found: a module missing from this list is exactly what a dead power
+  // section or a wrong solder-jumper address will look like later.
+  i2cBus().begin();
+  uint8_t devices[I2cBus::kMaxDevices];
+  const uint8_t count = i2cBus().scan(devices, I2cBus::kMaxDevices);
+  Serial.printf("[i2c] sda=%u scl=%u %u Hz, %u device(s):%s\n", PIN_I2C_SDA,
+                PIN_I2C_SCL, I2C_CLOCK_HZ, count, i2cBus().describe().c_str());
+  g_power.begin();
+  Serial.printf("[ina219] drive=0x%02X arm=0x%02X navcam=0x%02X, shunt=%u mOhm\n",
+                INA219_ADDR_DRIVE, INA219_ADDR_ARM, INA219_ADDR_NAVCAM,
+                INA219_SHUNT_MILLI_OHM);
+
   const bool station = wifiBegin(Serial);
   Serial.printf("[wifi] ap=%s sta=%s\n", wifiStatus().apIp.toString().c_str(),
                 station ? wifiStatus().ip.toString().c_str() : "brak routera");
@@ -71,6 +87,7 @@ void setup() {
 }
 
 void loop() {
+  g_power.poll(millis());
   g_web.loop();
   otaLoop();
 

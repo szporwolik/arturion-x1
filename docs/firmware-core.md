@@ -599,6 +599,10 @@ Client to core:
 | `clear` | – | clear a latched fault without arming |
 | `servo` | `id` (0–5), `value` (0–1) | servo target; refused while a fault is latched |
 | `light` | `id` (`front`/`rear`/`beacon`), `on` | light state, stored only for now |
+| `test_arm` | `armed`, `max` (0.05–0.60) | arm/disarm the bench diagnostic; disarms normal driving |
+| `test_drive` | `left`, `right` (-1…1) | hold-to-run setpoint, scaled by the test ceiling; the 300 ms watchdog applies |
+| `power` | `section` (`drive`/`arm`/`navcam`/`all`), `what` (`peak`/`energy`/`alarm`/`all`) | reset a peak, the energy counters or a latched overload |
+| `drive_cfg` | `invertLeft`, `invertRight`, `slew` (0.2–20 /s), `max` (0.05–1), `mode` (`coast`/`brake`/`standby`) | motor polarity, ramp rate, duty ceiling and bridge state; refused while armed |
 | `ping` | `t` | heartbeat and round-trip probe |
 
 **Control changes hands, it is not fought over.** Exactly one panel holds the
@@ -646,7 +650,8 @@ Core to client:
 Telemetry fields: `ms`, `uptime`, `armed`, `fault`, `throttle`, `steer`,
 `left`, `right` (duty, -1..1), `seq`, `cmd`, `rssi`, `mode` (`sta`/`ap`),
 `ip`, `ssid`, `clients`, `control`, `controlName`, `controlIp`, `fw`, `heap`,
-`fs`, `cpu`, `temp`, `volt`, `distance`, `bump`, `servos`, `lights`. Sensor
+`fs`, `cpu`, `temp`, `volt`, `distance`, `bump`, `servos`, `lights`, `bridge`,
+`test` and `power` (see below). Sensor
 values are `null` until
 the hardware exists. `distance` is centimetres or `null`; `bump` is four
 booleans in the order front-left, front-right, rear-left, rear-right, or `null`
@@ -970,12 +975,132 @@ after the panel asks (was 122 ms and 21 kB before the tuning); stills 15–22 kB
 with no failures in 16 back-to-back requests during video + sound; sound at
 real-time 32 kB/s. The link quality dominates everything above: the same code
 measured 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
+## Drive control (TB6612FNG)
+
+The board is wired and the firmware drives it; nothing has turned yet, because
+that needs an operator and a bench.
+
+- **PWM**: LEDC on GPIO 25 and 32, 20 kHz, 10-bit compare (0–1023). 10 bits at
+  20 kHz is the most the peripheral allows from the 80 MHz APB clock, and 20 kHz
+  keeps the motors out of the audible range.
+- **Ramp**: duty moves towards the command at `DRIVE_SLEW_PER_SEC` (3.0 per
+  second), so a full-scale request takes about a third of a second. The same
+  ramp is the soft stop.
+- **Reversal**: a side that is told to turn the other way ramps to zero, holds
+  there for `DRIVE_ZERO_HOLD_MS` (25 ms) and only then ramps the other way.
+  Flipping the H-bridge at speed brakes through the windings and pulls a spike.
+- **Modes** are explicit, because "stopped" has three meanings on this chip:
+
+| Mode | STBY | AIN1/AIN2 | Outputs | When |
+|---|---|---|---|---|
+| `standby` | LOW | low | high-Z, logic reset | after boot, disarm, fault, emergency stop |
+| `coast` | HIGH | low/low | high-Z, wheels free | bench work, pushing the rover by hand |
+| `brake` | HIGH | high/high | windings shorted (short brake) | holding still on a slope, brake test |
+| `run` | HIGH | direction | driven | armed |
+
+- **Differential mix**: `left = throttle + steering`, `right = throttle −
+  steering`, both clamped to [-1, 1]. The panel sends the pair; the rover never
+  sees a "turn left" command.
+- **`drive_cfg`** changes polarity per side (no rewiring when a motor spins the
+  wrong way), the ramp rate, the duty ceiling and the bridge mode. It is refused
+  while the drive or the test is armed, and it is not persisted: after a reboot
+  the values from `config.h` apply again.
+- **Failsafes**: STBY is pulled down by 10 kΩ on the board and driven LOW in
+  `begin()` before the PWM pins are touched; the drive is disarmed at boot; a
+  command older than `COMMAND_TIMEOUT_MS` (300 ms) stops it and latches a fault;
+  losing the control panel, an operator STOP, a DRIVE overcurrent or a control
+  hand-over all put the bridge in standby. Telemetry never refreshes the
+  watchdog — only a `drive`/`test_drive` frame does.
+
+## Current monitoring (INA219)
+
+Three monitors, one per circuit, all with the R100 (0.1 Ω) shunt the breakouts
+carry:
+
+| Section | Address | Load | Trip default |
+|---|---|---:|---:|
+| DRIVE | 0x41 | both N20 motors through the TB6612 | 2000 mA |
+| ARM | 0x44 | four arm servos | 2500 mA |
+| NAVCAM | 0x45 | two camera servos | 1500 mA |
+
+Calibration is `current_lsb = 100 µA` and `calibration = 4096`, with the PGA at
+/8 (±320 mV) and 4-sample averaging on both channels. That gives a 3.2 A window
+and a 2 mW power LSB. **3.2 A is the measurement ceiling, not a rating**; a
+reading pinned at full scale is counted as invalid instead of integrated, and
+0.1 Ω at 2 A already dissipates 0.4 W in the shunt.
+
+- **Sampling**: each device is read every `POWER_SAMPLE_PERIOD_MS` (50 ms, so
+  20 Hz) with four short register reads whose every transfer is bounded by the
+  I²C timeout. Nothing waits for a conversion — the chip converts continuously
+  on its own.
+- **Missing device**: after three failed reads in a row the section is marked
+  offline, its numbers become `null` in telemetry, and a probe is retried every
+  three seconds. A missing INA219 never blocks, restarts or slows anything else;
+  the boot log and `/api/status?scan=1` list what the bus actually contains.
+- **Integrals**: charge (mAh) and energy (Wh) accumulate from current × time,
+  using the measured bus voltage, over intervals no longer than 2 s. The peak is
+  latched until reset, so a spike between two telemetry frames is never lost.
+- **Overload detection** per section: a configurable trip threshold, a 250 ms
+  confirmation time, a 400 ms blanking window after arming (inrush is not a
+  fault), a 10 % release margin and a latched alarm carrying its reason and the
+  peak that caused it. Alarms need an explicit `power`/`alarm` reset; clearing a
+  DRIVE alarm also clears the drive fault it latched. A stale or missing reading
+  never trips an alarm — the status pill already says the number is not live.
+- **DRIVE trip** puts the bridge in standby (`STBY` low) and latches the fault.
+  ARM and NAVCAM trips latch and are reported, but no power switch exists yet.
+
+Telemetry shape, per section, at 10 Hz:
+
+```json
+"power": {
+  "drive": {
+    "status": "ok", "present": true, "valid": true,
+    "mv": 5003, "ma": 412, "mw": 2060, "shunt": 41.2,
+    "peakMa": 1840, "mah": 12.4, "wh": 0.062, "ageMs": 18,
+    "err": 0, "bad": 0, "ovf": 0,
+    "limit": {"warnMa": 1600, "tripMa": 2000, "tripMs": 250,
+              "rangeMa": 3276, "active": true},
+    "alarm": {"active": false, "reason": "", "peakMa": 0, "ms": 0}
+  },
+  "arm": {"...": "same"},
+  "navcam": {"...": "same"},
+  "bus": {"devices": 1200, "errors": 3, "timeouts": 0}
+}
+```
+
+`ma`, `mv`, `mw` and `shunt` are `null` whenever the section is offline or
+stale, so the panel shows a dash instead of a remembered number. `active` on
+`limit` means the device answers and a threshold is set — nothing more than
+that.
+
+## Motor test mode
+
+A separate diagnostic for the bench, not a second set of controls:
+
+- Two sliders, −100 % … +100 %, one per side; the negative half is reverse.
+- A duty limit between 10 % and 60 %, default 25 %, capped by
+  `TEST_MAX_PWM_LIMIT` (0.60) on the rover whatever the panel asks for.
+- **Hold-to-run**: the panel streams `test_drive` at 25 Hz while a slider is
+  held, so releasing it, hiding the tab, dropping the link or losing the panel
+  all end with the motors stopped by the 300 ms watchdog.
+- **Time limit**: `TEST_TIME_LIMIT_MS` (10 s) stops the test and reports why.
+- **Exclusive**: `test_arm` disarms normal driving and `arm` stops an armed
+  test; a `drive` frame during a test is rejected with an error. The panel side
+  does the same, so the two can never fight.
+- The card shows the bridge mode, the raw duty written per side with its
+  percentage, the DRIVE current and how long the test has been armed.
+
 ## Current limitations
-- Motor outputs use the proposed TB6612FNG pin map from section 6 of the engineering notes;
-  it has not been validated on the assembled rover. Nothing is connected yet,
-  so the drive currently spins no wheels.
+
+- The drive is wired and the firmware drives it, but no wheel has turned yet:
+  the first run needs an operator, a bench and blocks under the rover.
+- The INA219 thresholds are starting values, never calibrated against these
+  motors and servos. Treat "protection active" as "the detector is running".
 - No servo, lighting, ultrasonic or bump hardware is driven yet; related
-  fields are placeholders in telemetry.
+  fields are placeholders in telemetry. The PCA9685 and the MPU6050 are on the
+  I²C bus plan but nothing talks to them.
+- ARM and NAVCAM overloads latch and are reported, but nothing removes servo
+  power: the MOSFET switch per rail is not fitted.
 - No encoders, so no measured speed is reported.
 - The camera is linked by the browser directly (its MJPEG stream is parsed by
   the panel and drawn to a canvas; stills and sound come from the camera's own

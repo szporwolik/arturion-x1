@@ -8,6 +8,8 @@
 
 #include "config.h"
 #include "drive.h"
+#include "i2c_bus.h"
+#include "power_monitor.h"
 
 // Serves the mission-control panel from LittleFS and owns the control socket.
 //
@@ -20,7 +22,7 @@
 // told who has it (`owner`) and shows a full-page hand-over notice.
 class WebController {
  public:
-  explicit WebController(Drive& drive);
+  WebController(Drive& drive, PowerMonitor& power);
 
   void begin();
   void loop();
@@ -36,6 +38,11 @@ class WebController {
   void handlePanelDone();
   void onWsEvent(uint8_t client, WStype_t type, uint8_t* payload, size_t length);
   void handleCommand(uint8_t client, const char* type, JsonVariantConst doc);
+  void handleTestArm(uint8_t client, JsonVariantConst doc);
+  void handleTestDrive(uint8_t client, JsonVariantConst doc);
+  void handlePowerCommand(uint8_t client, JsonVariantConst doc);
+  void handleDriveConfig(uint8_t client, JsonVariantConst doc);
+  void stopTest(const char* reason);
   void broadcastTelemetry();
   void sendEveryone(String& out);
   void updateDrive();
@@ -48,6 +55,7 @@ class WebController {
   String mimeFor(const String& path) const;
 
   Drive& drive_;
+  PowerMonitor& power_;
   WebServer http_{HTTP_PORT};
   WebSocketsServer ws_{WS_PORT};
 
@@ -86,6 +94,14 @@ class WebController {
   bool lightFront_ = false;
   bool lightRear_ = false;
   bool lightBeacon_ = false;
+
+  // Motor test mode: a separate diagnostic that never runs at the same time as
+  // normal driving. Hold-to-run, capped in duty and in time.
+  bool testArmed_ = false;
+  float testMax_ = TEST_MAX_PWM_DEFAULT;
+  float testLeft_ = 0.0f;
+  float testRight_ = 0.0f;
+  uint32_t testStartMs_ = 0;
 
   // POST /api/panel: the file is written as it arrives and only swapped in once
   // it is whole, so these live across the chunks of one upload.

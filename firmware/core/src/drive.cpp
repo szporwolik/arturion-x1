@@ -6,6 +6,8 @@
 
 namespace {
 
+const float kEpsilon = 0.004f;
+
 void pwmSetup(uint8_t pin, uint8_t channel) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   (void)channel;
@@ -35,7 +37,9 @@ void Drive::begin() {
   pinMode(PIN_BIN1, OUTPUT);
   pinMode(PIN_BIN2, OUTPUT);
   pinMode(PIN_STBY, OUTPUT);
-  digitalWrite(PIN_STBY, LOW);  // standby until an explicit arm
+  // Standby first, before anything else can drive an output: the 10 k pull-down
+  // on STBY holds it there too, so a boot with the pin still floating is safe.
+  digitalWrite(PIN_STBY, LOW);
   digitalWrite(PIN_AIN1, LOW);
   digitalWrite(PIN_AIN2, LOW);
   digitalWrite(PIN_BIN1, LOW);
@@ -46,9 +50,10 @@ void Drive::begin() {
   pwmWrite(PIN_PWMA, 0, 0);
   pwmWrite(PIN_PWMB, 1, 0);
 
-  targetLeft_ = targetRight_ = 0.0f;
-  dutyLeft_ = dutyRight_ = 0.0f;
-  enabled_ = false;
+  left_ = Side();
+  right_ = Side();
+  mode_ = DriveMode::Standby;
+  leftRaw_ = rightRaw_ = 0;
   lastUpdateMs_ = millis();
   applyOutputs();
 }
@@ -60,56 +65,149 @@ void Drive::update() {
   if (dt <= 0.0f) return;
   if (dt > 0.5f) dt = 0.5f;  // after a long stall, avoid a jump
 
-  const float maxStep = DRIVE_SLEW_PER_SEC * dt;
-  auto ramp = [maxStep](float current, float target) {
-    const float delta = target - current;
-    if (fabsf(delta) <= maxStep) return target;
-    return current + (delta > 0 ? maxStep : -maxStep);
-  };
-
-  dutyLeft_ = ramp(dutyLeft_, enabled_ ? targetLeft_ : 0.0f);
-  dutyRight_ = ramp(dutyRight_, enabled_ ? targetRight_ : 0.0f);
+  step(left_, invertLeft_, now, dt);
+  step(right_, invertRight_, now, dt);
   applyOutputs();
+}
+
+void Drive::step(Side& side, bool inverted, uint32_t nowMs, float dt) {
+  const float commanded = mode_ == DriveMode::Run
+      ? constrain(side.target * (inverted ? -1.0f : 1.0f), -maxDuty_, maxDuty_)
+      : 0.0f;
+  const int8_t wanted = directionOf(commanded);
+  const int8_t current = directionOf(side.duty);
+
+  // Reversing: come to a full stop, hold there for DRIVE_ZERO_HOLD_MS, and only
+  // then let the ramp head the other way.
+  if (wanted != 0 && current != 0 && wanted != current) {
+    side.waitingAtZero = true;
+  }
+
+  float goal = commanded;
+  if (side.waitingAtZero) {
+    goal = 0.0f;
+    if (fabsf(side.duty) <= kEpsilon) {
+      side.duty = 0.0f;
+      if (side.zeroSinceMs == 0) {
+        side.zeroSinceMs = nowMs;
+        applyOutputs();
+      }
+      if (nowMs - side.zeroSinceMs < DRIVE_ZERO_HOLD_MS) return;
+      side.waitingAtZero = false;
+      side.zeroSinceMs = 0;
+      goal = commanded;
+    }
+  }
+
+  if (wanted == 0 && current == 0) side.waitingAtZero = false;
+
+  const float maxStep = slewPerSec_ * dt;
+  const float delta = goal - side.duty;
+  if (fabsf(delta) <= maxStep) {
+    side.duty = goal;
+  } else {
+    side.duty += (delta > 0 ? maxStep : -maxStep);
+  }
 }
 
 void Drive::setTargets(float left, float right) {
-  targetLeft_ = constrain(left, -1.0f, 1.0f);
-  targetRight_ = constrain(right, -1.0f, 1.0f);
+  left_.target = constrain(left, -1.0f, 1.0f);
+  right_.target = constrain(right, -1.0f, 1.0f);
 }
 
 void Drive::stop() {
-  targetLeft_ = targetRight_ = 0.0f;
-  dutyLeft_ = dutyRight_ = 0.0f;
+  left_.target = right_.target = 0.0f;
+}
+
+void Drive::emergencyStop() {
+  left_ = Side();
+  right_ = Side();
+  mode_ = DriveMode::Standby;
+  leftRaw_ = rightRaw_ = 0;
   applyOutputs();
 }
 
-void Drive::enable(bool on) {
-  enabled_ = on;
-  if (!on) stop();
-  digitalWrite(PIN_STBY, on ? HIGH : LOW);
+void Drive::setMode(DriveMode mode) {
+  if (mode == mode_) return;
+  mode_ = mode;
+  if (mode != DriveMode::Run) {
+    // Leaving run: the duty is meaningless in coast, brake or standby.
+    left_.duty = right_.duty = 0.0f;
+    left_.waitingAtZero = right_.waitingAtZero = false;
+    leftRaw_ = rightRaw_ = 0;
+  }
+  applyOutputs();
+}
+
+void Drive::enable(bool on) { setMode(on ? DriveMode::Run : DriveMode::Standby); }
+
+const char* Drive::modeName() const {
+  switch (mode_) {
+    case DriveMode::Run: return "run";
+    case DriveMode::Coast: return "coast";
+    case DriveMode::Brake: return "brake";
+    default: return "standby";
+  }
+}
+
+void Drive::setInverted(bool left, bool right) {
+  invertLeft_ = left;
+  invertRight_ = right;
+}
+
+void Drive::setMaxDuty(float fraction) {
+  maxDuty_ = constrain(fraction, 0.0f, DRIVE_MAX_DUTY);
+}
+
+void Drive::setSlewPerSec(float perSecond) {
+  if (perSecond > 0.0f) slewPerSec_ = perSecond;
 }
 
 void Drive::applyOutputs() {
-  const uint8_t leftDuty = toDuty(fabsf(dutyLeft_));
-  const uint8_t rightDuty = toDuty(fabsf(dutyRight_));
-  const int8_t leftSign = signOf(dutyLeft_);
-  const int8_t rightSign = signOf(dutyRight_);
+  const bool standby = mode_ == DriveMode::Standby;
+  digitalWrite(PIN_STBY, standby ? LOW : HIGH);
 
+  if (mode_ == DriveMode::Coast || standby) {
+    digitalWrite(PIN_AIN1, LOW);
+    digitalWrite(PIN_AIN2, LOW);
+    digitalWrite(PIN_BIN1, LOW);
+    digitalWrite(PIN_BIN2, LOW);
+    pwmWrite(PIN_PWMA, 0, 0);
+    pwmWrite(PIN_PWMB, 1, 0);
+    return;
+  }
+  if (mode_ == DriveMode::Brake) {
+    // Both inputs high is the chip's short brake: the windings are shorted
+    // through the low-side FETs, which stops the rotor instead of letting it
+    // coast.
+    digitalWrite(PIN_AIN1, HIGH);
+    digitalWrite(PIN_AIN2, HIGH);
+    digitalWrite(PIN_BIN1, HIGH);
+    digitalWrite(PIN_BIN2, HIGH);
+    pwmWrite(PIN_PWMA, 0, 0);
+    pwmWrite(PIN_PWMB, 1, 0);
+    return;
+  }
+
+  const int8_t leftSign = directionOf(left_.duty);
+  const int8_t rightSign = directionOf(right_.duty);
   digitalWrite(PIN_AIN1, leftSign > 0 ? HIGH : LOW);
   digitalWrite(PIN_AIN2, leftSign < 0 ? HIGH : LOW);
   digitalWrite(PIN_BIN1, rightSign > 0 ? HIGH : LOW);
   digitalWrite(PIN_BIN2, rightSign < 0 ? HIGH : LOW);
 
-  pwmWrite(PIN_PWMA, 0, enabled_ ? leftDuty : 0);
-  pwmWrite(PIN_PWMB, 1, enabled_ ? rightDuty : 0);
+  leftRaw_ = toDuty(fabsf(left_.duty));
+  rightRaw_ = toDuty(fabsf(right_.duty));
+  pwmWrite(PIN_PWMA, 0, leftRaw_);
+  pwmWrite(PIN_PWMB, 1, rightRaw_);
 }
 
-int8_t Drive::signOf(float value) {
-  if (value > 0.02f) return 1;
-  if (value < -0.02f) return -1;
+int8_t Drive::directionOf(float value) {
+  if (value > kEpsilon) return 1;
+  if (value < -kEpsilon) return -1;
   return 0;
 }
 
-uint8_t Drive::toDuty(float magnitude) {
-  return static_cast<uint8_t>(constrain(magnitude, 0.0f, 1.0f) * PWM_MAX_DUTY);
+uint16_t Drive::toDuty(float magnitude) {
+  return static_cast<uint16_t>(constrain(magnitude, 0.0f, 1.0f) * PWM_MAX_DUTY);
 }

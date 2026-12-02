@@ -1579,6 +1579,150 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 }
 .help-list li::marker { color: var(--accent); }
 
+/* Power monitoring ---------------------------------------------------------
+ * Three measured circuits side by side: current on top because it is the number
+ * a child watches when a motor is about to stall, then the facts that explain
+ * it, then the trend. The colours are the same three used by the drawings and
+ * the legend, so a line on a chart always belongs to the same thing. */
+
+.power-grid {
+  display: grid;
+  /* auto-fit, not three fixed columns: on a narrow middle column the cells wrap
+     into rows instead of squeezing into slivers. */
+  grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.power-cell {
+  --power-colour: var(--accent);
+  display: grid;
+  gap: 6px;
+  padding: 10px 10px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(20, 30, 43, 0.6), rgba(10, 15, 22, 0.6));
+  min-width: 0;
+}
+.power-cell[data-power="arm"] { --power-colour: #5b9bd5; }
+.power-cell[data-power="navcam"] { --power-colour: #4fbf87; }
+.power-cell[data-status="offline"] { opacity: 0.72; }
+
+.power-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.power-swatch {
+  width: 8px; height: 8px; border-radius: 2px;
+  background: var(--power-colour);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--power-colour) 60%, transparent);
+  flex: none;
+}
+.power-name {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.power-pill {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--dim);
+  white-space: nowrap;
+}
+.power-cell[data-status="ok"] .power-pill { color: var(--ok); border-color: rgba(73, 215, 165, 0.45); }
+.power-cell[data-status="stale"] .power-pill { color: var(--warn); border-color: rgba(242, 193, 78, 0.45); }
+.power-cell[data-status="overload"] .power-pill {
+  color: var(--bad);
+  border-color: rgba(239, 83, 80, 0.6);
+  background: rgba(239, 83, 80, 0.12);
+}
+
+.power-reading {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--mono);
+  color: var(--text);
+}
+.power-reading output { font-size: 21px; font-weight: 600; line-height: 1; }
+.power-unit { font-size: 10px; color: var(--dim); letter-spacing: 0.08em; }
+
+.power-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px 8px;
+  font-size: 10px;
+}
+.power-facts div { display: flex; justify-content: space-between; gap: 4px; min-width: 0; }
+.power-facts dt { color: var(--dim); white-space: nowrap; }
+.power-facts dd { margin: 0; font-family: var(--mono); color: #c6d3e0; }
+
+.power-scope canvas { height: 54px; }
+.power-scope figcaption { font-size: 9.5px; color: var(--dim); letter-spacing: 0.04em; }
+
+.power-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.power-limit { font-size: 9.5px; color: var(--dim); margin-right: auto; }
+.linkish {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 9.5px;
+  color: var(--cool);
+  cursor: pointer;
+  text-transform: lowercase;
+}
+.linkish:hover { text-decoration: underline; }
+.linkish:disabled { color: var(--dim); cursor: default; text-decoration: none; }
+
+.power-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.power-alarm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--bad);
+}
+.power-alarm b { font-weight: 600; }
+
+/* Motor test --------------------------------------------------------------
+ * A diagnostic card, not a second steering wheel: hold-to-run sliders, a hard
+ * duty ceiling and a time limit, all enforced by the rover as well. */
+
+.test-slider { display: grid; gap: 3px; margin-bottom: 8px; }
+.test-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--dim);
+  letter-spacing: 0.04em;
+}
+.test-label output { font-family: var(--mono); color: var(--text); }
+.test-slider input[type="range"] { width: 100%; }
+.card.test[data-live="true"] { border-color: rgba(239, 83, 80, 0.45); }
+.card.test[data-live="true"] .live-dot { background: var(--bad); box-shadow: 0 0 8px rgba(239, 83, 80, 0.6); }
+#test-state[data-kind="armed"] { color: var(--bad); border-color: rgba(239, 83, 80, 0.5); }
+.card.test .danger {
+  background: linear-gradient(180deg, #54232b, #33161c);
+  border: 1px solid #a63741;
+  color: #ffd9d7;
+}
+.card.test .danger:hover { background: linear-gradient(180deg, #632831, #3d1a21); }
+
 /* Responsive --------------------------------------------------------------- */
 
 @media (max-width: 1700px) {
