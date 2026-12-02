@@ -220,6 +220,7 @@ const state = {
   ws: null,
   host: store.get('rover.host', '') || autoHost(),
   status: 'offline',
+  everOnline: false,      // has this page ever heard the rover? names the offline frame
   claimed: false,
   claimRetryMs: 0,
   passive: false,         // another panel holds control: this one only watches
@@ -601,12 +602,15 @@ function connect(host) {
     clearTimeout(openTimer);
     reconnectAttempt = 0;
     reconnectSlow = false;
-    state.status = 'online';
+    // A socket that opened is not a rover that answers. The panel goes online
+    // when a telemetry frame arrives, not when the handshake succeeds: on a weak
+    // link the handshake wins long before the first frame does, and claiming the
+    // link was up there is what made the offline frame flash on and off.
+    state.status = 'connecting';
     state.lastTelemetryMs = Date.now();
     // The rover hands control to the newest panel, so this claim both introduces
     // the panel by name and proves it is here.
     send({ type: 'claim', name: panelName() });
-    log(t('log.linkOk'));
     renderAll();
     syncImgStats();
     syncConfig();
@@ -1270,7 +1274,14 @@ function usageText(value) {
 
 function applyTelemetry(tm) {
   const first = state.telemetry === null;
+  if (state.status !== 'online') {
+    // The first frame is what makes a link: until it arrives the numbers on
+    // screen are the panel's own, and the frame around them says so.
+    state.status = 'online';
+    log(t('log.linkOk'));
+  }
   state.telemetry = tm;
+  state.everOnline = true;
   state.armed = !!tm.armed;
   state.fault = tm.fault || '';
   state.lights = tm.lights || state.lights;
@@ -1495,6 +1506,11 @@ function renderStatus() {
   const sim = state.status !== 'online';
   document.body.dataset.sim = sim ? 'true' : 'false';
   els.simBadge.hidden = !sim;
+  // A rover that answered and then went quiet is a different story from a page
+  // that never found one: the frame stays honest (nothing on it is live) but the
+  // label names the real problem instead of suggesting the panel changed mode.
+  const badge = t(state.everOnline ? 'sim.badgeLost' : 'sim.badge');
+  if (els.simBadge.textContent !== badge) els.simBadge.textContent = badge;
 
   const faulted = !!state.fault;
   els.estopBtn.dataset.state = faulted ? 'clear' : 'stop';
@@ -5972,8 +5988,12 @@ function boot() {
   // Two watchdogs, one beat: a silent socket is not a link, and a frozen frame
   // is not a picture. Both are cheap checks on state that is already updated.
   setInterval(() => {
-    if (state.status === 'online' && Date.now() - state.lastTelemetryMs > LINK_SILENCE_MS) {
-      log(t('log.linkSilent'), 'warn');
+    const silent = Date.now() - state.lastTelemetryMs > LINK_SILENCE_MS;
+    if (silent && (state.status === 'online' || state.status === 'connecting')) {
+      // A socket that opened and then said nothing is as dead as a closed one,
+      // and it is the case that used to alternate the offline frame with a link
+      // that only ever completed a handshake.
+      if (state.status === 'online') log(t('log.linkSilent'), 'warn');
       state.status = 'offline';
       state.claimed = false;
       renderAll();

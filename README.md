@@ -339,6 +339,14 @@ computed by the browser, on the sound it plays, so the picture and the speaker a
 and the camera's processor has nothing to do but send the microphone's raw signal. Every number carries the unit
 it was measured in: dBm for signal, dB and × for gain, Hz and kHz for frequency, kl./s for
 frame rate, °C for the chip, percent of the picture for brightness and motion.
+When the rover link is not delivering telemetry the whole viewport is framed in
+yellow and labelled: `TRYB SYMULACJI` if this page never heard the rover at all,
+`UTRATA ŁĄCZNOŚCI` if it did and the link then went quiet. A socket that opened
+is not a working link — the panel only goes online when a telemetry frame
+arrives — so a weak link shows one honest "link lost" frame instead of flashing
+between online and offline every few seconds. On its side the rover watches its
+own writes and lowers the telemetry rate when they start to wait (`net` in the
+frame), because a frame that is not sent cannot stall the control loop.
 Only one panel drives: a second one on the same rover takes the sticks when it
 connects, and every other panel gets a full-page notice naming the holder with a
 "Przejmij sterowanie" button - and stops polling the camera and lets go of the

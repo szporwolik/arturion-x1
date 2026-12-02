@@ -150,9 +150,25 @@ void WebController::loop() {
   }
 
   const uint32_t now = millis();
+  // Link governor: a frame that is not sent cannot stall the loop, and on a weak
+  // radio every write waits. Two slow writes inside a second halve the telemetry
+  // rate down to a fifth; one clean second gives a step back. The counters that
+  // drive it ride along in the frame as `net`, so the panel can be explained.
+  if (now - governorMs_ >= 1000) {
+    const uint32_t slowNow = txSlow_ - governorSlow_;
+    governorSlow_ = txSlow_;
+    governorMs_ = now;
+    if (slowNow >= 2 && telemetryDivider_ < TELEMETRY_MAX_DIVIDER) {
+      telemetryDivider_ += 1;
+    } else if (slowNow == 0 && telemetryDivider_ > 1) {
+      telemetryDivider_ -= 1;
+    }
+  }
+
   if (now - lastTelemetryMs_ >= TELEMETRY_PERIOD_MS) {
     lastTelemetryMs_ = now;
-    broadcastTelemetry();
+    telemetryTick_ = (telemetryTick_ + 1) % telemetryDivider_;
+    if (telemetryTick_ == 0) broadcastTelemetry();
   }
 
   // Loop load: accumulate the time we spend working, publish it once a second.
@@ -831,7 +847,17 @@ void WebController::handleCommand(uint8_t client, const char* type,
     reply["ms"] = millis();
     String out;
     serializeJson(reply, out);
-    ws_.sendTXT(client, out);
+    // A pong is a courtesy; a stalled write waiting for a congested socket is
+    // not worth it. The panel measures liveness from telemetry, not from these.
+    if (socketHasRoom(client, out.length() + 8)) {
+      const uint32_t startMs = millis();
+      ws_.sendTXT(client, out);
+      const uint32_t tookMs = millis() - startMs;
+      if (tookMs > txMaxMs_) txMaxMs_ = tookMs > 65535 ? 65535 : tookMs;
+      if (tookMs > TELEMETRY_SLOW_SEND_MS) txSlow_ += 1;
+    } else {
+      txSkipped_ += 1;
+    }
     return;
   }
 
@@ -1202,6 +1228,16 @@ void WebController::broadcastTelemetry() {
     power_.fillJson(power, millis());
   }
 
+  // What the socket layer had to swallow, so a panel dropping into its offline
+  // frame can be explained instead of guessed at.
+  JsonObject net = doc["net"].to<JsonObject>();
+  net["skip"] = txSkipped_;
+  net["slow"] = txSlow_;
+  net["maxMs"] = txMaxMs_;
+  net["room"] = socketRoom_;
+  net["div"] = telemetryDivider_;   // 1 = 10 Hz, 5 = 2 Hz
+  net["clients"] = static_cast<int>(ws_.connectedClients());
+
   String out;
   serializeJson(doc, out);
   sendEveryone(out);
@@ -1212,6 +1248,45 @@ void WebController::broadcastTelemetry() {
 // laptop, dead Wi-Fi): the control loop then stalls, the 300 ms drive watchdog
 // fires and HTTP responses get cut. So send by hand, skip anyone who has gone
 // quiet, and drop a client that refuses three frames in a row.
+bool WebController::socketHasRoom(uint8_t client, size_t bytes) {
+  WEBSOCKETS_NETWORK_CLASS* socket = ws_.socketOf(client);
+  if (socket == nullptr) {
+    socketRoom_ = -2;   // the library gave us nothing to look at
+    return true;        // ...so send and let the timing counters report the cost
+  }
+  const int room = socket->availableForWrite();
+  socketRoom_ = room > 32767 ? 32767 : room;
+  // Zero does not mean "no room": this core reports 0 even while data flows, so
+  // only a *known* small number is trusted to drop a frame. The timing below is
+  // what actually protects the loop when the answer is useless.
+  return room <= 0 || static_cast<size_t>(room) >= bytes;
+}
+
+bool WebController::sendTelemetryTo(uint8_t client, String& out) {
+  // Two frames in a row that would not fit or took too long earn this client a
+  // short rest: on a congested link every attempt costs the loop, and a skipped
+  // frame is invisible at 10 Hz.
+  if (clientSkipFrames_[client] > 0) {
+    clientSkipFrames_[client] -= 1;
+    txSkipped_ += 1;
+    return true;
+  }
+  if (!socketHasRoom(client, out.length() + 8)) {
+    // A text frame adds two to four bytes of header; leave room for it too.
+    txSkipped_ += 1;
+    return true;   // not a failure: the frame was simply dropped on purpose
+  }
+  const uint32_t startMs = millis();
+  const bool sent = ws_.sendTXT(client, out);
+  const uint32_t tookMs = millis() - startMs;
+  if (tookMs > txMaxMs_) txMaxMs_ = tookMs > 65535 ? 65535 : tookMs;
+  if (tookMs > TELEMETRY_SLOW_SEND_MS) {
+    txSlow_ += 1;
+    clientSkipFrames_[client] = 2;
+  }
+  return sent;
+}
+
 void WebController::sendEveryone(String& out) {
   const uint32_t now = millis();
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
@@ -1219,7 +1294,7 @@ void WebController::sendEveryone(String& out) {
     const bool quiet = clientSeenMs_[i] != 0
         && now - clientSeenMs_[i] > TELEMETRY_CLIENT_TIMEOUT_MS;
     if (quiet) continue;
-    if (!ws_.sendTXT(i, out)) {
+    if (!sendTelemetryTo(i, out)) {
       clientMisses_[i] += 1;
       if (clientMisses_[i] >= 3) {
         Serial.printf("[ws] dropping silent client %u\n", i);

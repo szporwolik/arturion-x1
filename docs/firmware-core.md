@@ -636,6 +636,32 @@ fail three times is disconnected. Verified on the HW-394 board with a WebSocket
 client that completed the handshake and never read a byte: for 50 s the loop
 stayed at 54–65 % (`cpu`) and `/api/status` answered in 28–647 ms.
 
+A *weak* link does the same thing without any misbehaving client. The ESP32
+`WiFiClient::write` waits up to a second per retry and retries ten times when the
+peer's window is closed, so a single telemetry frame can hold the loop for
+seconds: measured with one panel attached, `/api/status` answered in 7.4 s and
+telemetry arrived at 1.5 Hz instead of 10 Hz, while with no client it answered in
+0.1–0.3 s. Three guards now stand in front of that write:
+
+- **A governor on the rate.** Two writes slower than 40 ms inside one second and
+  the telemetry rate drops a step, from 10 Hz to 5, 3.3, 2.5 and 2 Hz; one clean
+  second gives a step back. A frame that is never sent cannot stall the loop, and
+  at 2 Hz a gauge still visibly moves while the link recovers.
+- **A skip after a slow write.** The client whose frame took too long misses the
+  next two frames, so a congested peer is probed occasionally instead of ten
+  times a second.
+- **A room check.** A frame is only sent when the socket reports room for it.
+  `availableForWrite()` answers 0 on this core even while data flows, so a zero is
+  treated as "no information" and the two guards above do the work; a *known*
+  small number still drops the frame.
+
+The counters ride along in telemetry as `net.skip`, `net.slow`, `net.maxMs`,
+`net.room` and `net.div`. Measured on the HW-394 with one panel attached and
+RSSI −52: worst write 93 ms (was 1052 ms), longest gap between frames 411 ms (was
+1310 ms), telemetry 8.3–9 Hz, loop load 42–61 % (was 80–98 %). The panel turns a
+silence longer than 6 s into `UTRATA ŁĄCZNOŚCI` rather than a simulation it was
+never in.
+
 Core to client:
 
 | type | payload | meaning |
@@ -653,7 +679,7 @@ Telemetry fields: `ms`, `uptime`, `armed`, `fault`, `throttle`, `steer`,
 `left`, `right` (duty, -1..1), `seq`, `cmd`, `rssi`, `mode` (`sta`/`ap`),
 `ip`, `ssid`, `clients`, `control`, `controlName`, `controlIp`, `fw`, `heap`,
 `fs`, `cpu`, `temp`, `volt`, `distance`, `bump`, `servos`, `lights`, `bridge`,
-`test`, `sonar`, `buzzer` and `power` (see below). Sensor values are `null` until
+`test`, `sonar`, `buzzer`, `net` and `power` (see below). Sensor values are `null` until
 the hardware exists. `distance` is the sonar median in centimetres or `null`; `bump` is four
 booleans in the order front-left, front-right, rear-left, rear-right, or `null`
 while the switches are unwired; `volt` is supply volts or `null` without a
@@ -667,6 +693,14 @@ that missed the `owner` frame still learns about a hand-over within 100 ms.
 
 - `heap` is `{free, total}` in bytes; the panel shows used/total.
 - `fs` is `{used, total}` for the LittleFS partition.
+- `net` is `{skip, slow, maxMs, room, div, clients}`: frames the rover did not send
+  because the socket had no room or because its client was resting after a slow
+  write, writes that took longer than `TELEMETRY_SLOW_SEND_MS` (40 ms), the
+  longest such write since boot, the last `availableForWrite()` answer (0 means
+  the core does not report it), the current telemetry divider (1 = 10 Hz, 5 =
+  2 Hz) and the number of connected panels. It is the number to look at when a
+  panel falls into its offline frame: a healthy link keeps `slow` and `maxMs`
+  near zero.
 - `cpu` is the share of wall time spent inside the control loop, sampled once a
   second — a cheap load estimate, not an idle-task measurement. The panel labels
   it "Obciążenie CPU" because that is the word everyone expects, and the tooltip

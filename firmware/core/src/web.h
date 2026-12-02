@@ -14,6 +14,21 @@
 #include "proximity.h"
 #include "range_sensor.h"
 
+// The frame writer in the Arduino core can wait a full second per retry - ten
+// retries - for a socket to become writable, so one congested client stalls the
+// control loop for seconds. On a weak link that happens with no misbehaving peer
+// at all: the peer's window is simply closed. The socket itself is private to
+// WebSocketsServer, so ask for it through a subclass just deep enough to hand it
+// out, and skip a frame rather than wait for it.
+class RoverWebSockets : public WebSocketsServer {
+ public:
+  RoverWebSockets() : WebSocketsServer(WS_PORT) {}
+  WEBSOCKETS_NETWORK_CLASS* socketOf(uint8_t client) const {
+    if (client >= WEBSOCKETS_SERVER_CLIENT_MAX) return nullptr;
+    return _clients[client].tcp;
+  }
+};
+
 // Serves the mission-control panel from LittleFS and owns the control socket.
 //
 // Protocol (JSON over WebSocket, port WS_PORT):
@@ -50,6 +65,8 @@ class WebController {
   void stopTest(const char* reason);
   void broadcastTelemetry();
   void sendEveryone(String& out);
+  bool socketHasRoom(uint8_t client, size_t bytes);
+  bool sendTelemetryTo(uint8_t client, String& out);
   void updateDrive();
   void stopAll(const char* reason);
   void sendError(uint8_t client, const char* message);
@@ -65,7 +82,7 @@ class WebController {
   Buzzer& buzzer_;
   ProximityGuard guard_;
   WebServer http_{HTTP_PORT};
-  WebSocketsServer ws_{WS_PORT};
+  RoverWebSockets ws_;
 
   bool armed_ = false;
   bool fault_ = false;
@@ -86,6 +103,19 @@ class WebController {
   // leave the quiet ones out.
   uint32_t clientSeenMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
   uint8_t clientMisses_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
+  // Counters for the frame we did not send because the socket had no room and
+  // the one that took too long anyway: they are what turns "the panel fell into
+  // simulation on a bad link" into a number.
+  uint32_t txSkipped_ = 0;
+  uint32_t txSlow_ = 0;
+  uint16_t txMaxMs_ = 0;
+  int16_t socketRoom_ = -3;                              // last availableForWrite()
+  uint8_t clientSkipFrames_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
+  // Telemetry rate governor: 1 = every frame (10 Hz) ... 5 = one frame in five.
+  uint8_t telemetryDivider_ = 1;
+  uint8_t telemetryTick_ = 0;
+  uint32_t governorMs_ = 0;
+  uint32_t governorSlow_ = 0;
   uint32_t lastDriveMs_ = 0;
   uint32_t lastTelemetryMs_ = 0;
   uint32_t lastDriveUpdateMs_ = 0;
