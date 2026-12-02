@@ -3,8 +3,8 @@
 The camera is a **Seeed Studio XIAO ESP32S3 Sense** plugged into USB. It does not
 run firmware written for this project: it runs the camera web server that ships
 with the Arduino ESP32 core, built for this board. That server already speaks
-exactly what the panel needs — an MJPEG stream, single JPEG stills and a small
-settings page — so there was nothing to invent.
+exactly what the panel needs — an MJPEG stream and single JPEG stills — so there
+was nothing to invent.
 
 ## Where the code comes from
 
@@ -16,18 +16,20 @@ settings page — so there was nothing to invent.
   equivalent of everything below): <https://wiki.seeedstudio.com/xiao_esp32s3_camera_usage/>.
 - **Board** — <https://www.seeedstudio.com/XIAO-ESP32S3-Sense-p-5639.html>.
 
-The files under `src/` are that example, copied in verbatim so the build is
-reproducible offline. Only three lines differ from upstream, each marked
-`ARTURION-X1` in the code:
+Only what the rover actually runs is copied into `src/`. The upstream example
+also carries a 147 kB browser UI and the pin maps of about twenty other boards;
+neither is used here, so neither is vendored. Which file is whose, and what was
+changed, is listed in [THIRD-PARTY.md](THIRD-PARTY.md), together with the full
+Apache-2.0 text in [LICENSE-APACHE-2.0.txt](LICENSE-APACHE-2.0.txt). Five things
+differ from upstream, each marked `ARTURION-X1` in the code:
 
 | File | Change | Why |
 |---|---|---|
 | `src/board_config.h` | `CAMERA_MODEL_XIAO_ESP32S3` selected instead of `ESP_EYE` | correct pins for the XIAO Sense camera |
 | `src/CameraWebServer.ino` | Wi-Fi credentials read from `src/secrets.h` | no password in the repository |
 | `src/CameraWebServer.ino` | stream starts at `FRAMESIZE_VGA` (640×480) instead of QVGA | the panel's target size |
-
-`app_httpd.cpp`, `camera_pins.h` and `camera_index.h` (the camera's own settings
-page) are verbatim upstream.
+| `src/app_httpd.cpp` | `/` serves a small page instead of the upstream UI | the panel is the UI; drops `camera_index.h` |
+| `src/camera_pins.h` | reduced to the XIAO block plus the two microphone pins | readable pinout, no dead boards |
 
 ## Build and flash
 
@@ -63,18 +65,38 @@ on port 81.
 |---|---|
 | `/stream` on port **81** | MJPEG stream, the live picture in the panel |
 | `/capture` on port 80 | one JPEG still, used for snapshots |
-| `/` | the upstream settings page (resolution, flip, brightness) |
-| `/control?var=…&val=…` | the settings that page writes |
+| `/` | a small page with the stream and the two addresses above |
+| `/control?var=…&val=…` | sensor settings (frame size, flip, brightness…) |
 
 Leave `/resolution` alone: it is the upstream window-crop debug endpoint, and
 calling it with the wrong parameters wrecks the sensor window until the next
 reboot (a still then answers HTTP 500).
 
 Measured on this board with the antenna fitted: **640×480, ~25 frames/s,
-~500 kB/s**, single JPEG about 21 kB.
+~500 kB/s**, single JPEG 15–21 kB.
 
 There is **no audio endpoint** and no CORS header. The panel therefore reads
 pixels through the rover's relay (`/api/snapshot`), not directly from the camera.
+
+## Microphone — works, not streamed
+
+The two PDM microphones on the Sense board are wired to **GPIO42 (CLK)** and
+**GPIO41 (DATA)**. Checked on the hardware with a temporary sketch outside this
+repository (16 kHz, mono, 16-bit, `I2S_MODE_PDM_RX`):
+
+| State | AC RMS | AC peak |
+|---|---:|---:|
+| quiet room | 13–36 counts | 45–270 |
+| a sound in the room | 200–1700 counts | 2 400–29 000 |
+
+Two findings worth remembering before anyone writes an audio endpoint:
+
+- The samples carry a **constant offset of about 1 630 counts**. Raw RMS without
+  subtracting it reads a flat ~1 750 whatever the room does — that number is the
+  offset, not the sound. Any level meter or spectrum must remove the mean first.
+- The upstream firmware has no audio endpoint at all, so the panel's audio
+  button stays disabled until someone adds one. That is our own code to write,
+  with no third-party licence attached.
 
 ## Pointing the panel at it
 
@@ -90,8 +112,8 @@ panel inherits them.
 
 - No pan/tilt: the servos are driven from the core board through the PCA9685,
   not from the camera board. The camera sliders in the panel move those servos.
-- No microphone stream, even though the XIAO Sense has microphones.
+- No microphone stream (see above), even though the microphones themselves work.
 - No fixed address: it takes whatever DHCP gives it. Reserve the address in the
   router if the panel keeps losing the camera.
-- Resolution is whatever the camera page last selected; a reboot returns it to
-  640×480.
+- No settings UI: the upstream page was dropped, so frame size and flipping are
+  set in the sketch, not in a browser.

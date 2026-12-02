@@ -20,7 +20,6 @@
 #include "fb_gfx.h"
 #include "esp32-hal-ledc.h"
 #include "sdkconfig.h"
-#include "camera_index.h"
 #include "board_config.h"
 
 #if defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_ARDUHAL_ESP_LOG)
@@ -654,22 +653,30 @@ static esp_err_t win_handler(httpd_req_t *req) {
   return httpd_resp_send(req, NULL, 0);
 }
 
+// ARTURION-X1: the upstream example serves its own 147 kB web UI (camera_index.h)
+// from here. The rover panel is the UI for this camera, so that file is not
+// vendored; this handler answers with a small page that shows the stream and
+// names the two addresses the panel needs.
 static esp_err_t index_handler(httpd_req_t *req) {
-  httpd_resp_set_type(req, "text/html");
-  httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
-  sensor_t *s = esp_camera_sensor_get();
-  if (s != NULL) {
-    if (s->id.PID == OV3660_PID) {
-      return httpd_resp_send(req, (const char *)index_ov3660_html_gz, index_ov3660_html_gz_len);
-    } else if (s->id.PID == OV5640_PID) {
-      return httpd_resp_send(req, (const char *)index_ov5640_html_gz, index_ov5640_html_gz_len);
-    } else {
-      return httpd_resp_send(req, (const char *)index_ov2640_html_gz, index_ov2640_html_gz_len);
-    }
-  } else {
-    log_e("Camera sensor not found");
-    return httpd_resp_send_500(req);
-  }
+  static const char page[] =
+    "<!doctype html><meta charset=utf-8><title>ARTURION-X1 navcam</title>"
+    "<style>body{background:#070a0f;color:#e6edf6;font:14px/1.6 system-ui,sans-serif;margin:0;padding:18px}"
+    "code{color:#f0a96e}img{display:block;width:100%;max-width:960px;margin:14px 0;"
+    "border:1px solid #1d2a3a;border-radius:8px}</style>"
+    "<h1>ARTURION-X1 navcam</h1>"
+    "<p><b>Strumie&#324;</b> / <b>stream</b>: <code id=src>&hellip;</code><br>"
+    "<b>Zdj&#281;cie</b> / <b>still</b>: <code id=still>&hellip;</code></p>"
+    "<img id=view alt=stream>"
+    "<p>Panel misji zapisuje oba adresy sam.<br>"
+    "Mission Control stores both addresses itself.</p>"
+    "<script>"
+    "var host=location.hostname;"
+    "document.getElementById('src').textContent='http://'+host+':81/stream';"
+    "document.getElementById('still').textContent='http://'+host+'/capture';"
+    "document.getElementById('view').src='http://'+host+':81/stream';"
+    "</script>";
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  return httpd_resp_send(req, page, HTTPD_RESP_USE_STRLEN);
 }
 
 void startCameraServer() {
