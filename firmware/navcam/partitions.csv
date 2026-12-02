@@ -1,6 +1,9 @@
 # Name,   Type,  SubType, Offset,   Size,    Flags
-# Our own table: one application slot of 3.94 MB and nothing else. This firmware
-# has no OTA, no filesystem and no face-detection models, so the whole flash
-# above the NVS block belongs to the program.
+# Our own table: two application slots so the camera can update itself over
+# Wi-Fi (ArduinoOTA). The firmware has no filesystem and no face-detection
+# models, so both slots take half of the 8 MB flash and the program has room to
+# grow. otadata is what tells the bootloader which slot to start.
 nvs,      data,  nvs,     0x9000,   0x5000,
-app0,     app,   ota_0,   0x10000,  0x3f0000,
+otadata,  data,  ota,     0xE000,   0x2000,
+app0,     app,   ota_0,   0x10000,  0x3F0000,
+app1,     app,   ota_1,   0x400000, 0x400000,

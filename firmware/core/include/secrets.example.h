@@ -15,3 +15,11 @@ static const char* const kSsidCandidates[] = {"home-network", "home-network-2", 
 
 // Fallback access point password (WPA2 requires at least 8 characters).
 #define AP_PASSWORD "replace-me-too"
+
+// Firmware updates over Wi-Fi (ArduinoOTA / espota, UDP 3232). Leave this out
+// and the OTA listener stays off, so nobody on the network can replace the
+// rover's firmware. Use the same value as the OTA_PASSWORD environment
+// variable when uploading:
+//   $env:OTA_PASSWORD = "..."        (PowerShell)
+//   export OTA_PASSWORD="..."        (bash)
+#define OTA_PASSWORD "replace-me-three"

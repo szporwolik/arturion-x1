@@ -8,7 +8,7 @@
 
 #pragma once
 
-#define NAVCAM_FW_VERSION "0.2.0"
+#define NAVCAM_FW_VERSION "0.3.0"
 
 // --------------------------------------------------------------------- camera
 // The OV2640/OV3660 on the Sense expansion board, wired to fixed GPIOs.

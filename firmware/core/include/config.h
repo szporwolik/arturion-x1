@@ -11,6 +11,10 @@
 #define WIFI_CONNECT_TIMEOUT_MS 15000UL
 #define WIFI_RETRY_INTERVAL_MS 20000UL
 
+// Over the air --------------------------------------------------------------
+// ArduinoOTA listens on this UDP port; the password comes from secrets.h.
+#define OTA_PORT 3232
+
 // Control loop --------------------------------------------------------------
 #define TELEMETRY_PERIOD_MS 100UL   // 10 Hz telemetry
 #define DRIVE_UPDATE_PERIOD_MS 20UL // 50 Hz drive ramp

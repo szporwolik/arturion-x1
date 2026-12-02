@@ -14,7 +14,8 @@ cd firmware/core
 
 # one-time: create the local, gitignored secrets file
 Copy-Item include\secrets.example.h include\secrets.h
-# ...then edit SSID candidates, Wi-Fi password and fallback AP password
+# ...then edit SSID candidates, Wi-Fi password, fallback AP password and
+# OTA_PASSWORD (leave OTA_PASSWORD out and over-the-air updates stay off)
 
 pio run -t uploadfs   # web assets -> LittleFS
 pio run -t upload     # firmware
@@ -22,6 +23,36 @@ pio device monitor -b 115200
 ```
 
 `rjsmin`/`rcssmin` are optional: without them the assets are only gzipped.
+
+### Firmware updates over Wi-Fi
+
+The board listens for `espota` on UDP 3232 (ArduinoOTA) once `OTA_PASSWORD` is
+set in `secrets.h`, so every update after the first one needs no cable, no
+BOOT/RST and no disassembly — the rover can sit on the floor:
+
+```powershell
+$env:OTA_PASSWORD = "the same password as in secrets.h"
+cd firmware/core
+pio run -e core-ota -t upload          # uses arturion-x1.local
+# if this computer cannot resolve .local:
+pio run -e core-ota -t upload --upload-port 192.168.1.50
+```
+
+The old image stays in the other application slot until the new one has booted,
+so a failed upload leaves a working rover. An upload cuts the drive immediately
+(`onStart` stops the motors and drops the driver into standby) and the panel
+reconnects by itself after the reboot.
+
+The very first update still goes through the cable, and so does any change to
+`partitions_arturion.csv` or to LittleFS. When flashing by hand with `esptool`,
+write `boot_app0.bin` too — it resets the OTA selector, otherwise the board
+keeps booting the slot an earlier over-the-air update filled:
+
+```powershell
+esptool --chip esp32 --port COM10 --baud 460800 --before no-reset --after no-reset `
+  write-flash 0xe000 "$env:USERPROFILE\.platformio\packages\framework-arduinoespressif32\tools\partitions\boot_app0.bin" `
+              0x10000 firmware.bin 0x390000 littlefs.bin
+```
 
 ### Flash layout
 
@@ -32,12 +63,12 @@ default 1.25 MB application slot was already 84% full:
 |---|---|---:|---|
 | nvs | 0x9000 | 20 KB | Wi-Fi calibration and settings |
 | otadata | 0xE000 | 8 KB | OTA selector |
-| app0 | 0x10000 | 1.75 MB | Firmware (60% used) |
+| app0 | 0x10000 | 1.75 MB | Firmware (64% used) |
 | app1 | 0x1D0000 | 1.75 MB | OTA target, same size as app0 |
 | littlefs | 0x390000 | 384 KB | Web panel, future mission logs |
 | coredump | 0x3F0000 | 64 KB | Crash dump |
 
-Flashing this table once is required; afterwards `pio run -t upload` is enough.
+Flashing this table once is required; afterwards the cable is only needed for LittleFS or a table change - the firmware itself goes over Wi-Fi.
 
 ### Web asset pipeline
 
@@ -49,7 +80,7 @@ Flashing this table once is required; afterwards `pio run -t upload` is enough.
 
 One request instead of six matters because the Arduino `WebServer` handles one
 client at a time and closes the connection after every response; parallel asset
-requests occasionally came back truncated. Final size: 63 kB minified, 18 kB
+requests occasionally came back truncated. Final size: 171 kB minified, 47 kB
 gzipped. The panel is served with `Content-Encoding: gzip` when the browser
 accepts it and falls back to the plain file otherwise.
 

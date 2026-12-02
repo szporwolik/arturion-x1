@@ -26,6 +26,8 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <ESP_I2S.h>
+#include <ArduinoOTA.h>
+#include <esp_ota_ops.h>
 #include <lwip/sockets.h>
 
 #include "esp_camera.h"
@@ -48,6 +50,9 @@
 #define NAVCAM_AP_PASSWORD ""
 #define NAVCAM_AP_IP ""
 #endif
+#ifndef NAVCAM_OTA_PASSWORD
+#define NAVCAM_OTA_PASSWORD ""
+#endif
 
 // ------------------------------------------------------------------- globals
 
@@ -61,6 +66,11 @@ static volatile uint32_t g_streamFps = 0;   // frames per second, video clients
 static volatile uint32_t g_frames = 0;      // frames sent since boot
 static volatile float g_captureMs = 0;      // average camera call
 static volatile float g_writeMs = 0;        // average socket write
+
+// Set while an over-the-air update is running: the video task stops sending so
+// the update gets the radio, and the picture simply freezes in the panel until
+// the camera restarts on the new firmware.
+static volatile bool g_otaActive = false;
 
 // ------------------------------------------------------------ image settings
 
@@ -267,6 +277,9 @@ static void handleStatus() {
   j += NAVCAM_FW_VERSION;
   j += F("\",\"host\":\"");
   j += NAVCAM_HOSTNAME;
+  j += F("\",\"ota\":\"");
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  j += running ? running->label : "?";
   j += F("\",\"ip\":\"");
   j += WiFi.localIP().toString();
   j += F("\",\"rssi\":");
@@ -385,6 +398,10 @@ static void handleStream() {
   bool firstPart = true;
 
   while (client.connected()) {
+    // During an over-the-air update the radio belongs to the update: the panel
+    // keeps the last picture on screen until the camera restarts.
+    if (g_otaActive) break;
+
     const uint32_t cycleStart = millis();
 
     // Capture first, wait afterwards. Waiting before the capture would mean
@@ -483,6 +500,10 @@ static void handleAudio() {
   uint32_t sentBytes = 0;
   const char *endReason = "klient rozłączony";
   while (client.connected()) {
+    if (g_otaActive) {
+      endReason = "aktualizacja OTA";
+      break;
+    }
     const size_t got = I2S.readBytes(reinterpret_cast<char *>(block), sizeof(block));
     const size_t count = got / sizeof(int16_t);
     if (count == 0) {
@@ -577,6 +598,44 @@ static void audioTask(void *) {
 
 static String g_ssid;   // the network we ended up on, for reconnects
 static String g_pass;
+
+// Firmware updates from the computer, no cable and no BOOT/RST: espota speaks
+// UDP 3232 with the password from secrets.h. Two reasons it gets its own task
+// at priority 3: the video task would otherwise outlive it on this core, and a
+// stalled stream handler must never block the update.
+static void otaTask(void *) {
+  for (;;) {
+    ArduinoOTA.handle();
+    delay(20);
+  }
+}
+
+static void startOta() {
+  if (strlen(NAVCAM_OTA_PASSWORD) == 0) {
+    Serial.println("OTA: wyłączone (brak NAVCAM_OTA_PASSWORD w secrets.h)");
+    return;
+  }
+  ArduinoOTA.setHostname(NAVCAM_HOSTNAME);
+  ArduinoOTA.setPassword(NAVCAM_OTA_PASSWORD);
+  ArduinoOTA.onStart([]() {
+    g_otaActive = true;
+    Serial.println("\nOTA: odbieram nowy firmware, strumień wstrzymany");
+  });
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    static uint32_t lastLog = 0;
+    if (millis() - lastLog < 500) return;
+    lastLog = millis();
+    Serial.printf("OTA: %u%%\n", total ? progress * 100U / total : 0U);
+  });
+  ArduinoOTA.onEnd([]() { Serial.println("\nOTA: gotowe, restart"); });
+  ArduinoOTA.onError([](ota_error_t error) {
+    g_otaActive = false;
+    Serial.printf("OTA: błąd %u\n", static_cast<unsigned>(error));
+  });
+  ArduinoOTA.begin();
+  xTaskCreatePinnedToCore(otaTask, "ota", 4096, nullptr, 3, nullptr, 1);
+  Serial.println("OTA: espota na porcie 3232, hasło wymagane");
+}
 
 // Tries the home router first and only falls back to the rover's access point:
 // at home the camera is then reached directly over the home network at full
@@ -689,9 +748,9 @@ void setup() {
 
   xTaskCreatePinnedToCore(streamTask, "stream", 8192, nullptr, 2, nullptr, 1);
   xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 2, nullptr, 0);
+  startOta();
 
-  Serial.println("Gotowe: / , /status , /capture na porcie 80, /stream na 81, /audio.wav na 82");
-}
+  Serial.println("Gotowe: / , /status , /capture na porcie 80, /stream na 81, /audio.wav na 82");}
 
 void loop() {
   pagesTask(nullptr);

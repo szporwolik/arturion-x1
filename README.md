@@ -164,6 +164,24 @@ first frame 43 ms after the panel asks** (122 ms before the tuning), 26 ms per
 frame on the wire, stills 15–22 kB with no failure in 16 back-to-back requests
 during video and sound, sound at real-time 32 kB/s. Link quality dominates — the
 same code gave 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
+## Firmware updates over Wi-Fi
+
+The first firmware on each board goes in through the cable. After that both the
+rover and the camera update over the network, with nothing to press and nothing
+to unplug — each listens for `espota` on UDP 3232 (ArduinoOTA) and takes a
+password from its git-ignored `secrets.h`:
+
+```powershell
+$env:OTA_PASSWORD = "the password from secrets.h"
+pio run -e core-ota   -t upload    # rover,   arturion-x1.local
+pio run -e navcam-ota -t upload    # camera,  arturion-x1-cam01.local
+```
+
+Both boards keep two application slots, so a firmware that fails to boot can
+always fall back to the previous one; the camera reports the slot it is running
+in `/status` (`"ota":"app0"` or `"app1"`), which flips on every update. Leave the
+password out of `secrets.h` and the listener never starts.
+
 Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/navcam/README.md).
 
 ## Development roadmap

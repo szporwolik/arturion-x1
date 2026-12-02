@@ -19,7 +19,7 @@ block a short one:
 | Address | What it returns |
 |---|---|
 | `:80/` | a small page with the picture, the addresses and the microphone level |
-| `:80/status` | JSON: firmware, address, RSSI, uptime, fps, frame count, mic level |
+| `:80/status` | JSON: firmware, name, running slot, address, RSSI, uptime, fps, frame count, mic level |
 | `:80/capture` | one JPEG still, 640×480 — the panel's snapshots and its plots |
 | `:80/settings` | picture settings: read them, or change them with query arguments |
 | `:81/stream` | MJPEG, the live picture in the panel, paced to 18 fps |
@@ -74,6 +74,30 @@ pio device monitor -b 115200              # prints the address it got from DHCP
 tap **RST**, release **BOOT**, then upload again — the same dance the core board
 needs.
 
+### Firmware updates over Wi-Fi
+
+After that first cable flash the camera updates itself over the network: it
+listens for `espota` on UDP 3232 (ArduinoOTA) as soon as `NAVCAM_OTA_PASSWORD`
+is set in `src/secrets.h`.
+
+```powershell
+$env:OTA_PASSWORD = "the same password as in secrets.h"
+cd firmware/navcam
+pio run -e navcam-ota -t upload                  # uses arturion-x1-cam01.local
+# if this computer cannot resolve .local:
+pio run -e navcam-ota -t upload --upload-port 192.168.1.60
+```
+
+The video and sound tasks stop sending when the update starts, so the upload
+gets the whole radio; the panel keeps the last picture until the camera reboots
+on the new firmware. `partitions.csv` keeps two application slots for exactly
+this reason, so a failed upload still boots. `/status` reports which slot is
+running (`"ota":"app0"` or `"app1"`): an update flips it every time, which is
+the quickest way to see that the new image really is on the board.
+
+Leave `NAVCAM_OTA_PASSWORD` out and the listener never starts — no unauthenticated
+way to replace the camera's firmware.
+
 The serial monitor ends with the addresses:
 
 ```
@@ -127,6 +151,7 @@ explicit addresses; a value typed there wins over the default.
 | stills | 15–22 kB per JPEG, no failures in 16 back-to-back requests during video + sound |
 | sound | 32 kB/s, real-time 16 kHz mono, quiet room 9–36 counts RMS |
 | load | 11–15 fps with video *and* sound streaming; heap steady at ~208 kB free |
+| update | over-the-air upload of the whole image in 76–101 s, slot flips `app0 → app1 → app0` |
 
 ## What it does not do yet
 

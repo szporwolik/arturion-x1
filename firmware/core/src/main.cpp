@@ -4,6 +4,7 @@
 #include "config.h"
 #include "drive.h"
 #include "net_wifi.h"
+#include "ota.h"
 #include "web.h"
 
 namespace {
@@ -42,6 +43,7 @@ void setup() {
                 station ? wifiStatus().ip.toString().c_str() : "brak routera");
 
   g_web.begin();
+  otaBegin(g_drive, Serial);
 
   const WifiStatus& net = wifiStatus();
   Serial.printf("[web] mission control: http://%s/  (AP: http://%s/)\n",
@@ -51,6 +53,7 @@ void setup() {
 
 void loop() {
   g_web.loop();
+  otaLoop();
 
   const uint32_t now = millis();
   if (now - g_lastWifiMs >= 1000UL) {
