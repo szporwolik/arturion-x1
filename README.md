@@ -513,6 +513,32 @@ the same ping measures **5–13 ms**, telemetry 10.0 Hz with a worst gap of 153 
 and with the camera streaming at 320×240 it still manages 7.4 Hz with no slow
 writes at all. It is a rover with a 10 W power bank: the savings were never worth
 the latency.
+
+## When the rover stops by itself
+
+A 300 ms command watchdog is the safety net: no drive frame for a third of a
+second and the motors stop. It is meant to catch a lost panel, not a congested
+one, so the two things that can make a *healthy* rover look silent are handled
+explicitly:
+
+- **A frame is never written into a full socket.** `NetworkClient::write` waits
+  for a closed window in one-second slices, up to ten times, and then drops the
+  connection. The rover asks lwIP whether the socket is writable right now and
+  skips the telemetry frame if it is not — a skipped frame at 10 Hz is invisible,
+  a two-second stall is not.
+- **A blocked write does not count against the operator.** A send that took
+  longer than 40 ms gives its duration back to the command window, so the
+  watchdog measures how long the *panel* has been quiet, not how long the rover
+  spent writing to it.
+- **A refusal stops the panel from asking again.** When the rover answers
+  `not armed`, the panel drops its own armed state at once instead of waiting for
+  the next telemetry frame and pushing twenty-five more commands into a link that
+  is already struggling.
+
+The frame log from 2026-12-03 is the case that produced all three: a two-second
+write left 46 queued drive frames behind it, every one of them answered with
+`not armed` — 59 refusals in 35 seconds — and the rover latched `command timeout`
+four times while nobody had let go of the deadman.
 ## Firmware updates over Wi-Fi
 
 The first firmware on each board goes in through the cable. After that both the

@@ -62,9 +62,9 @@ class WebController {
   void handleSoundCommand(uint8_t client, JsonVariantConst doc);
   void stopTest(const char* reason);
   void broadcastTelemetry();
-  void sendEveryone(String& out);
+  void sendEveryone(String& out, bool force = false);
   bool socketHasRoom(uint8_t client, size_t bytes);
-  bool sendTelemetryTo(uint8_t client, String& out);
+  bool sendTelemetryTo(uint8_t client, String& out, bool force = false);
   void updateDrive();
   void stopAll(const char* reason);
   void sendError(uint8_t client, const char* message);
@@ -108,8 +108,11 @@ class WebController {
   uint16_t txMaxMs_ = 0;
   uint32_t lastLoopMs_ = 0;      // start of the previous pass, for stall detection
   uint16_t loopStalls_ = 0;
-  int16_t socketRoom_ = -3;                              // last availableForWrite()
+  int16_t socketRoom_ = -3;                              // last writability probe
   uint8_t clientSkipFrames_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
+  // The last refusal sent to each client: a queue of frames the rover has
+  // already said "no" to must not become a queue of blocking writes.
+  uint32_t clientErrMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
   // Telemetry rate governor: 1 = every frame (10 Hz) ... 5 = one frame in five.
   uint8_t telemetryDivider_ = 1;
   uint8_t telemetryTick_ = 0;

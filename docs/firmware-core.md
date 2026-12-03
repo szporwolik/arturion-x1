@@ -658,18 +658,26 @@ telemetry arrived at 1.5 Hz instead of 10 Hz, while with no client it answered i
 - **A skip after a slow write.** The client whose frame took too long misses the
   next two frames, so a congested peer is probed occasionally instead of ten
   times a second.
-- **A room check.** A frame is only sent when the socket reports room for it.
-  `availableForWrite()` answers 0 on this core even while data flows, so a zero is
-  treated as "no information" and the two guards above do the work; a *known*
-  small number still drops the frame.
+- **A room check.** A frame is only sent when lwIP says the socket can take bytes
+  right now — a `select()` for writability with no timeout, which costs nothing
+  and needs no buffer arithmetic. `availableForWrite()` cannot be used: it answers
+  0 on this core even while data flows. This is the guard that matters, because
+  `NetworkClient::write` retries a full window for up to ten seconds and then
+  drops the connection; a skipped frame at 10 Hz is invisible by comparison.
+- **The command window is repaid.** A write that took longer than
+  `TELEMETRY_SLOW_SEND_MS` gives its duration back to the drive watchdog
+  (`lastDriveMs_ += tookMs`), because the loop was busy being ours, not silent
+  because the operator let go. Without it, a two second write looks exactly like a
+  missing panel and latches `command timeout` for a fault nobody caused.
 
 The counters ride along in telemetry as `net.skip`, `net.slow`, `net.maxMs`,
-`net.room`, `net.div` and `net.stall`. The measurements that mattered: with one
-panel attached and RSSI −52 the worst write was 93 ms and the longest gap 411 ms
-(1052 ms and 1310 ms before the guards), and after Wi-Fi modem sleep was turned
-off (see the README) ping fell from 174 ms to 8 ms, telemetry sat at 10 Hz with a
-worst gap of 153 ms, and a silence longer than 6 s shows the no-link popup
-instead of a mode.
+`net.room`, `net.div` and `net.stall`. `room` is now the last probe: `1` writable,
+`0` full, `-1` the probe failed, `-2` the library gave no socket. The measurements
+that mattered: with one panel attached and RSSI −52 the worst write was 93 ms and
+the longest gap 411 ms (1052 ms and 1310 ms before the guards), and after Wi-Fi
+modem sleep was turned off (see the README) ping fell from 174 ms to 8 ms,
+telemetry sat at 10 Hz with a worst gap of 153 ms, and a silence longer than 6 s
+shows the no-link popup instead of a mode.
 
 Core to client:
 
@@ -705,12 +713,12 @@ that missed the `owner` frame still learns about a hand-over within 100 ms.
 - `net` is `{skip, slow, maxMs, room, div, stall, clients}`: frames the rover did
   not send because the socket had no room or because its client was resting after
   a slow write, writes that took longer than `TELEMETRY_SLOW_SEND_MS` (40 ms),
-  the longest such write since boot, the last `availableForWrite()` answer (0
-  means the core does not report it), the current telemetry divider (1 = 10 Hz, 5
-  = 2 Hz), control passes that were blocked for longer than the 300 ms command
-  watchdog, and the number of connected panels. It is the number to look at when
-  a panel falls into its offline state: a healthy link keeps `slow` and `maxMs`
-  near zero.
+  the longest such write since boot, the result of the last writability probe
+  (`1` writable, `0` full, `-1` probe failed, `-2` no socket), the current
+  telemetry divider (1 = 10 Hz, 5 = 2 Hz), control passes that were blocked for
+  longer than the 300 ms command watchdog, and the number of connected panels. It
+  is the number to look at when a panel falls into its offline state: a healthy
+  link keeps `slow` and `maxMs` near zero.
 - `cpu` is the share of wall time spent inside the control loop, sampled once a
   second — a cheap load estimate, not an idle-task measurement. The panel labels
   it "Obciążenie CPU" because that is the word everyone expects, and the tooltip

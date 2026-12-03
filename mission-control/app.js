@@ -1171,6 +1171,11 @@ function handleMessage(raw) {
         state.claimed = false;
         state.claimRetryMs = Date.now() + 4000;
       }
+      // The rover refuses what it is not armed for. Finding that out from a
+      // reply is late enough: stop pushing at once instead of waiting for the
+      // next telemetry frame, which is exactly the frame a congested link is
+      // late with. A queue of refused frames is how a weak link is made worse.
+      applyRefusal(msg.message);
       break;
     default:
       break;
@@ -1836,6 +1841,36 @@ function renderAll() {
 
 function activeDeadman() {
   return state.deadman.pad || state.deadman.key;
+}
+
+// A refusal from the rover is the fastest truth there is about what it will
+// accept, and it arrives before telemetry does when the link is busy. Acting on
+// it keeps this panel from answering "not armed" with another command — the
+// rover would answer that too, and the exchange alone can hold up its loop.
+function applyRefusal(message) {
+  const text = String(message || '');
+  if (text === 'not armed') {
+    if (state.armed) log(t('log.roverDisarmed'), 'warn');
+    state.armed = false;
+    state.telemetry = state.telemetry ? { ...state.telemetry, armed: false } : state.telemetry;
+    renderStatus();
+    return;
+  }
+  if (text === 'test not armed') {
+    // The bench test stopped on its own (time limit or disarm): drop the hold
+    // and stop the interval instead of sending a setpoint the rover refuses.
+    if (testMode.timer) {
+      clearInterval(testMode.timer);
+      testMode.timer = null;
+    }
+    testMode.holding = false;
+    testMode.burstUntil = 0;
+    testMode.armed = false;
+    syncTestSliders();
+    return;
+  }
+  // Anything else (a latched fault, an out-of-range value) is already reported
+  // by the log line above and by the next telemetry frame.
 }
 
 function setDeadman(source, held) {

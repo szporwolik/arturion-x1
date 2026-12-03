@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <LittleFS.h>
 #include <WiFiClient.h>
+#include <lwip/sockets.h>
 
 #include "config.h"
 #include "net_wifi.h"
@@ -237,8 +238,10 @@ void WebController::stopAll(const char* reason) {
   doc["armed"] = false;
   String out;
   serializeJson(doc, out);
-  // A stop is exactly the wrong moment to block on a wedged socket.
-  sendEveryone(out);
+  // A stop is exactly the wrong moment to block on a wedged socket — and just as
+  // wrong a moment to be silent, so the frame is forced and the blocked time is
+  // repaid to the command window.
+  sendEveryone(out, true);
 }
 
 void WebController::handleStatus() {
@@ -732,7 +735,7 @@ void WebController::stopTest(const char* reason) {
   doc["reason"] = reason;
   String out;
   serializeJson(doc, out);
-  sendEveryone(out);
+  sendEveryone(out, true);
 }
 
 void WebController::handlePowerCommand(uint8_t client, JsonVariantConst doc) {
@@ -1234,32 +1237,52 @@ void WebController::broadcastTelemetry() {
 // fires and HTTP responses get cut. So send by hand, skip anyone who has gone
 // quiet, and drop a client that refuses three frames in a row.
 bool WebController::socketHasRoom(uint8_t client, size_t bytes) {
+  (void)bytes;
   WEBSOCKETS_NETWORK_CLASS* socket = ws_.socketOf(client);
   if (socket == nullptr) {
     socketRoom_ = -2;   // the library gave us nothing to look at
     return true;        // ...so send and let the timing counters report the cost
   }
-  const int room = socket->availableForWrite();
-  socketRoom_ = room > 32767 ? 32767 : room;
-  // Zero does not mean "no room": this core reports 0 even while data flows, so
-  // only a *known* small number is trusted to drop a frame. The timing below is
-  // what actually protects the loop when the answer is useless.
-  return room <= 0 || static_cast<size_t>(room) >= bytes;
-}
-
-bool WebController::sendTelemetryTo(uint8_t client, String& out) {
-  // Two frames in a row that would not fit or took too long earn this client a
-  // short rest: on a congested link every attempt costs the loop, and a skipped
-  // frame is invisible at 10 Hz.
-  if (clientSkipFrames_[client] > 0) {
-    clientSkipFrames_[client] -= 1;
-    txSkipped_ += 1;
+  const int fd = socket->fd();
+  if (fd < 0) {
+    socketRoom_ = -2;
     return true;
   }
-  if (!socketHasRoom(client, out.length() + 8)) {
-    // A text frame adds two to four bytes of header; leave room for it too.
-    txSkipped_ += 1;
-    return true;   // not a failure: the frame was simply dropped on purpose
+  // Ask lwIP whether this socket can take bytes right now, with no waiting.
+  // availableForWrite() reports 0 on this core even while data flows, and a
+  // zero-sized send buffer is the one thing worth avoiding: NetworkClient::write
+  // retries for up to ten seconds against a full window and then drops the
+  // connection. One frame not sent is nothing at 10 Hz; a stalled loop is the
+  // difference between driving and a "command timeout".
+  fd_set writeSet;
+  FD_ZERO(&writeSet);
+  FD_SET(fd, &writeSet);
+  struct timeval tv;
+  tv.tv_sec = 0;
+  tv.tv_usec = 0;
+  const int ready = select(fd + 1, nullptr, &writeSet, nullptr, &tv);
+  socketRoom_ = ready > 0 ? 1 : (ready == 0 ? 0 : -1);
+  if (ready <= 0) return false;
+  return true;
+}
+
+bool WebController::sendTelemetryTo(uint8_t client, String& out, bool force) {
+  // Two frames in a row that would not fit or took too long earn this client a
+  // short rest: on a congested link every attempt costs the loop, and a skipped
+  // frame is invisible at 10 Hz. A forced frame (a latched fault, a stopped
+  // test) ignores both gates: not telling the panel about a fault is worse than
+  // one blocked write.
+  if (!force) {
+    if (clientSkipFrames_[client] > 0) {
+      clientSkipFrames_[client] -= 1;
+      txSkipped_ += 1;
+      return true;
+    }
+    if (!socketHasRoom(client, out.length() + 8)) {
+      // A text frame adds two to four bytes of header; leave room for it too.
+      txSkipped_ += 1;
+      return true;   // not a failure: the frame was simply dropped on purpose
+    }
   }
   const uint32_t startMs = millis();
   const bool sent = ws_.sendTXT(client, out);
@@ -1270,18 +1293,23 @@ bool WebController::sendTelemetryTo(uint8_t client, String& out) {
     // The peer's window was closed: let this client rest for two frames instead
     // of probing it ten times a second.
     clientSkipFrames_[client] = 2;
+    // The loop was busy being ours, not the operator's: give the command window
+    // back the time this send stole. Without it a two second write looks exactly
+    // like a panel that stopped talking, and the rover latches a fault nobody
+    // caused - the frame log of 2026-12-03 has fifty-nine of those.
+    lastDriveMs_ += tookMs;
   }
   return sent;
 }
 
-void WebController::sendEveryone(String& out) {
+void WebController::sendEveryone(String& out, bool force) {
   const uint32_t now = millis();
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
     if (!ws_.clientIsConnected(i)) continue;
     const bool quiet = clientSeenMs_[i] != 0
         && now - clientSeenMs_[i] > TELEMETRY_CLIENT_TIMEOUT_MS;
     if (quiet) continue;
-    if (!sendTelemetryTo(i, out)) {
+    if (!sendTelemetryTo(i, out, force)) {
       clientMisses_[i] += 1;
       if (clientMisses_[i] >= 3) {
         Serial.printf("[ws] dropping silent client %u\n", i);
@@ -1304,6 +1332,15 @@ void WebController::sendAck(uint8_t client, const char* what) {
 }
 
 void WebController::sendError(uint8_t client, const char* message) {
+  // Refused frames arrive in bursts: after a blocked second the panel has a
+  // queue of them, and answering each one is another blocking write. One
+  // "not armed" every 250 ms says exactly the same thing; anything else (a
+  // control hand-over, a range error) is rare and always goes out.
+  const bool repeatable = strcmp(message, "not armed") == 0
+      || strcmp(message, "test not armed") == 0;
+  const uint32_t now = millis();
+  if (repeatable && clientErrMs_[client] != 0 && now - clientErrMs_[client] < 250) return;
+  if (repeatable) clientErrMs_[client] = now;
   JsonDocument doc;
   doc["type"] = "error";
   doc["message"] = message;
