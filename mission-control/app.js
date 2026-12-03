@@ -397,6 +397,7 @@ function setPill(pill, labelKey, value, kind, title) {
 let reconnectTimer = null;
 let reconnectAttempt = 0;
 let reconnectSlow = false;   // settled into the slow retry beat
+let hostFellBack = false;    // already tried the address this page was loaded from
 let linkCheck = null;        // silent-socket watchdog
 
 function wsUrlFor(host) {
@@ -656,7 +657,21 @@ function connect(host) {
     holdServos();
     renderAll();
     syncImgStats();
-    if (!suspended) scheduleReconnect();
+    if (!suspended) {
+      // The panel is served by a rover, so the address it was loaded from is a
+      // rover by definition. A saved address that disagrees is almost always a
+      // stale lease (2026-12-03: 192.168.1.50 saved in the browser, the rover
+      // answering at arturion-x1.local) - try the page's own host once before settling
+      // into the offline frame.
+      const own = autoHost();
+      if (!hostFellBack && own && own !== state.host) {
+        hostFellBack = true;
+        log(t('log.hostFallback', { saved: state.host, host: own }), 'warn');
+        connect(own);
+        return;
+      }
+      scheduleReconnect();
+    }
   };
 }
 
