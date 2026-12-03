@@ -532,6 +532,8 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
         // A new browser on a recycled slot must not inherit what the old one
         // never finished reading.
         resetSend(client);
+        // From here on the socket is a WebSocket and frames may be written to it.
+        clientReady_[client] = true;
       }
       JsonDocument doc;
       doc["type"] = "hello";
@@ -551,6 +553,7 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
     case WStype_DISCONNECTED:
       Serial.printf("[ws] client %u disconnected\n", client);
       if (client < WEBSOCKETS_SERVER_CLIENT_MAX) {
+        clientReady_[client] = false;
         clientSeenMs_[client] = 0;
         clientConnectMs_[client] = 0;
         clientIp_[client] = "";
@@ -772,9 +775,9 @@ void WebController::handleCommand(uint8_t client, const char* type,
     JsonDocument reply;
     reply["type"] = "pong";
     // The panel sends its own epoch milliseconds back, which is 41 bits wide: a
-    // 32-bit read turns it into a zero and makes the frame log lie about the
-    // round trip. A double holds it exactly and prints as an integer.
-    reply["t"] = doc["t"].as<double>();
+    // 32-bit read turns it into a zero, and a double prints as 1.79e12 in the
+    // frame log. An integer type keeps the number the panel sent.
+    reply["t"] = doc["t"].as<long long>();
     reply["ms"] = millis();
     String out;
     serializeJson(reply, out);
@@ -965,7 +968,12 @@ void WebController::handleCommand(uint8_t client, const char* type,
     stopAll("bootloader");
     Serial.println("[boot] download mode requested, resetting into the ROM");
     sendAck(client, "bootloader");
-    delay(120);   // let the ack leave before the chip goes quiet
+    // The queue is non-blocking, so the ack needs a moment of pumping to leave
+    // before the chip goes quiet rather than one delay() to block through.
+    for (uint8_t pass = 0; pass < 15; pass += 1) {
+      pumpSends();
+      delay(10);
+    }
     pinMode(0, OUTPUT);
     digitalWrite(0, LOW);
     delay(50);
@@ -1049,7 +1057,7 @@ void WebController::tellOthersWhoHasControl(uint8_t newOwner) {
   String out;
   serializeJson(doc, out);
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
-    if (i == newOwner || !ws_.clientIsConnected(i)) continue;
+    if (i == newOwner || !canSend(i)) continue;
     queueFrame(i, out, true);
   }
   pumpSends();
@@ -1059,7 +1067,7 @@ uint8_t WebController::newestClient(uint8_t exceptClient) {
   uint8_t best = 255;
   uint32_t bestMs = 0;
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
-    if (i == exceptClient || !ws_.clientIsConnected(i)) continue;
+    if (i == exceptClient || !canSend(i)) continue;
     if (best == 255 || clientConnectMs_[i] >= bestMs) {
       bestMs = clientConnectMs_[i];
       best = i;
@@ -1206,7 +1214,7 @@ void WebController::broadcastTelemetry() {
 void WebController::sendEveryone(String& out, bool force) {
   const uint32_t now = millis();
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
-    if (!ws_.clientIsConnected(i)) continue;
+    if (!canSend(i)) continue;
     const bool quiet = clientSeenMs_[i] != 0
         && now - clientSeenMs_[i] > TELEMETRY_CLIENT_TIMEOUT_MS;
     if (quiet) continue;
@@ -1221,6 +1229,9 @@ void WebController::sendEveryone(String& out, bool force) {
 // queues behind nothing that could be more important than it.
 bool WebController::queueFrame(uint8_t client, const String& payload, bool critical) {
   if (client >= WEBSOCKETS_SERVER_CLIENT_MAX) return false;
+  // A socket that is still negotiating its upgrade owns the wire: anything
+  // written now would arrive before the HTTP 101 and break the connection.
+  if (!clientReady_[client]) return false;
   if (payload.length() > WS_SEND_MAX_BYTES - 10) return false;
 
   const bool waiting = sendNext_[client].length() > 0;
@@ -1268,7 +1279,7 @@ bool WebController::queueFrame(uint8_t client, const String& payload, bool criti
 void WebController::pumpSends() {
   const uint32_t now = millis();
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
-    if (!ws_.clientIsConnected(i)) {
+    if (!canSend(i)) {
       if (sendHead_[i].length() || sendNext_[i].length()) {
         sendHead_[i].remove(0);
         sendNext_[i].remove(0);

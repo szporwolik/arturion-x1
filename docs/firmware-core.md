@@ -700,6 +700,20 @@ Every outgoing frame now leaves through `WebController::queueFrame`:
   instead of being resumed: half a frame on the wire cannot be repaired, and the
   panel reconnects in under a second. A new client on a recycled slot inherits
   nothing (`resetSend`).
+- **Only clients that finished the upgrade get frames.** `WebSocketsServer`'s
+  `clientIsConnected()` answers *true* from the moment the TCP socket is accepted
+  (status `WSC_HEADER`), while the browser is still waiting for the HTTP 101. The
+  first 0.3.2 wrote telemetry into that socket and the handshake died with
+  "Expected HTTP/" on every connection — the panel could not connect at all. The
+  class now keeps its own `clientReady_`, set on `WStype_CONNECTED` and cleared on
+  `WStype_DISCONNECTED`, and `queueFrame()` refuses anything else.
+
+Verified on the board after the flash: alone, a client sees **9.8 Hz with
+`net.stallMs` ≤ 27 ms, no `slow` frames and the loop never blocked**; the same
+client with a second socket that completes the handshake and then stops reading
+still sees the loop at **`stallMs` ≤ 98 ms**, while the stalled peer is closed
+with `client 1 took no data for 4004 ms, closing` about four seconds later. The
+0.3.1 firmware, with the same stalled peer, blocked for 4.1 s.
 
 The governor stays (its input is now "frames that needed longer than 40 ms to
 drain"), and so does the quiet-client timeout; the repayment and the skip-two

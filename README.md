@@ -620,6 +620,10 @@ explicitly:
   to make room for a gauge. A client that has taken nothing for four seconds is
   closed rather than resumed: half a frame on the wire cannot be repaired, and
   the panel reconnects in under a second.
+- **Nothing is written to a socket that is still negotiating.** `WebSocketsServer`
+  reports a client as connected from the moment its TCP socket is accepted, while
+  the browser is still waiting for the HTTP 101 — writing telemetry into it kills
+  the handshake with "Expected HTTP/" and the panel never connects.
 - **A refusal stops the panel from asking again.** When the rover answers
   `not armed`, the panel drops its own armed state at once instead of waiting for
   the next telemetry frame and pushing twenty-five more commands into a link that
@@ -635,7 +639,10 @@ Telemetry now carries the evidence in `net`: `skip` (frames dropped on purpose),
 them), `stallMs` (the worst gap between two passes of the loop in the last
 second) and `stall` (passes blocked for more than 300 ms, cumulative). A frozen
 panel and a frozen rover look identical from a browser; `stallMs` is what tells
-them apart.
+them apart. Measured after the 0.3.2 flash: one panel alone sees 9.8 Hz with
+`stallMs` ≤ 27 ms, and with a second socket that stops reading attached, the loop
+still never blocks (`stallMs` ≤ 98 ms) while the stalled peer is closed after
+four seconds. Under 0.3.1 the same peer blocked the loop for 4.1 s.
 ## Firmware updates over Wi-Fi
 
 The first firmware on each board goes in through the cable. After that both the

@@ -49,7 +49,12 @@ class WebController {
   void logSummary(Stream& log);
 
   // For the status LED: who is listening, and whether the wheels are live.
-  bool panelConnected() { return ws_.connectedClients() > 0; }
+  bool panelConnected() const {
+    for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
+      if (clientReady_[i]) return true;
+    }
+    return false;
+  }
   bool armed() const { return armed_; }
 
  private:
@@ -76,6 +81,10 @@ class WebController {
   void pumpSends();
   void resetSend(uint8_t client);
   bool flushClient(uint8_t client, uint32_t nowMs);
+  // A client that can be talked to: TCP accepted *and* WebSocket upgraded.
+  bool canSend(uint8_t client) const {
+    return client < WEBSOCKETS_SERVER_CLIENT_MAX && clientReady_[client];
+  }
   void updateDrive();
   void stopAll(const char* reason);
   void sendError(uint8_t client, const char* message);
@@ -111,6 +120,13 @@ class WebController {
   // to it stalls this whole loop - so remember when each one last spoke and
   // leave the quiet ones out.
   uint32_t clientSeenMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
+  // Whether the WebSocket handshake has finished. WebSocketsServer's
+  // clientIsConnected() answers true from the moment the TCP socket is accepted
+  // (status WSC_HEADER), and a frame written into a socket that is still
+  // negotiating destroys the HTTP 101 the browser is waiting for - the panel then
+  // fails with "Expected HTTP/" and never connects at all. Nothing may be sent to
+  // a client that has not completed the upgrade.
+  bool clientReady_[WEBSOCKETS_SERVER_CLIENT_MAX] = {false};
   // Counters for the frames the link would not take: they are what turns "the
   // panel fell into simulation on a bad link" into a number.
   uint32_t txSkipped_ = 0;
