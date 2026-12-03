@@ -943,6 +943,29 @@ void WebController::handleCommand(uint8_t client, const char* type,
     return;
   }
 
+  // Reboot the board into the ROM serial bootloader, so `pio run -t upload` works
+  // over the cable without anyone holding BOOT and tapping EN. This board's
+  // CH340 has no DTR/RTS wiring, so the dance is the only other way in; GPIO0 is
+  // a strapping pin sampled at reset, so driving it low and resetting is exactly
+  // the same thing the button does. The password is the same one OTA uses
+  // because this hands control of the whole chip to whoever asks.
+  if (strcmp(type, "boot") == 0) {
+    const char* password = doc["password"] | "";
+    if (strlen(OTA_PASSWORD) == 0 || strcmp(password, OTA_PASSWORD) != 0) {
+      sendError(client, "bad password");
+      return;
+    }
+    stopAll("bootloader");
+    Serial.println("[boot] download mode requested, resetting into the ROM");
+    sendAck(client, "bootloader");
+    delay(120);   // let the ack leave before the chip goes quiet
+    pinMode(0, OUTPUT);
+    digitalWrite(0, LOW);
+    delay(50);
+    ESP.restart();
+    return;
+  }
+
   if (strcmp(type, "servo") == 0) {
     if (fault_) {
       // Servos stay where the emergency stop left them until the fault clears.

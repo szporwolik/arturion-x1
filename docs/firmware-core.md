@@ -622,6 +622,7 @@ Client to core:
 | `power` | `section` (`drive`/`arm`/`navcam`/`all`), `what` (`peak`/`energy`/`alarm`/`all`) | reset a peak, the energy counters or a latched overload |
 | `drive_cfg` | `invertLeft`, `invertRight`, `slew` (0.2–20 /s), `max` (0.05–1), `mode` (`coast`/`brake`/`standby`) | motor polarity, ramp rate, duty ceiling and bridge state; refused while armed |
 | `ping` | `t` | heartbeat and round-trip probe |
+| `boot` | `password` (the OTA one) | stop the drive, drive GPIO0 low and reset into the ROM serial bootloader, so a cable flash needs no BOOT/EN dance |
 
 **Control changes hands, it is not fought over.** Exactly one panel holds the
 sticks: the newest one to connect takes them, and a `claim` from any panel is
@@ -1102,7 +1103,6 @@ that needs an operator and a bench.
   watchdog — only a `drive`/`test_drive` frame does.
 
 ## Current monitoring (INA219)
-
 Three monitors, one per circuit, all with the R100 (0.1 Ω) shunt the breakouts
 carry:
 

@@ -641,7 +641,6 @@ password out of `secrets.h` and the listener never starts.
 cable. It does not any more: `POST /api/panel` takes the gzipped bundle, with the
 same password in a header, writes it beside the running one and swaps it in only
 once the whole file has arrived and looks like gzip:
-
 ```powershell
 cd firmware/core
 pio run -e core -t buildfs        # data/index.html.gz
@@ -655,6 +654,28 @@ It answers `{"ok":true,"bytes":61578,"free":315392}` and reboots; measured on th
 board, the new panel was on the air 8 s after the request. A wrong password is a
 `403` that writes nothing and restarts nothing, and an interrupted upload leaves
 the old panel running.
+
+### Flashing over the cable without touching the board
+
+The CH340 on this board has no DTR/RTS wiring, so `esptool` cannot put the chip
+into download mode on its own: `pio run -t upload` fails with `Wrong boot mode
+detected (0x13)` until somebody holds BOOT and taps EN. The firmware now offers
+that reset itself — send this frame on the control socket (same password as OTA,
+because it hands over the whole chip):
+
+```json
+{"type":"boot","password":"the password from secrets.h"}
+```
+
+The drive is stopped, the board acknowledges, drives **GPIO0 low** — the strapping
+pin the BOOT button pulls down, sampled at reset — and restarts, so it comes up in
+the ROM serial bootloader:
+
+```powershell
+cd firmware/core
+pio run -e core -t upload --upload-port COM10     # no buttons
+```
+
 
 Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/navcam/README.md).
 
