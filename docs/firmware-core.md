@@ -197,9 +197,18 @@ The panel is served by the core and works without any installation:
   same action. Space on the keyboard and Y on the pad do the same thing, and B
   on the pad (or B/C on the keyboard) clears the fault.
 - **Drive with a deadman input**: the drive is only armed while LB on the
-  gamepad or Shift on the keyboard is held. Releasing it disarms immediately.
-  There is no separate arm button; a stop latches a fault that must be cleared
-  before the drive can be armed again.
+  gamepad, Shift on the keyboard, or the on-screen stick is held. Releasing it
+  disarms immediately. There is no separate arm button; a stop latches a fault
+  that must be cleared before the drive can be armed again.
+- **One analog stick, two jobs**: the drive card carries a round stick instead of
+  the four bars it used to have. Without a pad it is the control — a pointer drag
+  on the picture is the deadman as well as the input, so pressing it arms and
+  letting go disarms, and the middle 12 % is a radial dead zone that is rescaled
+  away so the full travel stays usable. With a pad attached the same dot turns
+  blue and mirrors the pad's own stick (dead zone and axis inversion included)
+  even while the rover stands still waiting for LB, because the point of the
+  picture then is to show what the pad is doing. A pad always wins over the
+  pointer and the keyboard: `computeInput()` reads pad, then stick, then keys.
 - **Rover top view**: rear-left and rear-right wheels show the real drive
   output (direction and magnitude) as a bar inside the wheel, the front axle is
   drawn as a dashed, empty wheel because it is free, and the camera and arm show

@@ -317,14 +317,20 @@ camera never blocks driving or telemetry, and it drives from a gamepad,
 keyboard or touch pad with a 300 ms command watchdog on the rover.
 
 The panel speaks Polish and English (switch in the top bar). The drive is armed
-only while a deadman input is held — LB on the gamepad or Shift on the keyboard
-— and STOP latches a fault. The emergency stop in the status strip cuts the
-drive and blocks the arm whatever the pad is doing, and the fault has to be
-cleared on purpose before anything moves again. The layout is three columns:
+only while a deadman input is held — LB on the gamepad, Shift on the keyboard, or
+the on-screen stick — and STOP latches a fault. The emergency stop in the status
+strip cuts the drive and blocks the arm whatever the pad is doing, and the fault
+has to be cleared on purpose before anything moves again. The layout is three columns:
 the drive, the camera pan/tilt sliders, the arm sliders and the log on the left,
 the image-and-sound card in the middle, and the rover drawings with telemetry on
-the right. The camera card also takes snapshots and plays the module's audio stream,
-and holds a small picture column next to the frame: five presets (auto, night, dark,
+the right. The drive card holds one analog stick instead of a row of bars: with
+no pad it *is* the steering control (drag it with a mouse or a finger — pressing
+it is the deadman, letting go stops the rover), and with a pad attached the same
+dot becomes a read-out of the pad, blue and following the stick even while the
+rover stands still waiting for LB. A pad always outranks the picture, so the two
+can never fight over one set of wheels. The camera card also takes snapshots and
+plays the module's audio stream, and holds a small picture column next to the
+frame: five presets (auto, night, dark,
 sun, manual), four sliders, seven colour-filter chips, two more chips that toggle the
 picture's orientation (mirror, and upside down — unlit on a normal boot, because the
 camera's own mount is already corrected inside the navcam and the chip only lights when

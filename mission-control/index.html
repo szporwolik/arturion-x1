@@ -113,27 +113,23 @@
         <h2 id="h-drive" data-i18n="drive.title">Napęd</h2>
       </header>
 
-      <div class="duty">
-        <div class="duty-row">
-          <span class="duty-label" data-i18n="drive.port">Lewe</span>
-          <div class="bar"><span id="bar-left"></span></div>
-          <output id="val-left">0%</output>
+      <div class="stick" id="stick" data-source="none">
+        <div class="stick-base" id="stick-base" role="application" aria-label="Gałka jazdy"
+             data-i18n-aria="drive.stickAria">
+          <span class="stick-ring" aria-hidden="true"></span>
+          <span class="stick-axis stick-axis-y" aria-hidden="true"></span>
+          <span class="stick-axis stick-axis-x" aria-hidden="true"></span>
+          <span class="stick-dot" id="stick-dot" aria-hidden="true"></span>
         </div>
-        <div class="duty-row">
-          <span class="duty-label" data-i18n="drive.starboard">Prawe</span>
-          <div class="bar"><span id="bar-right"></span></div>
-          <output id="val-right">0%</output>
+        <div class="stick-read">
+          <span><b data-i18n="drive.throttle">Gaz</b> <output id="val-throttle">0%</output></span>
+          <span><b data-i18n="drive.steer">Skręt</b> <output id="val-steer">0%</output></span>
         </div>
-        <div class="duty-row soft">
-          <span class="duty-label" data-i18n="drive.throttle">Gaz</span>
-          <div class="bar"><span id="bar-throttle"></span></div>
-          <output id="val-throttle">0%</output>
+        <div class="stick-read soft">
+          <span><b data-i18n="drive.port">Lewe</b> <output id="val-left">0%</output></span>
+          <span><b data-i18n="drive.starboard">Prawe</b> <output id="val-right">0%</output></span>
         </div>
-        <div class="duty-row soft">
-          <span class="duty-label" data-i18n="drive.steer">Skręt</span>
-          <div class="bar"><span id="bar-steer"></span></div>
-          <output id="val-steer">0%</output>
-        </div>
+        <p class="stick-hint" id="stick-hint" data-i18n="drive.stickHint">Bez pada: przeciągnij gałkę, żeby jechać — puszczenie zatrzymuje.</p>
       </div>
 
       <div class="aux">

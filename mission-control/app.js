@@ -75,10 +75,9 @@ const els = {
   estopBtn: el('btn-estop'),
   connToast: el('conn-toast'),
 
-  barLeft: el('bar-left'), valLeft: el('val-left'),
-  barRight: el('bar-right'), valRight: el('val-right'),
-  barThrottle: el('bar-throttle'), valThrottle: el('val-throttle'),
-  barSteer: el('bar-steer'), valSteer: el('val-steer'),
+  stick: el('stick'), stickBase: el('stick-base'), stickDot: el('stick-dot'), stickHint: el('stick-hint'),
+  valLeft: el('val-left'), valRight: el('val-right'),
+  valThrottle: el('val-throttle'), valSteer: el('val-steer'),
   hornBtn: el('btn-horn'),
   debugBtn: el('btn-debug'), debugDialog: el('debug-dialog'), debugLog: el('debug-log'),
   debugStats: el('debug-stats'), debugPause: el('debug-pause'), debugClear: el('debug-clear'),
@@ -236,7 +235,8 @@ const state = {
   padName: '',
   mapping: loadMapping(),
   capture: null,
-  deadman: { pad: false, key: false },
+  deadman: { pad: false, key: false, pointer: false },
+  padStick: { t: 0, s: 0 },
   padVector: { t: 0, s: 0 },
   lights: { front: false, rear: false, beacon: false },
   input: { t: 0, s: 0, source: 'none' },
@@ -632,6 +632,7 @@ function connect(host) {
     state.armed = false;
     state.deadman.pad = false;
     state.deadman.key = false;
+    state.deadman.pointer = false;
     // A socket we closed ourselves because the tab went away is not a fault.
     const suspended = state.suspended;
     state.suspended = false;
@@ -1204,6 +1205,7 @@ function setPassive(on, holder) {
     // Nothing may be held from a panel that no longer drives.
     state.deadman.pad = false;
     state.deadman.key = false;
+    state.deadman.pointer = false;
     state.armed = false;
     state.padVector = { t: 0, s: 0 };
     state.input = { t: 0, s: 0, source: 'none' };
@@ -1406,10 +1408,12 @@ function applyTelemetry(tm, lateBy = 0) {
     syncSliders();
   }
 
-  setBar(els.barLeft, els.valLeft, tm.left || 0);
-  setBar(els.barRight, els.valRight, tm.right || 0);
-  setBar(els.barThrottle, els.valThrottle, tm.throttle || 0);
-  setBar(els.barSteer, els.valSteer, tm.steer || 0, true);
+  // What the motors are actually doing, as a pair of numbers under the stick.
+  els.valLeft.textContent = signed(tm.left || 0);
+  els.valRight.textContent = signed(tm.right || 0);
+  // Gaz and Skręt belong to whoever holds the sticks, so they come from the
+  // input picture rather than from the rover's own duty.
+  renderStick();
 
   els.tIp.textContent = tm.ip || '—';
   els.tSsid.textContent = tm.ssid || '—';
@@ -1549,11 +1553,122 @@ function startCamTelemetry() {
   pollCamTelemetry();
 }
 
-function setBar(bar, valueEl, value, bidirectional = false) {
-  const v = clamp(value, -1, 1);
-  bar.style.width = `${Math.abs(v) * 100}%`;
-  bar.style.background = v < -0.01 ? 'linear-gradient(90deg, rgba(120,176,214,0.35), #78b0d6)' : '';
-  valueEl.textContent = bidirectional || v < 0 ? signed(v) : pct(v);
+/* ------------------------------------------------------------- analog stick
+ * One picture for both jobs: with a pad connected the dot follows the pad, and
+ * without one the same dot is the steering control, dragged with a mouse or a
+ * finger. The deadman is the pointer itself — pressing the stick arms the
+ * drive, letting go disarms it — so nothing can be driven by a page that was
+ * left alone.
+ */
+
+const STICK_DEAD_ZONE = 0.12;
+const STICK_SIZE = 126;          // must match .stick-base in styles.css
+
+const stickState = { x: 0, y: 0, holding: false };
+
+function stickVectorFromEvent(event) {
+  const base = els.stickBase;
+  if (!base) return { x: 0, y: 0 };
+  const rect = base.getBoundingClientRect();
+  const radius = Math.min(rect.width, rect.height) / 2;
+  if (radius <= 0) return { x: 0, y: 0 };
+  let x = (event.clientX - (rect.left + rect.width / 2)) / radius;
+  let y = ((rect.top + rect.height / 2) - event.clientY) / radius;
+  const magnitude = Math.hypot(x, y);
+  if (magnitude > 1) {
+    x /= magnitude;
+    y /= magnitude;
+  }
+  // Radial dead zone with a rescale, so the whole travel is still usable after
+  // the middle is taken out.
+  const clamped = Math.min(1, magnitude);
+  const scaled = clamped <= STICK_DEAD_ZONE
+    ? 0
+    : Math.min(1, (clamped - STICK_DEAD_ZONE) / (1 - STICK_DEAD_ZONE));
+  if (magnitude <= 0 || scaled === 0) return { x: 0, y: 0 };
+  return { x: (x / magnitude) * scaled, y: (y / magnitude) * scaled };
+}
+
+function stickUsable() {
+  // A pad owns the drive when it is there: the stick becomes its mirror, and
+  // dragging on the picture would be a second opinion nobody asked for.
+  return !state.pad && !state.passive;
+}
+
+function beginStickHold(event) {
+  if (!stickUsable()) return;
+  event.preventDefault();
+  els.stickBase.setPointerCapture?.(event.pointerId);
+  stickState.holding = true;
+  const v = stickVectorFromEvent(event);
+  stickState.x = v.x;
+  stickState.y = v.y;
+  setDeadman('pointer', true);
+  renderStick();
+}
+
+function moveStickHold(event) {
+  if (!stickState.holding) return;
+  const v = stickVectorFromEvent(event);
+  stickState.x = v.x;
+  stickState.y = v.y;
+  renderStick();
+}
+
+function endStickHold() {
+  if (!stickState.holding) return;
+  stickState.holding = false;
+  stickState.x = 0;
+  stickState.y = 0;
+  setDeadman('pointer', false);
+  renderStick();
+}
+
+function setupStick() {
+  const base = els.stickBase;
+  if (!base) return;
+  base.addEventListener('pointerdown', beginStickHold);
+  base.addEventListener('pointermove', moveStickHold);
+  base.addEventListener('pointerup', endStickHold);
+  base.addEventListener('pointercancel', endStickHold);
+  base.addEventListener('lostpointercapture', endStickHold);
+  window.addEventListener('blur', endStickHold);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) endStickHold();
+  });
+}
+
+// Where the dot sits: the pad's own stick, the keyboard, or the mouse, whichever
+// produced the last command. `state.input` is refreshed by sendDriveLoop, so the
+// picture and the command can never disagree.
+function renderStick() {
+  if (!els.stick || !els.stickDot) return;
+  const padDriving = !!state.pad && !stickState.holding;
+  const source = stickState.holding
+    ? 'pointer'
+    : (padDriving ? 'pad' : (state.input && state.input.source !== 'none' ? state.input.source : 'none'));
+  els.stick.dataset.source = source === 'keyboard' ? 'none' : source;
+  if (els.stickHint) {
+    els.stickHint.textContent = t(padDriving ? 'drive.stickHintPad' : 'drive.stickHint');
+  }
+  let x = 0;
+  let y = 0;
+  if (stickState.holding) {
+    x = stickState.x;
+    y = stickState.y;
+  } else if (padDriving) {
+    // The pad's own stick, dead zone and inversion included: this is the number
+    // that would be sent if LB were held.
+    x = state.padStick.s || 0;
+    y = state.padStick.t || 0;
+  } else if (state.input) {
+    x = state.input.s || 0;
+    y = state.input.t || 0;
+  }
+  const travel = (STICK_SIZE / 2) - 14;
+  els.stickDot.style.transform = `translate(${(x * travel).toFixed(1)}px, ${(-y * travel).toFixed(1)}px)`;
+  els.valThrottle.textContent = signed(y);
+  els.valSteer.textContent = signed(x);
 }
 
 function formatUptime(seconds) {
@@ -1829,7 +1944,7 @@ function renderAll() {
 /* --------------------------------------------------------------- deadman */
 
 function activeDeadman() {
-  return state.deadman.pad || state.deadman.key;
+  return state.deadman.pad || state.deadman.key || state.deadman.pointer;
 }
 
 // A refusal from the rover is the fastest truth there is about what it will
@@ -1873,7 +1988,7 @@ function setDeadman(source, held) {
     state.padVector = { t: 0, s: 0 };
     state.input = { t: 0, s: 0, source: 'none' };
     state.simDuty = { left: 0, right: 0 };
-    renderDuty(0, 0, 0, 0);
+    renderDuty(0, 0);
   }
   renderAll();
 }
@@ -1894,6 +2009,11 @@ function computeInput(armModeHeld) {
   if (armModeHeld) return { t: 0, s: 0, source: 'none' };
   if (Math.hypot(state.padVector.t, state.padVector.s) > 0) {
     return { t: state.padVector.t, s: state.padVector.s, source: 'pad' };
+  }
+  // The on-screen stick is the middle of the priority order: it outranks the
+  // keyboard while it is being held, and a pad outranks both.
+  if (stickState.holding) {
+    return { t: stickState.y, s: stickState.x, source: 'stick' };
   }
   const kb = keyboardVector();
   if (kb.t || kb.s) return { ...kb, source: 'keyboard' };
@@ -2022,6 +2142,10 @@ function pollPad() {
   }
 
   state.padVector = driveMode && !armMode ? { s: steer, t: throttle } : { t: 0, s: 0 };
+  // What the stick itself is doing, whatever the deadman has to say about it:
+  // the analog picture on the panel is a read-out of the pad, so it moves when
+  // the stick moves and the hint explains why the rover is still standing.
+  state.padStick = armMode ? { t: 0, s: 0 } : { t: throttle, s: steer };
 
   if (state.fault || dt <= 0) return;
 
@@ -2267,11 +2391,12 @@ function emergencyStop() {
   state.armed = false;
   state.deadman.pad = false;
   state.deadman.key = false;
+  state.deadman.pointer = false;
   state.padVector = { t: 0, s: 0 };
   state.input = { t: 0, s: 0, source: 'none' };
   state.simDuty = { left: 0, right: 0 };
   state.fault = state.fault || 'operator stop';
-  renderDuty(0, 0, 0, 0);
+  renderDuty(0, 0);
   holdServos();
   renderAll();
   log(t(online ? 'log.estop' : 'log.simStop'), 'bad');
@@ -2300,11 +2425,12 @@ function toggleLight(id) {
   renderLights();
 }
 
-function renderDuty(left, right, throttle, steer) {
-  setBar(els.barLeft, els.valLeft, left);
-  setBar(els.barRight, els.valRight, right);
-  setBar(els.barThrottle, els.valThrottle, throttle);
-  setBar(els.barSteer, els.valSteer, steer, true);
+// The two motor figures under the stick. Gaz and Skręt are not here: renderStick
+// owns them, so the command picture has one author and cannot flicker between
+// two of them.
+function renderDuty(left, right) {
+  els.valLeft.textContent = signed(left);
+  els.valRight.textContent = signed(right);
 }
 
 /* ------------------------------------------------------------------ camera */
@@ -5395,6 +5521,7 @@ function sendDriveLoop() {
   const armMode = isArmModeHeld();
   const input = computeInput(armMode);
   state.input = input;
+  renderStick();
 
   // A spectator sends nothing that moves anything.
   if (state.passive) {
@@ -5437,15 +5564,10 @@ function tickUi() {
       && els.telemSource.textContent !== t('tele.stale')) {
       els.telemSource.textContent = t('tele.stale');
     }
-    if (!state.armed && tm) renderDuty(tm.left || 0, tm.right || 0, 0, 0);
+    if (!state.armed && tm) renderDuty(tm.left || 0, tm.right || 0);
   } else {
     els.telemSource.textContent = t('tele.sim');
-    renderDuty(
-      state.simDuty.left,
-      state.simDuty.right,
-      clamp(state.input.t + state.input.s, -1, 1),
-      clamp(state.input.s, -1, 1),
-    );
+    renderDuty(state.simDuty.left, state.simDuty.right);
     renderRover();
     els.tIp.textContent = '—';
     els.tSsid.textContent = '—';
@@ -5827,8 +5949,9 @@ function setupActions() {
     syncImgStats();
     if (document.hidden) {
       keys.clear();
-      if (state.deadman.key || state.deadman.pad) {
+      if (state.deadman.key || state.deadman.pad || state.deadman.pointer) {
         state.deadman.key = false;
+        state.deadman.pointer = false;
         state.deadman.pad = false;
         if (state.status === 'online') send({ type: 'arm', armed: false });
         state.armed = false;
@@ -5864,6 +5987,8 @@ function boot() {
   setupPower();
   setupProximity();
   setupHorn();
+  setupStick();
+  renderStick();
   renderAll();
 
   if (state.camUrl) els.camAddr.value = state.camUrl;
