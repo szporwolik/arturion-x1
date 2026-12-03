@@ -73,7 +73,7 @@ const els = {
   statusEngines: el('status-engines'),
   cardDrive: el('card-drive'), cardCam: el('card-cam'), cardManip: el('card-manip'), cardRover: el('card-rover'),
   estopBtn: el('btn-estop'),
-  simBadge: el('sim-badge'),
+  connToast: el('conn-toast'),
 
   barLeft: el('bar-left'), valLeft: el('val-left'),
   barRight: el('bar-right'), valRight: el('val-right'),
@@ -226,7 +226,6 @@ const state = {
   ws: null,
   host: store.get('rover.host', '') || autoHost(),
   status: 'offline',
-  everOnline: false,      // has this page ever heard the rover? names the offline frame
   claimed: false,
   claimRetryMs: 0,
   passive: false,         // another panel holds control: this one only watches
@@ -589,6 +588,9 @@ function connect(host) {
 
   state.status = 'connecting';
   state.claimed = false;
+  // The silence watchdog measures from here, not from the last frame: a fresh
+  // socket gets its six seconds to prove itself before it is torn down again.
+  state.lastTelemetryMs = Date.now();
   renderAll();
   log(t('log.linking', { host: clean }));
 
@@ -1285,12 +1287,11 @@ function applyTelemetry(tm) {
   const first = state.telemetry === null;
   if (state.status !== 'online') {
     // The first frame is what makes a link: until it arrives the numbers on
-    // screen are the panel's own, and the frame around them says so.
+    // screen are the panel's own, and the toast says so.
     state.status = 'online';
     log(t('log.linkOk'));
   }
   state.telemetry = tm;
-  state.everOnline = true;
   state.armed = !!tm.armed;
   state.fault = tm.fault || '';
   state.lights = tm.lights || state.lights;
@@ -1510,16 +1511,11 @@ function renderStatus() {
   let kind = '';
   let vars;
 
-  // Anything that is not the live rover is a simulation: the drive, the arm and
-  // the readouts all come from the panel itself, so say it out loud.
-  const sim = state.status !== 'online';
-  document.body.dataset.sim = sim ? 'true' : 'false';
-  els.simBadge.hidden = !sim;
-  // A rover that answered and then went quiet is a different story from a page
-  // that never found one: the frame stays honest (nothing on it is live) but the
-  // label names the real problem instead of suggesting the panel changed mode.
-  const badge = t(state.everOnline ? 'sim.badgeLost' : 'sim.badge');
-  if (els.simBadge.textContent !== badge) els.simBadge.textContent = badge;
+  // No live rover: a popup says so and stays until telemetry is back. The
+  // numbers on screen are not wrapped in yellow any more - that frame turned a
+  // two-second hiccup into a mode the panel appeared to enter.
+  const offline = state.status !== 'online';
+  if (els.connToast) els.connToast.hidden = !offline;
 
   const faulted = !!state.fault;
   els.estopBtn.dataset.state = faulted ? 'clear' : 'stop';

@@ -124,29 +124,44 @@ body {
 /* The header stays pinned while the dashboard scrolls. */
 .top-stack { position: sticky; top: 0; z-index: 30; }
 
-/* Simulation warning: a yellow frame around the panel plus a strip above the
- * header, so nobody mistakes the numbers on screen for the real rover. */
-body[data-sim="true"]::after {
-  content: "";
+/* No link: a popup at the top of the viewport, not a frame around the whole
+ * panel. It stays for as long as the rover is silent, so nobody reads the last
+ * telemetry as if it were live, and disappears on the first frame back. */
+.conn-toast {
   position: fixed;
-  inset: 0;
-  border: 2px solid rgba(242, 193, 78, 0.7);
-  box-shadow: inset 0 0 26px rgba(242, 193, 78, 0.1);
-  pointer-events: none;
-  z-index: 44;
-}
-.sim-badge {
-  padding: 3px 14px 4px;
-  border-bottom: 1px solid rgba(242, 193, 78, 0.45);
-  background: rgba(56, 45, 18, 0.96);
-  color: var(--warn);
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 18px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(239, 83, 80, 0.55);
+  background: rgba(36, 20, 22, 0.96);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  color: #f3d9d8;
   font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0.04em;
 }
-.sim-badge[hidden] { display: none; }
+.conn-toast[hidden] { display: none; }
+.conn-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--bad);
+  box-shadow: 0 0 10px rgba(239, 83, 80, 0.7);
+  animation: conn-pulse 1.4s ease-in-out infinite;
+}
+@keyframes conn-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conn-dot { animation: none; }
+}
 
 /* Debug frame log ---------------------------------------------------------- */
 

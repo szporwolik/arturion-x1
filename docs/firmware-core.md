@@ -180,11 +180,12 @@ The panel is served by the core and works without any installation:
   current streaming frame without reopening the camera — `/capture` would freeze
   the video for a second, so it is never used for this. Motion is normalised to a
   350 ms reference interval, so the number means the same at any sampling rate.
-- **Simulation marker**: whenever the panel is not talking to the rover (no
-  address, connecting, or link lost) the whole viewport gets a yellow frame and
-  a `TRYB SYMULACJI` strip above the header, because every number on screen and
-  every move of the arm is then produced by the panel itself. It disappears the
-  moment telemetry starts arriving.
+- **No-link popup**: whenever the panel is not talking to the rover (no address,
+  connecting, or link lost) a small pill appears at the bottom of the screen
+  saying `Brak połączenia z łazikiem — próbuję ponownie…`, and the telemetry card
+  labels its numbers `brak łącza`. There is no separate simulation mode and no
+  frame around the panel: a two-second hiccup used to look like a mode the panel
+  had entered. The popup disappears on the first telemetry frame back.
 - **Emergency stop**: a red "Awaryjne zatrzymanie" button sits in the middle of
   the status strip. It ignores the pad, sends `stop`, zeroes the drive, stops
   sending servo targets (the arm holds the position it had) and latches a
@@ -559,8 +560,8 @@ The panel is served by the core and works without any installation:
   L lights, B or C clears a fault, Q/E pan the camera.
 - **Optional camera**: type the MJPEG address; a missing camera never blocks
   driving or telemetry, and an unreachable one is reported after 7 s.
-- **Simulation mode** when no rover is reachable, clearly labelled so nobody
-  mistakes it for a live link.
+- **No rover**: the panel keeps working as a simulator with the no-link popup
+  showing, so nobody mistakes its numbers for a live link.
 
 ## Control protocol
 
@@ -658,11 +659,12 @@ telemetry arrived at 1.5 Hz instead of 10 Hz, while with no client it answered i
   small number still drops the frame.
 
 The counters ride along in telemetry as `net.skip`, `net.slow`, `net.maxMs`,
-`net.room` and `net.div`. Measured on the HW-394 with one panel attached and
-RSSI −52: worst write 93 ms (was 1052 ms), longest gap between frames 411 ms (was
-1310 ms), telemetry 8.3–9 Hz, loop load 42–61 % (was 80–98 %). The panel turns a
-silence longer than 6 s into `UTRATA ŁĄCZNOŚCI` rather than a simulation it was
-never in.
+`net.room`, `net.div` and `net.stall`. The measurements that mattered: with one
+panel attached and RSSI −52 the worst write was 93 ms and the longest gap 411 ms
+(1052 ms and 1310 ms before the guards), and after Wi-Fi modem sleep was turned
+off (see the README) ping fell from 174 ms to 8 ms, telemetry sat at 10 Hz with a
+worst gap of 153 ms, and a silence longer than 6 s shows the no-link popup
+instead of a mode.
 
 Core to client:
 

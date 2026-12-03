@@ -11,6 +11,13 @@
 <body>
 <div class="backdrop" aria-hidden="true"></div>
 
+<!-- No rover on the socket: one popup says so and stays until telemetry comes
+     back. It replaces the old simulation frame, which made a brief hiccup look
+     like a mode the panel had entered. -->
+<div class="conn-toast" id="conn-toast" role="status" aria-live="polite" hidden>
+  <span class="conn-dot" aria-hidden="true"></span>
+  <span data-i18n="conn.lost">Brak połączenia z łazikiem — próbuję ponownie…</span>
+</div>
 <!-- Another panel holds the sticks. Shown over everything, because a panel
      that cannot act must not look like one that can. -->
 <div class="takeover" id="takeover" role="alertdialog" aria-labelledby="takeover-title" hidden>
@@ -30,7 +37,6 @@
 </div>
 
 <div class="top-stack">
-<div class="sim-badge" id="sim-badge" data-i18n="sim.badge" role="note" hidden>TRYB SYMULACJI</div>
 <header class="topbar">
   <div class="brand">
     <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
