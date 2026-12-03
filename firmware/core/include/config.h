@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.3.1"
+#define FW_VERSION "0.3.2"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 #define AP_SSID "ARTURION-X1"
 
@@ -27,14 +27,20 @@
 // socket may still be open but nothing is draining it, and a blocking write to
 // it would stall the control loop.
 #define TELEMETRY_CLIENT_TIMEOUT_MS 15000UL
-// A telemetry frame that takes longer than this to hand to the socket means the
-// peer's window is closed and the link is the bottleneck: the frame is counted
-// and reported, because a panel that falls into its "no rover" frame is
-// usually this number and not a lost socket.
+// A frame that needed longer than this to be drained into the socket means the
+// peer's window is closed and the link is the bottleneck: it is counted and
+// reported, because a panel that falls into its "no rover" frame is usually
+// this number and not a lost socket.
 #define TELEMETRY_SLOW_SEND_MS 40UL
 // The slowest the telemetry governor may fall back to: one frame in five, 2 Hz,
 // which is still enough to watch a gauge move while a weak link recovers.
 #define TELEMETRY_MAX_DIVIDER 5
+// Outgoing frames are framed and written straight to the socket without waiting
+// for it (see WebController::queueFrame). These are the two limits that keeps: a
+// frame larger than the first is refused, and a frame the peer has not taken
+// within the second is thrown away so the queue cannot grow without end.
+#define WS_SEND_MAX_BYTES 4096
+#define WS_SEND_STUCK_MS 4000UL
 
 // Drive: TB6612FNG, wired on the 90 x 150 mm board (2026-12-02).
 // Channel A reaches the RIGHT wheel and channel B the LEFT, because the motor

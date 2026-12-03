@@ -598,27 +598,44 @@ the latency.
 
 A 300 ms command watchdog is the safety net: no drive frame for a third of a
 second and the motors stop. It is meant to catch a lost panel, not a congested
-one, so the two things that can make a *healthy* rover look silent are handled
+one, so the things that can make a *healthy* rover look silent are handled
 explicitly:
 
 - **A frame is never written into a full socket.** `NetworkClient::write` waits
-  for a closed window in one-second slices, up to ten times, and then drops the
-  connection. The rover asks lwIP whether the socket is writable right now and
-  skips the telemetry frame if it is not — a skipped frame at 10 Hz is invisible,
-  a two-second stall is not.
-- **A blocked write does not count against the operator.** A send that took
-  longer than 40 ms gives its duration back to the command window, so the
-  watchdog measures how long the *panel* has been quiet, not how long the rover
-  spent writing to it.
+  for a closed window in one-second slices, up to ten times, then drops the
+  connection. Asking lwIP first whether the socket is writable is not enough —
+  it answers "yes" while the buffer has room for *some* bytes, and a 1.4 kB
+  telemetry frame then waits for the rest. That is what the rover did until
+  firmware 0.3.2, and the frame log of 2026-12-03 02:20 shows the bill: a 4.1 s
+  gap in the rover's own millisecond clock while the sonar was reading 10 Hz and
+  `maxMs` reported 7, because the stall happened in a write the counters never
+  saw. Sends now go through a small queue in `web.cpp`: the frame is framed by
+  hand, written with `MSG_DONTWAIT`, and an unfinished frame continues on the
+  next pass of the loop. Nothing waits for a socket, so nothing can stall the
+  control loop.
+- **A status frame is replaced, not queued.** The queue holds one frame in
+  flight and one waiting. While the socket is congested a newer telemetry frame
+  takes the waiting slot, because a stale reading is worth less than the next
+  one; a fault, a hand-over or an `ack` is marked critical and is never dropped
+  to make room for a gauge. A client that has taken nothing for four seconds is
+  closed rather than resumed: half a frame on the wire cannot be repaired, and
+  the panel reconnects in under a second.
 - **A refusal stops the panel from asking again.** When the rover answers
   `not armed`, the panel drops its own armed state at once instead of waiting for
   the next telemetry frame and pushing twenty-five more commands into a link that
   is already struggling.
 
-The frame log from 2026-12-03 is the case that produced all three: a two-second
+The frame log from 2026-12-03 is the case that produced the first two: a two-second
 write left 46 queued drive frames behind it, every one of them answered with
 `not armed` — 59 refusals in 35 seconds — and the rover latched `command timeout`
 four times while nobody had let go of the deadman.
+
+Telemetry now carries the evidence in `net`: `skip` (frames dropped on purpose),
+`slow` (frames that needed longer than 40 ms to drain), `maxMs` (the worst of
+them), `stallMs` (the worst gap between two passes of the loop in the last
+second) and `stall` (passes blocked for more than 300 ms, cumulative). A frozen
+panel and a frozen rover look identical from a browser; `stallMs` is what tells
+them apart.
 ## Firmware updates over Wi-Fi
 
 The first firmware on each board goes in through the cable. After that both the

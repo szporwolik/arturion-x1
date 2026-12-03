@@ -664,29 +664,58 @@ telemetry arrived at 1.5 Hz instead of 10 Hz, while with no client it answered i
   the telemetry rate drops a step, from 10 Hz to 5, 3.3, 2.5 and 2 Hz; one clean
   second gives a step back. A frame that is never sent cannot stall the loop, and
   at 2 Hz a gauge still visibly moves while the link recovers.
-- **A skip after a slow write.** The client whose frame took too long misses the
-  next two frames, so a congested peer is probed occasionally instead of ten
-  times a second.
 - **A room check.** A frame is only sent when lwIP says the socket can take bytes
   right now — a `select()` for writability with no timeout, which costs nothing
   and needs no buffer arithmetic. `availableForWrite()` cannot be used: it answers
-  0 on this core even while data flows. This is the guard that matters, because
-  `NetworkClient::write` retries a full window for up to ten seconds and then
-  drops the connection; a skipped frame at 10 Hz is invisible by comparison.
+  0 on this core even while data flows.
 - **The command window is repaid.** A write that took longer than
   `TELEMETRY_SLOW_SEND_MS` gives its duration back to the drive watchdog
   (`lastDriveMs_ += tookMs`), because the loop was busy being ours, not silent
   because the operator let go. Without it, a two second write looks exactly like a
   missing panel and latches `command timeout` for a fault nobody caused.
 
+**0.3.2 replaced that whole path with a queue.** The room check above turned out
+to be insufficient: `select()` reports a socket writable as soon as it has room
+for *one* byte, so a 1.4 kB frame still waited for the rest of the buffer, and the
+write itself was invisible to `maxMs` because the frame that would have reported
+it could not be sent either. The frame log of 2026-12-03 02:20 is the proof — the
+rover's own `ms` counter jumped 68951 → 73094 (4.1 s) while the sonar was reading
+at 10 Hz (`ok` 543 → 1094, six timeouts, seven retries in 57 s) and the panel saw
+pressure and distance freeze and then jump. The LED on GPIO2 was not involved:
+it is two `digitalWrite` calls and one `connectedClients()` per second.
+
+Every outgoing frame now leaves through `WebController::queueFrame`:
+
+- The payload is wrapped in a text frame by hand (`0x81`, then 1, 2 or 8 length
+  bytes) and written straight to the socket with `MSG_DONTWAIT`, bypassing
+  `WebSocketsServer::sendTXT` and therefore `NetworkClient::write` entirely.
+- A partial write is normal: the offset into the frame is remembered and
+  `pumpSends()` continues it on the next pass of the loop, so a congested socket
+  costs a few microseconds per pass instead of a second.
+- Each client slot holds **one frame in flight and one waiting**. A newer
+  telemetry frame takes the waiting slot (a stale reading is worth less than the
+  next one, and `net.skip` counts the replacements); a fault, a hand-over, an
+  `ack` or an `error` is *critical* and is never dropped for a gauge.
+- A frame the peer has not taken for `WS_SEND_STUCK_MS` (4 s) closes the client
+  instead of being resumed: half a frame on the wire cannot be repaired, and the
+  panel reconnects in under a second. A new client on a recycled slot inherits
+  nothing (`resetSend`).
+
+The governor stays (its input is now "frames that needed longer than 40 ms to
+drain"), and so does the quiet-client timeout; the repayment and the skip-two
+logic are gone with the blocking write they defended against.
+
 The counters ride along in telemetry as `net.skip`, `net.slow`, `net.maxMs`,
-`net.room`, `net.div` and `net.stall`. `room` is now the last probe: `1` writable,
-`0` full, `-1` the probe failed, `-2` the library gave no socket. The measurements
-that mattered: with one panel attached and RSSI −52 the worst write was 93 ms and
-the longest gap 411 ms (1052 ms and 1310 ms before the guards), and after Wi-Fi
-modem sleep was turned off (see the README) ping fell from 174 ms to 8 ms,
-telemetry sat at 10 Hz with a worst gap of 153 ms, and a silence longer than 6 s
-shows the no-link popup instead of a mode.
+`net.room`, `net.div`, `net.stall` and `net.stallMs`. `room` is now the last
+probe: `1` writable, `0` full, `-1` the probe failed, `-2` the library gave no
+socket. `stallMs` is the worst gap between two passes of the loop in the last
+second and `stall` counts passes blocked for more than 300 ms: a frozen panel and
+a frozen rover look identical from a browser, and this is the number that tells
+them apart. The measurements that mattered: with one panel attached and RSSI −52
+the worst write was 93 ms and the longest gap 411 ms (1052 ms and 1310 ms before
+the guards), and after Wi-Fi modem sleep was turned off (see the README) ping fell
+from 174 ms to 8 ms, telemetry sat at 10 Hz with a worst gap of 153 ms, and a
+silence longer than 6 s shows the no-link popup instead of a mode.
 
 Core to client:
 
@@ -719,15 +748,18 @@ that missed the `owner` frame still learns about a hand-over within 100 ms.
 
 - `heap` is `{free, total}` in bytes; the panel shows used/total.
 - `fs` is `{used, total}` for the LittleFS partition.
-- `net` is `{skip, slow, maxMs, room, div, stall, clients}`: frames the rover did
-  not send because the socket had no room or because its client was resting after
-  a slow write, writes that took longer than `TELEMETRY_SLOW_SEND_MS` (40 ms),
-  the longest such write since boot, the result of the last writability probe
-  (`1` writable, `0` full, `-1` probe failed, `-2` no socket), the current
-  telemetry divider (1 = 10 Hz, 5 = 2 Hz), control passes that were blocked for
-  longer than the 300 ms command watchdog, and the number of connected panels. It
-  is the number to look at when a panel falls into its offline state: a healthy
-  link keeps `slow` and `maxMs` near zero.
+- `net` is `{skip, slow, maxMs, room, div, stall, stallMs, clients}`: frames the
+  send queue replaced or dropped on purpose (a fresher reading took the slot, or a
+  client that had stopped reading was closed), frames that needed longer than
+  `TELEMETRY_SLOW_SEND_MS` (40 ms) to drain into the socket, the longest such
+  frame since boot, the result of the last socket probe (`1` writable, `0` full,
+  `-1` probe failed, `-2` no socket), the current telemetry divider (1 = 10 Hz,
+  5 = 2 Hz), control passes that were blocked for longer than the 300 ms command
+  watchdog, the worst single gap between two passes in the last second, and the
+  number of connected panels. It is the number to look at when a panel falls into
+  its offline state: a healthy link keeps `slow`, `maxMs` and `stallMs` near
+  zero, and a frozen panel next to `stallMs: 0` means the rover was answering all
+  along.
 - `cpu` is the share of wall time spent inside the control loop, sampled once a
   second — a cheap load estimate, not an idle-task measurement. The panel labels
   it "Obciążenie CPU" because that is the word everyone expects, and the tooltip

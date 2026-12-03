@@ -17,9 +17,10 @@
 // The frame writer in the Arduino core can wait a full second per retry - ten
 // retries - for a socket to become writable, so one congested client stalls the
 // control loop for seconds. On a weak link that happens with no misbehaving peer
-// at all: the peer's window is simply closed. The socket itself is private to
-// WebSocketsServer, so ask for it through a subclass just deep enough to hand it
-// out, and skip a frame rather than wait for it.
+// at all: the peer's window is simply closed. So the frames this class sends are
+// framed here and written with MSG_DONTWAIT instead of through the library; only
+// the socket handle is needed, which is why it is asked for through a subclass
+// just deep enough to hand it out.
 class RoverWebSockets : public WebSocketsServer {
  public:
   RoverWebSockets() : WebSocketsServer(WS_PORT) {}
@@ -68,8 +69,13 @@ class WebController {
   void stopTest(const char* reason);
   void broadcastTelemetry();
   void sendEveryone(String& out, bool force = false);
-  bool socketHasRoom(uint8_t client, size_t bytes);
-  bool sendTelemetryTo(uint8_t client, String& out, bool force = false);
+  // Every frame the rover sends leaves through this queue. `critical` frames
+  // (a fault, a hand-over, an ack) are worth waiting for and are appended;
+  // telemetry is worth replacing, because the next tick has fresher numbers.
+  bool queueFrame(uint8_t client, const String& payload, bool critical);
+  void pumpSends();
+  void resetSend(uint8_t client);
+  bool flushClient(uint8_t client, uint32_t nowMs);
   void updateDrive();
   void stopAll(const char* reason);
   void sendError(uint8_t client, const char* message);
@@ -105,17 +111,25 @@ class WebController {
   // to it stalls this whole loop - so remember when each one last spoke and
   // leave the quiet ones out.
   uint32_t clientSeenMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
-  uint8_t clientMisses_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
-  // Counters for the frame we did not send because the socket had no room and
-  // the one that took too long anyway: they are what turns "the panel fell into
-  // simulation on a bad link" into a number.
+  // Counters for the frames the link would not take: they are what turns "the
+  // panel fell into simulation on a bad link" into a number.
   uint32_t txSkipped_ = 0;
   uint32_t txSlow_ = 0;
   uint16_t txMaxMs_ = 0;
   uint32_t lastLoopMs_ = 0;      // start of the previous pass, for stall detection
   uint16_t loopStalls_ = 0;
+  uint16_t stallMaxMs_ = 0;      // worst pass gap since the last governor tick
+  uint16_t stallWindowMs_ = 0;   // ...and the one published in `net`
   int16_t socketRoom_ = -3;                              // last writability probe
-  uint8_t clientSkipFrames_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
+  // The send queue, one slot set per client: the frame being written (with how
+  // far into it the socket has got) and one frame waiting behind it. Two slots,
+  // not a ring: a rover state is not a stream of records, and a panel that is
+  // behind wants the newest reading rather than every reading.
+  String sendHead_[WEBSOCKETS_SERVER_CLIENT_MAX];
+  size_t sendOff_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
+  uint32_t sendSinceMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
+  String sendNext_[WEBSOCKETS_SERVER_CLIENT_MAX];
+  bool sendNextCritical_[WEBSOCKETS_SERVER_CLIENT_MAX] = {false};
   // The last refusal sent to each client: a queue of frames the rover has
   // already said "no" to must not become a queue of blocking writes.
   uint32_t clientErrMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};

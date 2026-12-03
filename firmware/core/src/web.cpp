@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <LittleFS.h>
 #include <WiFiClient.h>
+#include <errno.h>
 #include <lwip/sockets.h>
 
 #include "config.h"
@@ -76,9 +77,17 @@ void WebController::loop() {
   // a radio hiccup from latching a fault nobody caused.
   const uint32_t loopGapMs = lastLoopMs_ == 0 ? 0 : nowMs - lastLoopMs_;
   lastLoopMs_ = nowMs;
+  // The worst gap of the last second rides along in the telemetry: a panel that
+  // froze for two seconds and a rover that froze for two seconds look identical
+  // from the browser, and this is the number that tells them apart.
+  if (loopGapMs > stallMaxMs_) stallMaxMs_ = loopGapMs > 65535 ? 65535 : loopGapMs;
 
   http_.handleClient();
   ws_.loop();
+  // Whatever the sockets would not take on the previous pass: continue it here,
+  // so a frame split by a full buffer still finishes at loop speed rather than at
+  // telemetry speed.
+  pumpSends();
   updateDrive();
 
   // A replaced panel is only picked up by a boot (LittleFS caches handles), and
@@ -157,6 +166,8 @@ void WebController::loop() {
     } else if (slowNow == 0 && telemetryDivider_ > 1) {
       telemetryDivider_ -= 1;
     }
+    stallWindowMs_ = stallMaxMs_;
+    stallMaxMs_ = 0;
   }
 
   if (now - lastTelemetryMs_ >= TELEMETRY_PERIOD_MS) {
@@ -515,10 +526,12 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
       Serial.printf("[ws] client %u connected from %s\n", client, ip ? ip : "?");
       if (client < WEBSOCKETS_SERVER_CLIENT_MAX) {
         clientSeenMs_[client] = millis();
-        clientMisses_[client] = 0;
         clientConnectMs_[client] = millis();
         clientIp_[client] = ip ? ip : "";
         clientName_[client] = "";
+        // A new browser on a recycled slot must not inherit what the old one
+        // never finished reading.
+        resetSend(client);
       }
       JsonDocument doc;
       doc["type"] = "hello";
@@ -528,7 +541,7 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
       doc["armed"] = armed_;
       String out;
       serializeJson(doc, out);
-      ws_.sendTXT(client, out);
+      queueFrame(client, out, true);
       // The panel that just opened takes the sticks: the child holding the new
       // phone should not have to hunt for a button, and the panel that loses it
       // is told so, by name, instead of quietly doing nothing.
@@ -539,10 +552,10 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
       Serial.printf("[ws] client %u disconnected\n", client);
       if (client < WEBSOCKETS_SERVER_CLIENT_MAX) {
         clientSeenMs_[client] = 0;
-        clientMisses_[client] = 0;
         clientConnectMs_[client] = 0;
         clientIp_[client] = "";
         clientName_[client] = "";
+        resetSend(client);
       }
       if (client == controlOwner_) {
         controlOwner_ = 255;
@@ -558,7 +571,6 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
       // decides whether it is worth pushing telemetry to it.
       if (client < WEBSOCKETS_SERVER_CLIENT_MAX) {
         clientSeenMs_[client] = millis();
-        clientMisses_[client] = 0;
       }
       if (length > 1024) {
         sendError(client, "command too large");
@@ -759,21 +771,16 @@ void WebController::handleCommand(uint8_t client, const char* type,
   if (strcmp(type, "ping") == 0) {
     JsonDocument reply;
     reply["type"] = "pong";
-    reply["t"] = doc["t"] | 0;
+    // The panel sends its own epoch milliseconds back, which is 41 bits wide: a
+    // 32-bit read turns it into a zero and makes the frame log lie about the
+    // round trip. A double holds it exactly and prints as an integer.
+    reply["t"] = doc["t"].as<double>();
     reply["ms"] = millis();
     String out;
     serializeJson(reply, out);
-    // A pong is a courtesy; a stalled write waiting for a congested socket is
-    // not worth it. The panel measures liveness from telemetry, not from these.
-    if (socketHasRoom(client, out.length() + 8)) {
-      const uint32_t startMs = millis();
-      ws_.sendTXT(client, out);
-      const uint32_t tookMs = millis() - startMs;
-      if (tookMs > txMaxMs_) txMaxMs_ = tookMs > 65535 ? 65535 : tookMs;
-      if (tookMs > TELEMETRY_SLOW_SEND_MS) txSlow_ += 1;
-    } else {
-      txSkipped_ += 1;
-    }
+    // A pong is a courtesy and takes the same queue as everything else: a stalled
+    // socket costs it a slot, never the control loop.
+    queueFrame(client, out, false);
     return;
   }
 
@@ -792,7 +799,7 @@ void WebController::handleCommand(uint8_t client, const char* type,
     reply["armed"] = armed_;
     String out;
     serializeJson(reply, out);
-    ws_.sendTXT(client, out);
+    queueFrame(client, out, true);
     return;
   }
 
@@ -1021,7 +1028,7 @@ void WebController::grantControl(uint8_t client, const char* why) {
   reply["client"] = client;
   String out;
   serializeJson(reply, out);
-  ws_.sendTXT(client, out);
+  queueFrame(client, out, true);
 }
 
 // Tells every panel except the owner who holds the sticks. The name comes from
@@ -1043,8 +1050,9 @@ void WebController::tellOthersWhoHasControl(uint8_t newOwner) {
   serializeJson(doc, out);
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
     if (i == newOwner || !ws_.clientIsConnected(i)) continue;
-    ws_.sendTXT(i, out);
+    queueFrame(i, out, true);
   }
+  pumpSends();
 }
 
 uint8_t WebController::newestClient(uint8_t exceptClient) {
@@ -1183,6 +1191,7 @@ void WebController::broadcastTelemetry() {
   net["room"] = socketRoom_;
   net["div"] = telemetryDivider_;   // 1 = 10 Hz, 5 = 2 Hz
   net["stall"] = loopStalls_;       // control passes that were blocked > 300 ms
+  net["stallMs"] = stallWindowMs_;  // worst pass gap in the last second
   net["clients"] = static_cast<int>(ws_.connectedClients());
 
   String out;
@@ -1190,77 +1199,10 @@ void WebController::broadcastTelemetry() {
   sendEveryone(out);
 }
 
-// One frame to every client that is still listening. broadcastTXT writes to
-// them in turn and blocks when one has stopped reading (frozen tab, sleeping
-// laptop, dead Wi-Fi): the control loop then stalls, the 300 ms drive watchdog
-// fires and HTTP responses get cut. So send by hand, skip anyone who has gone
-// quiet, and drop a client that refuses three frames in a row.
-bool WebController::socketHasRoom(uint8_t client, size_t bytes) {
-  (void)bytes;
-  WEBSOCKETS_NETWORK_CLASS* socket = ws_.socketOf(client);
-  if (socket == nullptr) {
-    socketRoom_ = -2;   // the library gave us nothing to look at
-    return true;        // ...so send and let the timing counters report the cost
-  }
-  const int fd = socket->fd();
-  if (fd < 0) {
-    socketRoom_ = -2;
-    return true;
-  }
-  // Ask lwIP whether this socket can take bytes right now, with no waiting.
-  // availableForWrite() reports 0 on this core even while data flows, and a
-  // zero-sized send buffer is the one thing worth avoiding: NetworkClient::write
-  // retries for up to ten seconds against a full window and then drops the
-  // connection. One frame not sent is nothing at 10 Hz; a stalled loop is the
-  // difference between driving and a "command timeout".
-  fd_set writeSet;
-  FD_ZERO(&writeSet);
-  FD_SET(fd, &writeSet);
-  struct timeval tv;
-  tv.tv_sec = 0;
-  tv.tv_usec = 0;
-  const int ready = select(fd + 1, nullptr, &writeSet, nullptr, &tv);
-  socketRoom_ = ready > 0 ? 1 : (ready == 0 ? 0 : -1);
-  if (ready <= 0) return false;
-  return true;
-}
-
-bool WebController::sendTelemetryTo(uint8_t client, String& out, bool force) {
-  // Two frames in a row that would not fit or took too long earn this client a
-  // short rest: on a congested link every attempt costs the loop, and a skipped
-  // frame is invisible at 10 Hz. A forced frame (a latched fault, a stopped
-  // test) ignores both gates: not telling the panel about a fault is worse than
-  // one blocked write.
-  if (!force) {
-    if (clientSkipFrames_[client] > 0) {
-      clientSkipFrames_[client] -= 1;
-      txSkipped_ += 1;
-      return true;
-    }
-    if (!socketHasRoom(client, out.length() + 8)) {
-      // A text frame adds two to four bytes of header; leave room for it too.
-      txSkipped_ += 1;
-      return true;   // not a failure: the frame was simply dropped on purpose
-    }
-  }
-  const uint32_t startMs = millis();
-  const bool sent = ws_.sendTXT(client, out);
-  const uint32_t tookMs = millis() - startMs;
-  if (tookMs > txMaxMs_) txMaxMs_ = tookMs > 65535 ? 65535 : tookMs;
-  if (tookMs > TELEMETRY_SLOW_SEND_MS) {
-    txSlow_ += 1;
-    // The peer's window was closed: let this client rest for two frames instead
-    // of probing it ten times a second.
-    clientSkipFrames_[client] = 2;
-    // The loop was busy being ours, not the operator's: give the command window
-    // back the time this send stole. Without it a two second write looks exactly
-    // like a panel that stopped talking, and the rover latches a fault nobody
-    // caused - the frame log of 2026-12-03 has fifty-nine of those.
-    lastDriveMs_ += tookMs;
-  }
-  return sent;
-}
-
+// One frame to every client that is still listening. A client that has stopped
+// talking (frozen tab, sleeping laptop) is also a client that has stopped
+// reading: leave the quiet ones out, and let the queue drop what a congested one
+// cannot take yet.
 void WebController::sendEveryone(String& out, bool force) {
   const uint32_t now = millis();
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
@@ -1268,17 +1210,156 @@ void WebController::sendEveryone(String& out, bool force) {
     const bool quiet = clientSeenMs_[i] != 0
         && now - clientSeenMs_[i] > TELEMETRY_CLIENT_TIMEOUT_MS;
     if (quiet) continue;
-    if (!sendTelemetryTo(i, out, force)) {
-      clientMisses_[i] += 1;
-      if (clientMisses_[i] >= 3) {
-        Serial.printf("[ws] dropping silent client %u\n", i);
-        ws_.disconnect(i);
-        clientMisses_[i] = 0;
-      }
-    } else {
-      clientMisses_[i] = 0;
+    queueFrame(i, out, force);
+  }
+  pumpSends();
+}
+
+// Wraps a payload in a WebSocket text frame and puts it in the client's waiting
+// slot. No bytes move here: a status frame that arrives while the previous one is
+// still half way down a congested socket replaces it, and a critical frame
+// queues behind nothing that could be more important than it.
+bool WebController::queueFrame(uint8_t client, const String& payload, bool critical) {
+  if (client >= WEBSOCKETS_SERVER_CLIENT_MAX) return false;
+  if (payload.length() > WS_SEND_MAX_BYTES - 10) return false;
+
+  const bool waiting = sendNext_[client].length() > 0;
+  if (!critical) {
+    if (waiting && sendNextCritical_[client]) {
+      // Something the panel must see is queued: a reading can wait for the next
+      // tick, which will be truer than this one anyway.
+      txSkipped_ += 1;
+      return false;
+    }
+    sendNext_[client].remove(0);   // replaced below: the newest reading wins
+  } else if (waiting && !sendNextCritical_[client]) {
+    sendNext_[client].remove(0);   // a fault is worth more than a status
+  } else if (waiting && sendNext_[client].length() + payload.length() + 10
+                        > WS_SEND_MAX_BYTES) {
+    txSkipped_ += 1;
+    sendNext_[client].remove(0);   // no room to keep both: the newer one goes
+  }
+  if (critical) sendNextCritical_[client] = true;
+
+  String& slot = sendNext_[client];
+  const size_t length = payload.length();
+  slot.reserve(length + 10);
+  slot += static_cast<char>(0x81);            // FIN + text
+  if (length < 126) {
+    slot += static_cast<char>(length);
+  } else if (length < 65536) {
+    slot += static_cast<char>(126);
+    slot += static_cast<char>((length >> 8) & 0xFF);
+    slot += static_cast<char>(length & 0xFF);
+  } else {
+    slot += static_cast<char>(127);
+    for (int shift = 56; shift >= 0; shift -= 8) {
+      slot += static_cast<char>((static_cast<uint64_t>(length) >> shift) & 0xFF);
     }
   }
+  slot += payload;
+  return true;
+}
+
+// Hands as much of the queue to the sockets as they will take right now. A
+// partial write is legal and expected: the offset is remembered and the next pass
+// continues exactly where this one stopped, which is what makes the whole thing
+// non-blocking.
+void WebController::pumpSends() {
+  const uint32_t now = millis();
+  for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
+    if (!ws_.clientIsConnected(i)) {
+      if (sendHead_[i].length() || sendNext_[i].length()) {
+        sendHead_[i].remove(0);
+        sendNext_[i].remove(0);
+        sendNextCritical_[i] = false;
+        sendOff_[i] = 0;
+      }
+      continue;
+    }
+    if (sendHead_[i].length() || sendNext_[i].length()) flushClient(i, now);
+  }
+}
+
+// Drops whatever this slot still owes the socket. Called when a client leaves
+// and when a new one takes its index: bytes from one browser must never be the
+// header of another.
+void WebController::resetSend(uint8_t client) {
+  if (client >= WEBSOCKETS_SERVER_CLIENT_MAX) return;
+  sendHead_[client].remove(0);
+  sendNext_[client].remove(0);
+  sendNextCritical_[client] = false;
+  sendOff_[client] = 0;
+  sendSinceMs_[client] = 0;
+}
+
+bool WebController::flushClient(uint8_t client, uint32_t nowMs) {
+  if (sendHead_[client].length() == 0) {
+    if (sendNext_[client].length() == 0) return true;
+    sendHead_[client] = sendNext_[client];
+    sendNext_[client].remove(0);
+    sendNextCritical_[client] = false;
+    sendOff_[client] = 0;
+    sendSinceMs_[client] = nowMs;
+  }
+
+  WEBSOCKETS_NETWORK_CLASS* socket = ws_.socketOf(client);
+  const int fd = socket == nullptr ? -1 : socket->fd();
+  if (fd < 0) {
+    // Already gone: the library reached the same conclusion first.
+    socketRoom_ = -2;
+    resetSend(client);
+    return false;
+  }
+
+  const size_t total = sendHead_[client].length();
+  const char* base = sendHead_[client].c_str();
+  while (sendOff_[client] < total) {
+    const int wrote = ::send(fd, base + sendOff_[client], total - sendOff_[client],
+                             MSG_DONTWAIT);
+    if (wrote > 0) {
+      sendOff_[client] += static_cast<size_t>(wrote);
+      // The four second budget is for the socket making *no* progress: a link
+      // that trickles a frame down slowly is slow, not dead.
+      sendSinceMs_[client] = nowMs;
+      continue;
+    }
+    if (wrote < 0 && (errno == EWOULDBLOCK || errno == EAGAIN)) break;  // full buffer
+    if (wrote < 0 && errno == EINTR) continue;
+    // A closed or broken socket, half way through a frame: nothing after this
+    // point could be parsed, so close and let the panel open a new one.
+    Serial.printf("[ws] client %u send failed (%d), closing\n", client, errno);
+    txSkipped_ += 1;
+    resetSend(client);
+    ws_.disconnect(client);
+    return false;
+  }
+
+  if (sendOff_[client] < total) {
+    socketRoom_ = 0;
+    const uint32_t waited = nowMs - sendSinceMs_[client];
+    if (waited > WS_SEND_STUCK_MS) {
+      // Part of this frame is already on the wire, so its tail cannot simply be
+      // dropped: everything after it would be read as the rest of this one. A
+      // peer that has taken nothing for four seconds is gone anyway - close it
+      // and let the panel reconnect, which is the only clean state left.
+      Serial.printf("[ws] client %u took no data for %lu ms, closing\n", client,
+                    static_cast<unsigned long>(waited));
+      txSkipped_ += 1;
+      resetSend(client);
+      ws_.disconnect(client);
+      return false;
+    }
+    return false;
+  }
+
+  socketRoom_ = 1;
+  const uint32_t took = nowMs - sendSinceMs_[client];
+  if (took > txMaxMs_) txMaxMs_ = took > 65535 ? 65535 : took;
+  if (took >= TELEMETRY_SLOW_SEND_MS) txSlow_ += 1;
+  sendHead_[client].remove(0);
+  sendOff_[client] = 0;
+  return true;
 }
 
 void WebController::sendAck(uint8_t client, const char* what) {
@@ -1287,7 +1368,8 @@ void WebController::sendAck(uint8_t client, const char* what) {
   doc["what"] = what;
   String out;
   serializeJson(doc, out);
-  ws_.sendTXT(client, out);
+  queueFrame(client, out, true);
+  pumpSends();
 }
 
 void WebController::sendError(uint8_t client, const char* message) {
@@ -1305,7 +1387,8 @@ void WebController::sendError(uint8_t client, const char* message) {
   doc["message"] = message;
   String out;
   serializeJson(doc, out);
-  ws_.sendTXT(client, out);
+  queueFrame(client, out, true);
+  pumpSends();
 }
 
 void WebController::logSummary(Stream& log) {
