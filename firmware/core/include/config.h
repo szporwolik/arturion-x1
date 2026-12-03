@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.2.13"
+#define FW_VERSION "0.2.14"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 #define AP_SSID "ARTURION-X1"
 
@@ -168,6 +168,19 @@
 // times a second while a button is held, so a lost release cannot leave the horn
 // howling.
 #define BUZZER_COMMAND_TIMEOUT_MS 400UL
+
+// Status LED ----------------------------------------------------------------
+// The blue LED most of these boards carry on D2: it says whether anybody is
+// driving this rover, which is the one thing you want to know while standing
+// next to it with a gamepad. GPIO2 is a strapping pin, so it is left alone until
+// setup() runs; if the LED on a particular board is wired the other way round
+// (cathode to the pin), set STATUS_LED_ACTIVE_HIGH to 0 and nothing else changes.
+#define PIN_STATUS_LED 2
+#define STATUS_LED_ACTIVE_HIGH 1
+// Half-periods, so a full blink is twice these: 1 Hz while a panel is connected,
+// 4 Hz while the drive is armed.
+#define STATUS_LED_SLOW_MS 500UL
+#define STATUS_LED_FAST_MS 125UL
 
 // Peripheral map: the pins below are reserved for the next stages. The sonar
 // and the buzzer above already use theirs; the rest is still unconnected.

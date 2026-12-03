@@ -9,6 +9,7 @@
 #include "ota.h"
 #include "power_monitor.h"
 #include "range_sensor.h"
+#include "status_led.h"
 #include "web.h"
 
 namespace {
@@ -17,6 +18,7 @@ Drive g_drive;
 PowerMonitor g_power;
 RangeMonitor g_range;
 Buzzer g_buzzer;
+StatusLed g_led;
 WebController g_web(g_drive, g_power, g_range, g_buzzer);
 uint32_t g_lastStatMs = 0;
 uint32_t g_lastWifiMs = 0;
@@ -64,6 +66,7 @@ void setup() {
   g_drive.begin();
   g_buzzer.begin();
   g_range.begin();
+  g_led.begin(PIN_STATUS_LED);
   mountFilesystem();
 
   // The bus comes up before anything that could want it, and says out loud what
@@ -102,6 +105,9 @@ void loop() {
   // which state it is in.
   g_buzzer.loop(now);
   g_web.loop();
+  // The one light on the board: off with nobody listening, slow while a panel is
+  // connected, fast while the drive is armed. A timestamp compare, no waiting.
+  g_led.update(now, g_web.panelConnected(), g_web.armed());
   otaLoop();
 
   if (now - g_lastWifiMs >= 1000UL) {

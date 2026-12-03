@@ -137,13 +137,14 @@ flowchart LR
 | 39 | Bumper 2 (input only, needs a pull-up) | planned |
 | 35 | Bumper 3 (input only, needs a pull-up) | planned |
 | 4 | KY-006 passive buzzer (LEDC channel 8, 10 bit, strapping pin) | wired |
+| 2 | Status LED (D2 on the board): off / slow blink / fast blink | wired |
 | 14 | SPI SCK | reserve |
 | 13 | SPI MOSI | reserve |
 | 17 | SPI MISO | reserve |
 | 5 | SPI CS (strapping pin) | reserve |
 | 16 | free | — |
 | 1, 3 | UART TX/RX | debug console |
-| 2, 12, 15 | free, strapping pins | reserve |
+| 12, 15 | free, strapping pins | reserve |
 
 GPIO 34–39 are input-only and have no internal pull-ups: every switch there
 needs an external resistor. No pin in the table is assigned twice; the pin map
@@ -159,6 +160,14 @@ GPIO4 is a strapping pin: it is sampled at reset. A passive buzzer is a coil tha
 draws nothing on its own, so it cannot hold the pin at an unwanted level, but the
 firmware still leaves the buzzer's LEDC channel at zero duty until it has booted
 and never plays a tone during startup.
+
+GPIO2 is the blue LED most of these boards carry next to the USB socket (D2 on
+the silkscreen), and it is a strapping pin too — so it is touched only in
+`setup()`, after the ROM has read its straps. It answers one question from across
+the table: **off** nobody is connected, **slow blink** (1 Hz) a panel is connected
+and the wheels are disarmed, **fast blink** (4 Hz) the drive is armed. If a
+particular board wires the LED the other way round, `STATUS_LED_ACTIVE_HIGH` in
+`config.h` flips it and nothing else changes.
 
 ### HC-SR04 divider
 

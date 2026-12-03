@@ -45,6 +45,10 @@ class WebController {
   void loop();
   void logSummary(Stream& log);
 
+  // For the status LED: who is listening, and whether the wheels are live.
+  bool panelConnected() { return ws_.connectedClients() > 0; }
+  bool armed() const { return armed_; }
+
  private:
   void handleStatic();
   void handleStatus();

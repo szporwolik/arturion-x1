@@ -1237,6 +1237,30 @@ the display bands `SONAR_NEAR_CM` 50, `SONAR_CLOSE_CM` 25 and
 `SONAR_COLLISION_CM` 15 in `config.h` — the same numbers the gauge paints. It is
 a caption, not a decision.
 
+## Status LED
+
+The blue LED these boards carry on D2, on **GPIO2**, is the rover's answer to
+"is anybody driving me?" — the one thing worth knowing while standing next to it
+with a gamepad and no laptop in hand:
+
+| State | Meaning |
+|---|---|
+| off | nobody is connected |
+| slow blink (1 Hz) | a panel is connected, the drive is disarmed |
+| fast blink (4 Hz) | the drive is armed |
+
+`StatusLed` (`src/status_led.{h,cpp}`) is a pin, a timestamp and a comparison: no
+timers, no blocking, and the state change acts on the same loop pass rather than
+waiting out the current half-period. `WebController::panelConnected()` and
+`armed()` are the two inputs; `main.cpp` feeds them once per pass.
+
+GPIO2 is a strapping pin (it must not be pulled high at reset for the ROM to
+enter download mode), so the pin is left alone until `setup()` and only then
+driven. `STATUS_LED_ACTIVE_HIGH` covers boards whose LED is wired cathode-to-pin.
+A slow blink is also what a freshly flashed, unwatched rover shows when the last
+panel disconnects — which is the point: the light going dark means nobody is
+listening, not that the rover is asleep.
+
 ## Buzzer, warning signal and horn
 
 A KY-006 passive buzzer on GPIO4: `S` to the pin, `-` to ground, the middle pin
