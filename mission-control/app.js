@@ -92,7 +92,10 @@ const els = {
   proxStatus: el('prox-status'), proxCm: el('prox-cm'), proxGauge: el('prox-gauge'),
   proxMark: el('prox-mark'), proxVerdict: el('prox-verdict'), proxSonar: el('scope-sonar'),
   proxCaption: el('cap-sonar'),
-  // Motor test mode.
+  // Air sensor (AHT20 + BMP280), present only when the module answered at boot.
+  cardEnv: el('card-env'), envStatus: el('env-status'), envTemp: el('env-temp'), envHum: el('env-hum'),
+  envPress: el('env-press'), envAlt: el('env-alt'), scopeEnv: el('scope-env'), envCaption: el('cap-env'),
+  envP0: el('env-p0'), envP0Std: el('env-p0-std'),
   camState: el('cam-state'), cam: el('cam'), camCanvas: el('cam-canvas'), camEmpty: el('cam-empty'),
   camFrame: document.querySelector('.frame'),
   camEmptyTitle: el('cam-empty-title'), camSetup: el('cam-setup'),
@@ -482,6 +485,10 @@ function applyServerConfig(cfg) {
     setLang(cfg.ui.lang, { persist: false, push: false });
     changed = true;
   }
+  if (cfg.env && Number.isFinite(Number(cfg.env.p0)) && Number(cfg.env.p0) > 0) {
+    setEnvReference(Number(cfg.env.p0), { push: false });
+    changed = true;
+  }
   return changed;
 }
 
@@ -500,6 +507,7 @@ function pushConfig(delay = 900) {
       },
       pad: { id: state.padId, mapping: state.mapping },
       ui: { lang: currentLang },
+      env: { p0: envView.p0 },
     };
     try {
       const res = await fetch(configUrl(), {
@@ -1441,6 +1449,7 @@ function applyTelemetry(tm, lateBy = 0) {
     setPassive(true, { name: tm.controlName || '', ip: tm.controlIp || '' });
   }
   applyPowerTelemetry(tm.power);
+  applyEnv(tm.env);
   applySonar(tm.sonar);
   applyBuzzer(tm.buzzer);
   renderAll();
@@ -4788,6 +4797,207 @@ function scheduleProxDraw() {
   });
 }
 
+/* ------------------------------------------------------------------- air
+ * AHT20 + BMP280, discovered at boot by the rover. The card exists only while
+ * the module answers: a rover with nothing on that address sends
+ * `env.present = false` and this section stays hidden, which is the rule for
+ * every optional sensor the young engineer plugs in.
+ *
+ * Altitude is computed here, not on the rover: it depends on the reference
+ * pressure the operator chooses, and that number belongs to the person reading
+ * the card, not to the firmware.
+ */
+
+const ENV_HZ = 1;                       // the sensor itself is read every 2 s
+const ENV_CAPACITY = 60 * ENV_HZ;
+const STANDARD_PRESSURE_HPA = 1013.25;
+
+const envView = {
+  history: [],      // { t, temp, hum }
+  ctx: null,
+  drawing: false,
+  present: false,
+  p0: STANDARD_PRESSURE_HPA,
+  lastPushMs: 0,
+};
+
+// 44330 * (1 - (p/p0)^(1/5.255)): the international barometric formula. At the
+// reference pressure the altitude is zero by definition, so the number means
+// "how far above the level the reference describes".
+function altitudeMeters(hPa, referenceHpa) {
+  if (!(hPa > 0) || !(referenceHpa > 0)) return null;
+  return 44330 * (1 - Math.pow(hPa / referenceHpa, 1 / 5.255));
+}
+
+function applyEnv(env) {
+  if (!env || typeof env !== 'object') return;
+  const present = !!env.present;
+  envView.present = present;
+  if (els.cardEnv) els.cardEnv.hidden = !present;
+  if (!present) return;
+
+  const temp = env.tempC === null || env.tempC === undefined ? null : Number(env.tempC);
+  const hum = env.humPct === null || env.humPct === undefined ? null : Number(env.humPct);
+  const hPa = env.hPa === null || env.hPa === undefined ? null : Number(env.hPa);
+
+  if (els.envTemp) els.envTemp.textContent = Number.isFinite(temp) ? temp.toFixed(1) : '—';
+  if (els.envHum) els.envHum.textContent = Number.isFinite(hum) ? hum.toFixed(0) : '—';
+  if (els.envPress) els.envPress.textContent = Number.isFinite(hPa) ? hPa.toFixed(1) : '—';
+  const alt = Number.isFinite(hPa) ? altitudeMeters(hPa, envView.p0) : null;
+  if (els.envAlt) els.envAlt.textContent = Number.isFinite(alt) ? String(Math.round(alt)) : '—';
+  if (els.envStatus) {
+    // Which chips answered, so the card explains itself when only half of the
+    // module works (a BMP280 alone has no humidity to give).
+    const parts = [];
+    if (env.aht20) parts.push('AHT20');
+    if (env.bmp280) parts.push('BMP280');
+    els.envStatus.textContent = parts.join(' + ') || '—';
+  }
+
+  // One sample a second, not one per telemetry frame: the sensor itself is read
+  // every two seconds, and a sixty-sample history is meant to be a minute.
+  const nowMs = Date.now();
+  if (nowMs - envView.lastPushMs >= 1000) {
+    envView.lastPushMs = nowMs;
+    envView.history.push({
+      t: nowMs / 1000,
+      temp: Number.isFinite(temp) ? temp : null,
+      hum: Number.isFinite(hum) ? hum : null,
+    });
+    if (envView.history.length > ENV_CAPACITY) {
+      envView.history.splice(0, envView.history.length - ENV_CAPACITY);
+    }
+  }
+  scheduleEnvDraw();
+}
+
+function drawEnvChart() {
+  const ctx = envView.ctx;
+  if (!ctx) return;
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (w < 8 || h < 8) return;
+
+  const windowSec = 60;
+  const now = Date.now() / 1000;
+  const from = now - windowSec;
+  const visible = envView.history.filter((s) => s.t >= from);
+  const series = [
+    { key: 'temp', colour: 'rgba(240, 169, 110, 0.95)' },
+    { key: 'hum', colour: 'rgba(120, 176, 214, 0.95)' },
+  ];
+  const top = 4;
+  const bottom = h - 4;
+  const xOf = (t) => ((t - from) / windowSec) * w;
+
+  for (const line of series) {
+    const values = visible.filter((s) => s[line.key] !== null).map((s) => s[line.key]);
+    if (values.length < 2) continue;
+    // Each line in its own range: the two quantities never share a unit, and
+    // pretending they do would draw a lie. The padding keeps a flat line off the
+    // frame edge so "nothing is changing" is visible as a line, not as an edge.
+    let min = Math.min(...values);
+    let max = Math.max(...values);
+    if (!(max - min > 0.6)) {
+      const mid = (min + max) / 2;
+      min = mid - 0.3;
+      max = mid + 0.3;
+    }
+    const pad = (max - min) * 0.15;
+    min -= pad;
+    max += pad;
+    const yOf = (v) => bottom - ((v - min) / (max - min)) * (bottom - top);
+    ctx.strokeStyle = line.colour;
+    ctx.lineWidth = Math.max(1.2, window.devicePixelRatio > 1 ? 1.7 : 1.3);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    let open = false;
+    let last = null;
+    for (const sample of visible) {
+      const value = sample[line.key];
+      if (value === null) {
+        open = false;
+        continue;
+      }
+      const x = xOf(sample.t);
+      const y = yOf(value);
+      if (!open) {
+        ctx.moveTo(x, y);
+        open = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+      last = { x, y };
+    }
+    ctx.stroke();
+    if (last) {
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = line.colour;
+      ctx.fill();
+    }
+  }
+
+  const lastTemp = [...visible].reverse().find((s) => s.temp !== null);
+  const lastHum = [...visible].reverse().find((s) => s.hum !== null);
+  if (els.envCaption) {
+    els.envCaption.textContent = t('env.caption', {
+      temp: lastTemp ? lastTemp.temp.toFixed(1) : '—',
+      hum: lastHum ? lastHum.hum.toFixed(0) : '—',
+    });
+  }
+}
+
+function scheduleEnvDraw() {
+  if (envView.drawing) return;
+  envView.drawing = true;
+  requestAnimationFrame(() => {
+    envView.drawing = false;
+    drawEnvChart();
+  });
+}
+
+function setEnvReference(value, { push = true } = {}) {
+  const parsed = Number(value);
+  const clamped = Number.isFinite(parsed) ? clamp(parsed, 900, 1080) : STANDARD_PRESSURE_HPA;
+  envView.p0 = Math.round(clamped * 100) / 100;
+  if (els.envP0) els.envP0.value = envView.p0.toFixed(2);
+  store.set('env.p0', envView.p0);
+  if (push) pushConfig();
+  const tm = state.telemetry;
+  if (tm) applyEnv({ ...(tm.env || {}), present: envView.present });
+}
+
+function setupEnv() {
+  envView.ctx = els.scopeEnv ? els.scopeEnv.getContext('2d') : null;
+  const size = () => {
+    if (!els.scopeEnv) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = els.scopeEnv.getBoundingClientRect();
+    els.scopeEnv.width = Math.max(40, Math.round(rect.width * dpr));
+    els.scopeEnv.height = Math.max(30, Math.round(rect.height * dpr));
+    envView.ctx = els.scopeEnv.getContext('2d');
+    drawEnvChart();
+  };
+  size();
+  if (typeof ResizeObserver === 'function' && els.scopeEnv) {
+    new ResizeObserver(size).observe(els.scopeEnv);
+  }
+  setEnvReference(store.get('env.p0', STANDARD_PRESSURE_HPA), { push: false });
+  if (els.envP0) {
+    els.envP0.addEventListener('change', () => setEnvReference(els.envP0.value));
+  }
+  if (els.envP0Std) {
+    els.envP0Std.addEventListener('click', () => {
+      setEnvReference(STANDARD_PRESSURE_HPA);
+      log(t('log.envRefStandard'));
+    });
+  }
+  if (els.envCaption) els.envCaption.textContent = t('env.caption', { temp: '—', hum: '—' });
+}
+
 function setupProximity() {
   proxView.ctx = els.proxSonar ? els.proxSonar.getContext('2d') : null;
   if (els.proxSonar) {
@@ -5942,6 +6152,7 @@ function boot() {
   setupAudioSettings();
   setupPower();
   setupProximity();
+  setupEnv();
   setupHorn();
   setupStick();
   renderStick();

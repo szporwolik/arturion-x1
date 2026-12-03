@@ -45,8 +45,23 @@ bool I2cBus::readRegisters(uint8_t address, uint8_t reg, uint8_t* buffer,
   return true;
 }
 
-bool I2cBus::writeRegister(uint8_t address, uint8_t reg, uint8_t value) {
+bool I2cBus::readBytes(uint8_t address, uint8_t* buffer, size_t length) {
   transfers_ += 1;
+  const size_t wanted = Wire.requestFrom(address, static_cast<size_t>(length));
+  if (wanted != length) {
+    failures_ += 1;
+    return false;
+  }
+  size_t got = 0;
+  while (Wire.available() && got < length) buffer[got++] = Wire.read();
+  if (got != length) {
+    failures_ += 1;
+    return false;
+  }
+  return true;
+}
+
+bool I2cBus::writeRegister(uint8_t address, uint8_t reg, uint8_t value) {  transfers_ += 1;
   Wire.beginTransmission(address);
   Wire.write(reg);
   Wire.write(value);

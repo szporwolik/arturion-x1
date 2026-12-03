@@ -15,6 +15,7 @@ class I2cBus {
   void begin();
 
   bool readRegisters(uint8_t address, uint8_t reg, uint8_t* buffer, size_t length);
+  bool readBytes(uint8_t address, uint8_t* buffer, size_t length);
   bool writeRegister(uint8_t address, uint8_t reg, uint8_t value);
   bool writeRegisters(uint8_t address, uint8_t reg, const uint8_t* data, size_t length);
   bool ping(uint8_t address);

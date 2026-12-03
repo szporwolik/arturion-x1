@@ -41,8 +41,8 @@ const char* modeName() {
 }  // namespace
 
 WebController::WebController(Drive& drive, PowerMonitor& power, RangeMonitor& range,
-                             Buzzer& buzzer)
-    : drive_(drive), power_(power), range_(range), buzzer_(buzzer) {}
+                             Buzzer& buzzer, EnvironmentSensor& env)
+    : drive_(drive), power_(power), range_(range), buzzer_(buzzer), env_(env) {}
 
 void WebController::begin() {
   // WebServer in Arduino-ESP32 3.x only collects the headers it is told about,
@@ -1119,6 +1119,11 @@ void WebController::broadcastTelemetry() {
     JsonObject power = doc["power"].to<JsonObject>();
     power_.fillJson(power, millis());
   }
+
+  // The optional I2C sensor, if it was there at boot. `present: false` is the
+  // signal the panel uses to keep the card hidden rather than showing dashes.
+  JsonObject env = doc["env"].to<JsonObject>();
+  env_.fillJson(env, millis());
 
   // What the socket layer had to swallow, so a panel dropping into its offline
   // frame can be explained instead of guessed at.

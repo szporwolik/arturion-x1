@@ -195,12 +195,23 @@ control loop.
 | INA219 DRIVE | 0x41 | both drive motors, through the TB6612 | fitted |
 | INA219 ARM | 0x44 | four arm servos | fitted |
 | INA219 NAVCAM | 0x45 | two camera servos | fitted |
+| AHT20 | 0x38 | air temperature and humidity | fitted |
+| BMP280 | 0x76 or 0x77 | barometric pressure | fitted |
 | PCA9685 | 0x40 | arm, camera and lighting PWM | planned |
 | MPU6050 | 0x68 | orientation | planned |
 
 The addresses match the solder jumpers on the modules; `0x41`, `0x44` and `0x45`
 are read from `config.h` and printed at boot together with a full bus scan. A
 missing device shows up as `offline` in one card and changes nothing else.
+
+**Optional sensors announce themselves, and silence means gone.** Every device on
+this bus that is not part of the rover's core is looked for **once, at boot**:
+what answers gets a card in the panel, what does not answer is simply not
+mentioned — no dashes, no "sensor missing" warning, no card to scroll past. The
+AHT20/BMP280 module is the first of these (its card says `AHT20 + BMP280` and
+which of the two answered), and the rule is the one to follow for the next sensor
+the young engineer plugs in: probe at boot, publish `present: false` when the
+probe fails, and let the panel hide the card.
 
 ### PCA9685 channel map
 
@@ -438,6 +449,33 @@ mode, no threshold that stops the drive and no blocking when the reading goes
 missing — the operator decides, and the emergency stop is the only thing that
 takes the drive away. A missing reading is labelled `brak pomiaru — nie zakładam,
 że jest wolne`, so a blind sensor is never mistaken for empty road.
+
+### Air: temperature, humidity, pressure and altitude
+
+The AHT20 + BMP280 module on the I²C bus is the rover's first optional sensor, and
+it is also the model for how the next one is handled: the firmware probes it **at
+boot** (`0x38` for the AHT20, `0x76`/`0x77` for a chip that identifies itself as a
+BMP280) and everything is gated on what answered. Plugged in, the panel grows a
+**Powietrze** card under the distance card; not plugged in, the card does not
+exist and nothing else changes.
+
+The card shows temperature, relative humidity, pressure and **altitude**, plus a
+60 s chart with the two series each on its own scale (they never share a unit, so
+drawing them on one would be a lie). Altitude is not measured — it is computed in
+the browser from the pressure and the **reference pressure** the operator sets,
+because that reference belongs to the person reading the card:
+
+```
+altitude [m] = 44330 × (1 − (p / p₀)^(1 / 5.255))
+```
+
+`1013.25 hPa` is the standard sea-level pressure, one click away on the
+`Standard 1013,25` button; a local QNH from the nearest weather station is what
+makes the number agree with the map. The reference is remembered on the rover
+(`env.p0` in `/api/config`) and in the browser, so a new phone starts with the
+value the last one used. The AHT20 supplies temperature and humidity from one
+die, the BMP280 the pressure; if only one of the two answers, the card says which
+(`AHT20` or `BMP280`) and the missing numbers stay dashes.
 
 ### Buzzer, warning signal and horn
 

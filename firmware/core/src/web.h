@@ -9,6 +9,7 @@
 #include "buzzer.h"
 #include "config.h"
 #include "drive.h"
+#include "environment_sensor.h"
 #include "i2c_bus.h"
 #include "power_monitor.h"
 #include "range_sensor.h"
@@ -39,7 +40,8 @@ class RoverWebSockets : public WebSocketsServer {
 // told who has it (`owner`) and shows a full-page hand-over notice.
 class WebController {
  public:
-  WebController(Drive& drive, PowerMonitor& power, RangeMonitor& range, Buzzer& buzzer);
+  WebController(Drive& drive, PowerMonitor& power, RangeMonitor& range, Buzzer& buzzer,
+                EnvironmentSensor& env);
 
   void begin();
   void loop();
@@ -81,6 +83,7 @@ class WebController {
   PowerMonitor& power_;
   RangeMonitor& range_;
   Buzzer& buzzer_;
+  EnvironmentSensor& env_;
   WebServer http_{HTTP_PORT};
   RoverWebSockets ws_;
 

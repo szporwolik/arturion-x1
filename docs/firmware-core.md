@@ -1180,6 +1180,52 @@ the card is gone, the commands remain for a scripted session):
   per side, the DRIVE current and how long the test has been armed), so a
   script can watch it; the panel simply ignores it now.
 
+## Air sensor (AHT20 + BMP280)
+
+The combo module on the I²C bus: AHT20 at `0x38` for temperature and humidity,
+BMP280 at `0x76` or `0x77` for pressure. `EnvironmentSensor`
+(`src/environment_sensor.{h,cpp}`) is the whole driver, and it is also the pattern
+for every optional sensor after it.
+
+- **Probed once, at boot.** `begin()` pings `0x38` and reads the status register
+  (`0x71`, bit 3 = calibrated); the BMP280 has to answer `0xD0` with `0x58`, so a
+  BME280 (`0x60`, different humidity maths) is not mistaken for one. Whatever is
+  not there stays `present: false`, and the panel hides its card instead of
+  showing dashes. Nothing retries later: a sensor plugged in while the rover runs
+  needs a reboot, which is the same rule the pilot uses for the whole bus.
+- **Nothing blocks.** The AHT20 needs 80 ms between its trigger (`0xAC 0x33
+  0x00`) and its answer, so `poll()` is two steps: trigger, return, and 80 ms
+  later read seven bytes. The BMP280 runs in normal mode (0xF4 = 0x93, 2× oversam-
+  pling on both channels) and is only read. One pair of measurements every
+  `kPollPeriodMs` (2 s) — a room does not change faster.
+- **Compensation** is Bosch's float algorithm from the BMP280 datasheet, checked
+  against the datasheet's own worked example: the coefficients it publishes with
+  `adc_T = 519888` and `adc_P = 415148` give **25.08 °C and 1006.53 hPa**, and the
+  host test asserts exactly that. Note the trap: BMP280's `t_fine` is divided by
+  5120 for degrees, while the BME280's identically named variable is divided by
+  100 — using the wrong one reads 1284 °C instead of 25 °C, which is how this was
+  found.
+- **Which value comes from which chip**: temperature and humidity from the AHT20
+  when it is present (one die, one pair), temperature from the BMP280 only when
+  the AHT20 is missing, pressure always from the BMP280. A null field means "this
+  chip is not there", never zero.
+- **Altitude is not computed here.** It needs the operator's reference pressure,
+  so telemetry carries `hPa` and the panel does the arithmetic.
+
+Telemetry block:
+
+```json
+"env": {
+  "present": true, "aht20": true, "bmp280": true,
+  "tempC": 23.5, "humPct": 46.2, "hPa": 1006.5,
+  "ageMs": 300, "ok": 5, "err": 0
+}
+```
+
+`present` is what the panel keys on. With no module it is `false` and the card
+does not exist; with half the module it is `true`, the missing quantity is `null`
+and the card's tag names the chips that did answer.
+
 ## Distance sensor
 
 One HC-SR04 on the nose, and the module is written so a second one costs only a

@@ -4,6 +4,7 @@
 #include "config.h"
 #include "buzzer.h"
 #include "drive.h"
+#include "environment_sensor.h"
 #include "i2c_bus.h"
 #include "net_wifi.h"
 #include "ota.h"
@@ -19,7 +20,8 @@ PowerMonitor g_power;
 RangeMonitor g_range;
 Buzzer g_buzzer;
 StatusLed g_led;
-WebController g_web(g_drive, g_power, g_range, g_buzzer);
+EnvironmentSensor g_env;
+WebController g_web(g_drive, g_power, g_range, g_buzzer, g_env);
 uint32_t g_lastStatMs = 0;
 uint32_t g_lastWifiMs = 0;
 
@@ -81,6 +83,9 @@ void setup() {
   Serial.printf("[ina219] drive=0x%02X arm=0x%02X navcam=0x%02X, shunt=%u mOhm\n",
                 INA219_ADDR_DRIVE, INA219_ADDR_ARM, INA219_ADDR_NAVCAM,
                 INA219_SHUNT_MILLI_OHM);
+  // Optional sensors are looked for once, here: what is not on the bus at boot
+  // is simply not reported, and the panel keeps its card out of the way.
+  g_env.begin();
 
   const bool station = wifiBegin(Serial);
   Serial.printf("[wifi] ap=%s sta=%s\n", wifiStatus().apIp.toString().c_str(),
@@ -101,6 +106,9 @@ void loop() {
   // The sonar poll is a state machine over an interrupt, never a wait: the
   // drive loop below keeps its 50 Hz whether an echo comes back or not.
   g_range.poll(now);
+  // Temperature and humidity come from a sensor that may not be plugged in at
+  // all: absent means this does nothing.
+  g_env.poll(now);
   // The buzzer pattern is a timestamp and two durations: no delay, no matter
   // which state it is in.
   g_buzzer.loop(now);

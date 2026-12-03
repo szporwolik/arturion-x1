@@ -473,6 +473,49 @@
 
       <p class="prox-note" data-i18n="prox.note">Pomiar jest tylko odczytem — łazik nie hamuje i nie blokuje jazdy na podstawie tego czujnika.</p>
     </section>
+
+    <section class="card env" id="card-env" aria-labelledby="h-env" hidden>
+      <header class="card-head">
+        <h2 id="h-env" data-i18n="env.title">Powietrze</h2>
+        <span class="tag" id="env-status">—</span>
+      </header>
+
+      <div class="env-grid">
+        <div class="env-cell">
+          <span class="env-label" data-i18n="env.temp">Temperatura</span>
+          <span class="env-value"><output id="env-temp">—</output><span class="env-unit">°C</span></span>
+        </div>
+        <div class="env-cell">
+          <span class="env-label" data-i18n="env.hum">Wilgotność</span>
+          <span class="env-value"><output id="env-hum">—</output><span class="env-unit">%</span></span>
+        </div>
+        <div class="env-cell">
+          <span class="env-label" data-i18n="env.press">Ciśnienie</span>
+          <span class="env-value"><output id="env-press">—</output><span class="env-unit">hPa</span></span>
+        </div>
+        <div class="env-cell">
+          <span class="env-label" data-i18n="env.alt">Wysokość</span>
+          <span class="env-value"><output id="env-alt">—</output><span class="env-unit">m</span></span>
+        </div>
+      </div>
+
+      <figure class="scope env-scope"
+              title="Temperatura (pomarańczowa) i wilgotność (niebieska) z ostatniej minuty, każda w swojej skali."
+              data-i18n-title="env.plotHelp">
+        <canvas id="scope-env" role="img" aria-label="Temperatura i wilgotność" data-i18n-aria="env.plotAria"></canvas>
+        <figcaption id="cap-env">—</figcaption>
+      </figure>
+
+      <div class="env-ref">
+        <label for="env-p0" data-i18n="env.refLabel">Ciśnienie odniesienia</label>
+        <span class="env-ref-input">
+          <input id="env-p0" type="number" inputmode="decimal" step="0.1" min="900" max="1080" value="1013.25">
+          <span class="env-unit">hPa</span>
+        </span>
+        <button class="chip" id="env-p0-std" type="button" data-i18n="env.refStd">Standard 1013,25</button>
+      </div>
+      <p class="env-note" data-i18n="env.refNote">Wysokość liczy się z różnicy ciśnienia względem odniesienia: 1013,25 hPa to poziom morza w atmosferze wzorcowej, a lokalną wartość podaje najbliższa stacja meteo.</p>
+    </section>
   </div>
 
   <!-- RIGHT: rover top view + telemetry ----------------------------------- -->

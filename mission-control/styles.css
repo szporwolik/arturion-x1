@@ -1833,6 +1833,62 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
   color: var(--dim);
 }
 
+/* Air: AHT20 + BMP280, shown only when the module answered at boot ---------- */
+
+.env-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+.env-cell { display: grid; gap: 2px; }
+.env-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+.env-value {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--mono);
+  color: var(--text);
+}
+.env-value output { font-size: 20px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.env-unit { font-size: 10px; color: var(--dim); letter-spacing: 0.08em; }
+
+.env-scope canvas { height: 64px; }
+
+.env-ref {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.env-ref-input { display: flex; align-items: center; gap: 5px; }
+.env-ref input {
+  width: 86px;
+  padding: 4px 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  background: #0a1017;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+}
+.env-ref input:focus { outline: 1px solid var(--accent); outline-offset: 1px; }
+.env-ref button { justify-self: end; }
+.env-note {
+  margin: 8px 0 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--dim);
+}
+
 /* Responsive --------------------------------------------------------------- */
 
 @media (max-width: 1700px) {
