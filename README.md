@@ -137,7 +137,7 @@ flowchart LR
 | 39 | Bumper 2 (input only, needs a pull-up) | planned |
 | 35 | Bumper 3 (input only, needs a pull-up) | planned |
 | 4 | KY-006 passive buzzer (LEDC channel 8, 10 bit, strapping pin) | wired |
-| 2 | Status LED (D2 on the board): off / slow blink / fast blink | wired |
+| 2 | Status LED (D2 on the board): no link / no panel / panel / armed | wired |
 | 14 | SPI SCK | reserve |
 | 13 | SPI MOSI | reserve |
 | 17 | SPI MISO | reserve |
@@ -164,10 +164,12 @@ and never plays a tone during startup.
 GPIO2 is the blue LED most of these boards carry next to the USB socket (D2 on
 the silkscreen), and it is a strapping pin too — so it is touched only in
 `setup()`, after the ROM has read its straps. It answers one question from across
-the table: **off** nobody is connected, **slow blink** (1 Hz) a panel is connected
-and the wheels are disarmed, **fast blink** (4 Hz) the drive is armed. If a
-particular board wires the LED the other way round, `STATUS_LED_ACTIVE_HIGH` in
-`config.h` flips it and nothing else changes.
+the table, and every state is a blink, so a dark board means a board with no
+power: **three short blinks** every 2 s = no Wi-Fi link at all, **one short
+blink** = on the network with no panel listening, **slow blink** (1 Hz) = a panel
+is connected and the wheels are disarmed, **fast blink** (4 Hz) = the drive is
+armed. If a particular board wires the LED the other way round,
+`STATUS_LED_ACTIVE_HIGH` in `config.h` flips it and nothing else changes.
 
 ### HC-SR04 divider
 
@@ -623,12 +625,16 @@ hotspot is switched on *after* the rover has booted.
 The rover's address is whatever the router or the phone hands out, so the panel's
 settings dialog keeps a rover-address field (`arturion-x1.local` at home,
 `arturion-x1.local`, or the address the phone lists for its client). With no
-network there is nothing to connect to and the status LED stays dark: the rover
-is fine, it is just alone.
+network there is nothing to connect to: the status LED shows **three short blinks
+every two seconds** and the rover keeps scanning, so "alone" no longer looks like
+"dead".
 
 Measured after the change, from the same laptop: panel in **0.27–0.33 s
 (222–265 kB/s)**, telemetry at **9.85 Hz with a worst gap of 165 ms**, and a 30 s
-panel session with no reconnect at all.
+panel session with no reconnect at all. A cold start is faster too: the rover now
+remembers the network that worked last time in NVS and joins it without scanning
+(`[wifi] trying the network from last time: "home-network"`), which took the Wi-Fi part of
+the boot from ~7 s to under 2.
 
 ## When the rover stops by itself
 

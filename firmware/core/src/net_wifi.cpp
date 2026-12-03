@@ -1,6 +1,7 @@
 #include "net_wifi.h"
 
 #include <ESPmDNS.h>
+#include <Preferences.h>
 #include <WiFi.h>
 
 #include <algorithm>
@@ -21,6 +22,26 @@ uint32_t g_lastScanMs = 0;
 // hotspot that was switched on after the rover booted.
 bool g_haveCandidate = false;
 String g_lastSsid;
+uint32_t g_lastProbeMs = 0;
+uint8_t g_probeFails = 0;
+
+// The network that worked last time, kept in NVS so a power cycle can join it
+// without a scan: scanning plus joining used to be the slowest part of the boot.
+String rememberedSsid() {
+  Preferences prefs;
+  if (!prefs.begin("wifi", /*readOnly=*/true)) return String();
+  const String ssid = prefs.getString("ssid", "");
+  prefs.end();
+  return ssid;
+}
+
+void rememberSsid(const String& ssid) {
+  if (ssid.length() == 0) return;
+  Preferences prefs;
+  if (!prefs.begin("wifi", /*readOnly=*/false)) return;
+  prefs.putString("ssid", ssid);
+  prefs.end();
+}
 
 struct Candidate {
   String ssid;
@@ -41,16 +62,67 @@ void startMdns(Stream& log) {
 // second must not print a line every second.
 void markConnected(const String& ssid, Stream& log, bool announce) {
   const bool wasConnected = g_status.connected;
+  const IPAddress ip = WiFi.localIP();
+  // "Associated" and "usable" are not the same thing: a station that never got a
+  // lease reports WL_CONNECTED with 0.0.0.0, and the panel would then be told an
+  // address that does not exist.
+  if (ip == IPAddress(0, 0, 0, 0)) {
+    g_status.connected = false;
+    return;
+  }
   g_status.connected = true;
   g_status.ssid = ssid;
-  g_status.ip = WiFi.localIP();
+  g_status.ip = ip;
   g_status.rssi = WiFi.RSSI();
   g_retryCount = 0;
+  g_probeFails = 0;
   g_lastScanMs = millis();
   if (announce && !wasConnected) {
     log.printf("[wifi] connected: ssid=\"%s\" ip=%s rssi=%ld gw=%s\n", ssid.c_str(),
                g_status.ip.toString().c_str(), static_cast<long>(g_status.rssi),
                WiFi.gatewayIP().toString().c_str());
+  }
+}
+
+// A link that is associated but carries nothing is what a router power cut leaves
+// behind: the driver reports WL_CONNECTED, RSSI keeps moving with the beacons, and
+// no packet ever comes back. Nothing in the firmware can see that from the socket
+// side, so the gateway is probed with a TCP connect: one that is refused (or
+// accepted) in a millisecond proves the IP path works, one that runs out the
+// timeout is what a dead path looks like. Two of those in a row and the rover
+// rejoins instead of waiting to be power cycled.
+void checkLinkAlive(uint32_t nowMs, Stream& log) {
+  if (!g_status.connected) {
+    g_probeFails = 0;
+    return;
+  }
+  if (nowMs - g_lastProbeMs < WIFI_PROBE_INTERVAL_MS) return;
+  g_lastProbeMs = nowMs;
+
+  const IPAddress gateway = WiFi.gatewayIP();
+  if (gateway == IPAddress(0, 0, 0, 0)) return;
+  WiFiClient probe;
+  const uint32_t started = millis();
+  const bool opened = probe.connect(gateway, 80, WIFI_PROBE_TIMEOUT_MS);
+  const uint32_t took = millis() - started;
+  probe.stop();
+
+  if (opened || took + 20 < WIFI_PROBE_TIMEOUT_MS) {
+    g_probeFails = 0;
+    return;
+  }
+  g_probeFails += 1;
+  log.printf("[wifi] gateway %s did not answer in %lu ms (probe %u)\n",
+             gateway.toString().c_str(), static_cast<unsigned long>(took),
+             static_cast<unsigned>(g_probeFails));
+  if (g_probeFails < 2) return;
+
+  g_probeFails = 0;
+  log.println("[wifi] the link looks dead while the driver says it is up - rejoining");
+  const String ssid = g_lastSsid.length() > 0 ? g_lastSsid : WiFi.SSID();
+  if (ssid.length() > 0) {
+    WiFi.disconnect(false, false);
+    WiFi.begin(ssid.c_str(), WIFI_PASS);
   }
 }
 
@@ -117,6 +189,7 @@ bool tryConnect(const Candidate& candidate, uint32_t timeoutMs, Stream& log) {
   const uint32_t start = millis();
   while (millis() - start < timeoutMs) {
     if (WiFi.status() == WL_CONNECTED) {
+      rememberSsid(candidate.ssid);
       markConnected(candidate.ssid, log, true);
       return true;
     }
@@ -164,9 +237,26 @@ bool wifiBegin(Stream& log) {
   WiFi.setSleep(false);   // again after the mode: that is what actually applies it
   WiFi.setAutoReconnect(true);
 
-  const bool joined = joinBestCandidate(WIFI_CONNECT_TIMEOUT_MS, log);
+  // Fast path: whatever worked before this power cycle, without a scan. A scan
+  // costs three seconds and the join up to fifteen, which used to be the longest
+  // part of a cold start.
+  bool joined = false;
+  const String remembered = rememberedSsid();
+  if (remembered.length() > 0) {
+    log.printf("[wifi] trying the network from last time: \"%s\"\n", remembered.c_str());
+    joined = tryConnect({remembered, 0}, WIFI_REMEMBERED_TIMEOUT_MS, log);
+    if (!joined) log.println("[wifi] that one is not there, scanning instead");
+  }
+  if (!joined) joined = joinBestCandidate(WIFI_CONNECT_TIMEOUT_MS, log);
+
   startMdns(log);
-  log.printf("[wifi] %s\n", joined ? "station link up" : "no network yet, will keep looking");
+  if (joined) {
+    log.printf("[wifi] station link up\n");
+  } else {
+    log.println("[wifi] no link yet - the rover keeps looking while it runs");
+    // Retry on the first pass of the loop rather than after the first interval.
+    g_lastRetryMs = millis() - WIFI_RETRY_INTERVAL_MS;
+  }
   return joined;
 }
 
@@ -175,6 +265,7 @@ void wifiMaintain(Stream& log) {
     // Refreshed every second: the panel shows rssi and the address, and the
     // rover may have roamed to another access point.
     markConnected(WiFi.SSID(), log, false);
+    checkLinkAlive(millis(), log);
     return;
   }
 

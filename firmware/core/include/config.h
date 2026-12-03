@@ -1,18 +1,24 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.0"
+#define FW_VERSION "0.4.1"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
 #define HTTP_PORT 80
 #define WS_PORT 81
-#define WIFI_CONNECT_TIMEOUT_MS 15000UL
-#define WIFI_RECONNECT_TIMEOUT_MS 8000UL   // shorter: the rover may be driving
+#define WIFI_CONNECT_TIMEOUT_MS 10000UL
+#define WIFI_REMEMBERED_TIMEOUT_MS 8000UL   // the network that worked last time
+#define WIFI_RECONNECT_TIMEOUT_MS 8000UL    // shorter: the rover may be driving
 #define WIFI_RETRY_INTERVAL_MS 20000UL
 // How often a rover with no link scans again, which is how it finds a hotspot
 // that was switched on after it booted.
 #define WIFI_SCAN_RETRY_MS 60000UL
+// While the driver says the link is up, the gateway is probed this often; two
+// probes that run out their timeout in a row mean the link is a zombie and the
+// rover rejoins by itself.
+#define WIFI_PROBE_INTERVAL_MS 60000UL
+#define WIFI_PROBE_TIMEOUT_MS 500UL
 
 // Over the air --------------------------------------------------------------
 // ArduinoOTA listens on this UDP port; the password comes from secrets.h.
@@ -190,6 +196,9 @@
 // 4 Hz while the drive is armed.
 #define STATUS_LED_SLOW_MS 500UL
 #define STATUS_LED_FAST_MS 125UL
+// The two "waiting" states blink short pulses inside this cycle: three for "no
+// network at all", one for "on the network, no panel".
+#define STATUS_LED_IDLE_PERIOD_MS 2000UL
 
 // Peripheral map: the pins below are reserved for the next stages. The sonar
 // and the buzzer above already use theirs; the rest is still unconnected.

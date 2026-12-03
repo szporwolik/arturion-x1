@@ -122,9 +122,10 @@ void loop() {
   // which state it is in.
   g_buzzer.loop(now);
   g_web.loop();
-  // The one light on the board: off with nobody listening, slow while a panel is
-  // connected, fast while the drive is armed. A timestamp compare, no waiting.
-  g_led.update(now, g_web.panelConnected(), g_web.armed());
+  // The one light on the board: knows whether the rover has a network, whether a
+  // panel is listening and whether the drive is armed. A timestamp compare, no
+  // waiting.
+  g_led.update(now, wifiStatus().connected, g_web.panelConnected(), g_web.armed());
   otaLoop();
 
   if (now - g_lastWifiMs >= 1000UL) {

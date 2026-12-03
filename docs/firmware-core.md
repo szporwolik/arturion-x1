@@ -77,6 +77,19 @@ esptool --chip esp32 --port COM10 --baud 460800 --before no-reset --after no-res
               0x10000 firmware.bin 0x390000 littlefs.bin
 ```
 
+**Cable flashing when the buttons are awkward (2026-12-03).** This board's CH340
+has no DTR/RTS wiring, so the chip only enters the ROM downloader while somebody
+holds BOOT and taps EN — and coordinating that with a ten second `Connecting...`
+window is what produced a string of `Wrong boot mode detected (0x13)`. What works
+is a long connect window: run esptool with `--connect-attempts 120` (about three
+minutes of trying) and press BOOT+EN at any point inside it. Two more details from
+that session: once the chip is in the downloader it stays there until something
+syncs, so a **second** run with `--before no-reset --baud 115200` finishes the job
+without touching the buttons again (460800 baud produced `Invalid head of packet`
+on this cable and 115200 wrote the whole 1.21 MB in 71 s with the hash verified);
+and a cable flash writing the bootloader, the partition table and `boot_app0` as
+well is the clean way out of a state where espota fails with `error 3 (receive)`.
+
 ### Flash layout
 
 The board uses `partitions_arturion.csv` instead of the stock table because the
@@ -129,17 +142,28 @@ Never commit `include/secrets.h`; it is listed in the repository `.gitignore`.
 3. `WiFi.mode(WIFI_STA)`: the rover is a plain client, with no access point of
    its own. One radio doing one job — an AP on a different channel than the
    router made every transfer stall for seconds (see the README).
-4. The Wi-Fi station scans only 2.4 GHz channels and logs every visible SSID
-   with RSSI and channel. It tries the SSIDs listed in `secrets.h` in order,
-   followed by any other SSID sharing the primary name prefix, strongest signal
-   first (maximum four attempts, 15 s each). A phone hotspot for the yard is one
-   more entry in `kSsidCandidates`, with the shared `WIFI_PASS`.
+4. The Wi-Fi station tries the network that worked before this power cycle first,
+   straight from NVS (`Preferences`, namespace `wifi`) and without a scan, because
+   scanning plus joining used to be the slowest part of a cold start. If that
+   fails it scans only 2.4 GHz channels, logs every visible SSID with RSSI and
+   channel, and tries the SSIDs listed in `secrets.h` in order, followed by any
+   other SSID sharing the primary name prefix, strongest signal first (maximum
+   four attempts, 10 s each). A phone hotspot for the yard is one more entry in
+   `kSsidCandidates`, with the shared `WIFI_PASS`.
 5. If no candidate connects the rover simply keeps looking: `wifiMaintain()`
    retries the remembered network every 20 s and rescans every 60 s, so a hotspot
    switched on after the rover booted is still found. `/api/status` reports `mode`
    as `sta`, or `offline` while there is no link.
 6. `http://arturion-x1.local/` is advertised over mDNS; the address itself comes
    from the router or the hotspot, so the panel's settings dialog holds it.
+
+While the link is up the gateway is probed once a minute with a TCP connect. A
+refused or accepted connect proves the IP path works; two probes that run out
+their 500 ms timeout in a row mean the association is a **zombie** — the driver
+reports `WL_CONNECTED`, RSSI keeps moving with the beacons, and nothing gets
+through — so the rover rejoins by itself instead of waiting to be power cycled
+(2026-12-03: exactly that, `[stat]` printing a healthy arturion-x1.local over the cable
+while ping, HTTP and OTA were all dead).
 
 The ESP32 cannot see 5 GHz networks. An SSID that only exists on the 5 GHz
 radio never appears in the scan and is skipped.
@@ -1347,26 +1371,33 @@ a caption, not a decision.
 ## Status LED
 
 The blue LED these boards carry on D2, on **GPIO2**, is the rover's answer to
-"is anybody driving me?" — the one thing worth knowing while standing next to it
-with a gamepad and no laptop in hand:
+"is it alive, and is anybody driving it?" — the one thing worth knowing while
+standing next to it with a gamepad and no laptop in hand:
 
 | State | Meaning |
 |---|---|
-| off | nobody is connected |
+| three short blinks every 2 s | no Wi-Fi link at all; the rover is still looking |
+| one short blink every 2 s | on the network, no panel listening |
 | slow blink (1 Hz) | a panel is connected, the drive is disarmed |
 | fast blink (4 Hz) | the drive is armed |
 
 `StatusLed` (`src/status_led.{h,cpp}`) is a pin, a timestamp and a comparison: no
 timers, no blocking, and the state change acts on the same loop pass rather than
-waiting out the current half-period. `WebController::panelConnected()` and
-`armed()` are the two inputs; `main.cpp` feeds them once per pass.
+waiting out the current half-period. `wifiStatus().connected`,
+`WebController::panelConnected()` and `armed()` are the three inputs; `main.cpp`
+feeds them once per pass, and every change prints one line (`[led] no wifi link`,
+`[led] waiting for a panel`, `[led] panel connected`, `[led] armed`) so the log
+says what the light is doing.
+
+The two "waiting" states exist because of 2026-12-03: the LED used to be **off**
+whenever no panel was connected, so a rover with a dead link and a rover that was
+not powered looked exactly the same — "po ponownym podpięciu zasilania nie wstał?"
+with the board running happily and printing `[stat]` over the cable. Now a rover
+that is simply alone blinks; only a board with no power is dark.
 
 GPIO2 is a strapping pin (it must not be pulled high at reset for the ROM to
 enter download mode), so the pin is left alone until `setup()` and only then
 driven. `STATUS_LED_ACTIVE_HIGH` covers boards whose LED is wired cathode-to-pin.
-A slow blink is also what a freshly flashed, unwatched rover shows when the last
-panel disconnects — which is the point: the light going dark means nobody is
-listening, not that the rover is asleep.
 
 ## Buzzer, warning signal and horn
 

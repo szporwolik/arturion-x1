@@ -1,6 +1,7 @@
 #include "ota.h"
 
 #include <ArduinoOTA.h>
+#include <esp_ota_ops.h>
 
 #include "config.h"
 #include "drive.h"
@@ -36,7 +37,13 @@ void otaBegin(Drive &drive, Print &log) {
       g_drive->stop();
       g_drive->enable(false);
     }
-    Serial.println("\n[ota] upload started, drive off");
+    // Which slot this write is going into, so a refused or failing update can be
+    // explained instead of guessed at from the far end of a Wi-Fi link.
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
+    Serial.printf("\n[ota] upload started, drive off (running %s @0x%06x, target %s @0x%06x)\n",
+                  running ? running->label : "?", running ? running->address : 0,
+                  target ? target->label : "none", target ? target->address : 0);
   });
 
   ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
@@ -50,7 +57,11 @@ void otaBegin(Drive &drive, Print &log) {
 
   ArduinoOTA.onError([](ota_error_t error) {
     g_active = false;
-    Serial.printf("[ota] error %u\n", static_cast<unsigned>(error));
+    static const char* const names[] = {"auth", "begin", "connect", "receive", "end"};
+    const unsigned index = static_cast<unsigned>(error);
+    Serial.printf("[ota] error %u (%s)%s%s\n", index,
+                  index < 5 ? names[index] : "?", Update.hasError() ? ": " : "",
+                  Update.hasError() ? Update.errorString() : "");
   });
 
   ArduinoOTA.begin();
