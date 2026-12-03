@@ -357,16 +357,16 @@ The panel is served by the core and works without any installation:
 - **Snapshots**: the shutter is the first control in the picture panel (`Obraz`),
   full width above the presets — the same shape as the sound switch in the sound
   panel, because a control that belongs to a panel lives in that panel, on the
-  same left edge as the sliders under it. It began as an overlay on the frame
-  (top right, under the camera-pose plate); that is where it goes back if the
-  picture ever needs a shutter without looking away from the video. It asks for
-  the camera's
-  own still first, at the sensor's full resolution — through the rover
-  (`GET /api/snapshot`, which relays the camera so the browser may read the
-  pixels) or straight from the camera's `/capture` — then falls back to the frame
-  on screen through a canvas, and as a last resort opens the image so the
-  operator can save it. The file is named `arturion-YYYYMMDD-HHMMSS.jpg`. Which
-  path worked is reported in the log.
+  same left edge as the sliders under it. It copies the live canvas — the frame
+  the operator is looking at, at the stream resolution — stamps the HUD on it and
+  saves it locally, so the picture costs nothing on the wire and cannot disturb
+  the link. With nothing on screen it opens the camera's own `/capture` in a tab
+  instead. **The rover is not part of this any more**: it used to relay the still
+  through `GET /api/snapshot`, and that single request held the control loop for
+  seconds — clicking "save a picture" is how the operator used to lose the link
+  (the frame log of 2026-12-03 shows the socket dying 0.3 s after the photo
+  arrived). The endpoint is gone with the relay. The file is named
+  `arturion-YYYYMMDD-HHMMSS.jpg`.
 - **HUD on the live frame and on snapshots**: corner brackets, the centre
   reticle, `ARTURION-X1` in the top-left, the camera pose in the top-right
   (`obrót 72% · pochylenie 30%`, the same numbers as the two sliders),
@@ -399,13 +399,11 @@ The panel is served by the core and works without any installation:
   on a fixed 0–100 % axis — the same number the caption prints, so the height and
   the reading never disagree. While the video runs they are sampled from the
   **live canvas** every 350 ms — no extra request, no frame stolen from the
-  stream, no radio time spent twice. When no video is running the panel falls
-  back to a still: the camera's own `/capture` when it sends CORS (the rover is
-  not involved at all), otherwise the rover relay `/api/snapshot` every 2000 ms
-  — that call blocks the rover's loop while it copies a frame, hence the slower
-  cadence. Polling stops when the tab is hidden, when no camera address is set
-  and after three failures in a row (with one line in the log explaining that
-  the camera refuses to hand over frames).
+  stream, no radio time spent twice. When no video is running they fall back to
+  the camera's own `/preview` once a second (the rover is not involved at all);
+  polling stops when the tab is hidden, when no camera address is set and after
+  three failures in a row (with one line in the log explaining that the camera
+  refuses to hand over frames).
 - **Audio scope**: under the snapshot and sound buttons three plots follow the
   playing audio, and they take the same shape as the picture above them: the
   plots stack in the left column, one under another, each across that whole
@@ -420,10 +418,11 @@ The panel is served by the core and works without any installation:
   harmonics are visible) and a triggered oscillogram ("Oscylogram"). Each
   caption carries a one-line tooltip saying what the picture shows and which way
   the axes run, because "spectrum" and "oscillogram" are new words at this age. The spectrum
-  carries plain `nisko` / `wysoko` labels at both ends of the axis, and the
-  spectrogram stamps the same two words up its side (high at the top, low at
-  the bottom), so the picture reads as "low sounds on the left/bottom, high on
-  the right/top" without a physics lecture.
+  carries plain `nisko` / `wysoko` labels at both ends of the axis; the
+  spectrogram used to stamp the same two words up its side, which read as noise
+  on a bright heat map and never matched the dim mono of its neighbours, so it
+  has no words of its own any more — it shares its frequency axis with the
+  spectrum beside it and its tooltip says which way is up.
 
   The vertical scale is **absolute**: the analyser's fixed −95…−15 dB window
   becomes the height of a bar (linear in dB, the way a real analyser draws it),
@@ -923,20 +922,15 @@ Measured on the board, 2026-12-02: 61 578 bytes accepted in one request, panel
 replaced and 0.1.19 back on the air in 8 s; a wrong password answered `403` with
 `uptime` continuing to climb, so nothing was written and nothing restarted.
 
-## Snapshot relay
+## Snapshot relay (removed)
 
-`GET /api/snapshot` fetches the still image from the camera named in
-`/config.json` (`cam.snapshot`, or `cam.url` origin + `/capture`) and streams it
-back over the rover's own origin. It is the fallback for cameras that send no
-CORS header; the current navcam does send one, so the panel reads its pixels
-directly and only falls back to this relay for other cameras.
-
-- Responds `409` when no camera address is stored and `502` when the camera does
-  not answer within the 4 s connect / 6 s read budget.
-- Streams in 512-byte chunks with unknown content length, capped at 900 kB.
-- Blocks the main loop while relaying (0.2–0.6 s on the local network), so the
-  command watchdog is compensated by the blocked time; taking a photo cannot
-  trip the 300 ms drive timeout.
+`GET /api/snapshot` used to fetch the camera's still and stream it back over the
+rover's own origin, for cameras that send no CORS header. It blocked the main
+loop for 0.2–0.6 s on a good day and for seconds on a busy one, which is exactly
+the bug the operator hit: the log of 2026-12-03 has the socket dying right after
+the photo arrived. The panel now builds a snapshot from the canvas it already
+owns, so the endpoint was deleted — the rover no longer relays images at all,
+and there is nothing left in the loop that waits on the camera.
 
 ## Navcam (camera head)
 
@@ -975,8 +969,8 @@ the same place, so that is what the firmware does.
 
 Every answer carries `Access-Control-Allow-Origin: *`. The panel therefore reads
 pixels and sound **directly** from the camera: the brightness histogram, the
-motion trace and the three audio plots no longer depend on `/api/snapshot`, and
-the rover's control loop is not touched while they run.
+motion trace, the snapshots and the three audio plots never touch the rover, and
+its control loop is not involved while they run.
 
 Details that cost time and are worth keeping:
 
@@ -1201,6 +1195,13 @@ into the drive.
   ramp, the 300 ms failsafe and the I²C reads untouched.
 - **Rate**: one measurement per `SONAR_PERIOD_MS` (100 ms, 10 Hz). A sensor that
   never answers costs a trigger and a flag per 100 ms, nothing more.
+- **One retry inside the slot** (`SONAR_RETRIES`): a ping that times out is sent
+  again before the slot is given up. Measured on this rover, **467 of 869 pings
+  never came back** (104 s of telemetry: `ok` 302 → 704, `timeout` 1752 → 2219)
+  while the motors were idle at 4–5 mA, so the misses are not the power rail; the
+  median was starving and the card sat in `STALE` for runs of 4–8 s. A retry is
+  acoustically safe because a 400 cm echo needs 23 ms and the first ping's window
+  is already 30 ms. `sonar.retry` in telemetry counts them.
 - **Filtering**: only measurements inside 2–400 cm are kept; the last five go
   through a median, so a single bad echo cannot move the number on the card. The
   raw value stays in telemetry for debugging.

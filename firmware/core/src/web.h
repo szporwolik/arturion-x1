@@ -50,7 +50,6 @@ class WebController {
   void handleStatus();
   void handleConfigGet();
   void handleConfigPost();
-  void handleSnapshot();
   void handlePanelUpload();
   void handlePanelDone();
   void onWsEvent(uint8_t client, WStype_t type, uint8_t* payload, size_t length);

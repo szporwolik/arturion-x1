@@ -297,7 +297,6 @@ function autoCamUrl(kind) {
 }
 
 const camStreamUrl = () => state.camUrl || autoCamUrl('stream');
-const camStillUrl = () => state.snapshotUrl || autoCamUrl('still');
 const camAudioUrl = () => state.audioUrl || autoCamUrl('audio');
 
 // Short pan/tilt readout: it sits in the corner of the video and inside every
@@ -2454,6 +2453,9 @@ function normalizeCamera(raw) {
   return normalizeUrl(raw, '/stream');
 }
 
+// The camera's own still endpoint, used only to open a picture in a new tab when
+// the panel has nothing on screen. Nothing fetches it through the rover any more:
+// that relay held the rover's loop for seconds and cost the operator the link.
 function directStillUrl() {
   if (state.snapshotUrl) return state.snapshotUrl;
   // The candidate list names the still endpoint "still"; asking it for
@@ -2464,22 +2466,6 @@ function directStillUrl() {
   // still leads to the right /capture.
   const origin = pageOriginOf(state.camUrl || camStreamUrl());
   return origin ? `${origin}/capture` : '';
-}
-
-// The rover relays the camera still over its own origin, so the panel can read
-// the pixels and stamp the frame; a camera still is usually unreadable because
-// cameras rarely send CORS headers.
-function snapshotSources() {
-  const direct = directStillUrl();
-  if (!direct) return [];
-  const sources = [];
-  if (state.status === 'online') sources.push('/api/snapshot');
-  sources.push(direct);
-  return sources;
-}
-
-function snapshotUrl() {
-  return snapshotSources()[0] || '';
 }
 
 function snapshotName() {
@@ -2648,12 +2634,13 @@ function decorateSnapshot(ctx, w, h, stamp) {
   ctx.restore();
 }
 
-function snapshotFrom(source, w, h, name) {
+function snapshotFrom(source, w, h, name, alreadyCropped = false) {
   // A photograph is cropped, never enlarged: the display zoom decides which part
   // of the sensor is saved, and the file keeps the pixels the sensor really had.
+  // The live canvas is already the cropped picture, so it is copied whole.
   const srcW = Number(source.width) || w;
   const srcH = Number(source.height) || h;
-  const win = zoomWindow(srcW, srcH);
+  const win = alreadyCropped ? { sx: 0, sy: 0, sw: srcW, sh: srcH } : zoomWindow(srcW, srcH);
   const canvas = document.createElement('canvas');
   canvas.width = win.sw;
   canvas.height = win.sh;
@@ -2677,6 +2664,44 @@ function snapshotFrom(source, w, h, name) {
   });
 }
 
+let hudClock = null;
+
+function updateHudClock() {
+  if (!els.hudTime) return;
+  els.hudTime.textContent = isoStamp();
+}
+
+function setCamLive(value) {
+  state.camLive = value;
+  if (els.camFrame) els.camFrame.dataset.live = value ? 'true' : 'false';
+  // The shutter works from the live canvas, so it follows the picture, not a
+  // camera endpoint.
+  if (els.snapshotBtn) els.snapshotBtn.disabled = !value && !directStillUrl();
+  if (value) {
+    updateHudClock();
+    if (!hudClock) hudClock = setInterval(updateHudClock, 1000);
+    // Sound is on by default; this is the moment there is something to listen to.
+    startAudioWanted();
+  } else if (hudClock) {
+    clearInterval(hudClock);
+    hudClock = null;
+  }
+  syncImgStats();
+}
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+// Decodes a JPEG into something drawable. Used by the image plots when they have
+// to read the camera's /preview because no live canvas is running.
 async function loadFrame(blob) {
   if (typeof createImageBitmap === 'function') {
     try {
@@ -2702,90 +2727,32 @@ async function loadFrame(blob) {
   }
 }
 
-let hudClock = null;
-
-function updateHudClock() {
-  if (!els.hudTime) return;
-  els.hudTime.textContent = isoStamp();
-}
-
-function setCamLive(value) {
-  state.camLive = value;
-  if (els.camFrame) els.camFrame.dataset.live = value ? 'true' : 'false';
-  if (value) {
-    updateHudClock();
-    if (!hudClock) hudClock = setInterval(updateHudClock, 1000);
-    // Sound is on by default; this is the moment there is something to listen to.
-    startAudioWanted();
-  } else if (hudClock) {
-    clearInterval(hudClock);
-    hudClock = null;
-  }
-  syncImgStats();
-}
-
-function saveBlob(blob, name) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
-
 async function takeSnapshot() {
+  // The picture is already here. The stream is decoded into a canvas the panel
+  // owns, so a snapshot is that canvas plus the HUD, saved straight to the
+  // operator's disk: instant, at the stream resolution, and free of any request
+  // to the rover. It used to fetch the camera's own still *through the rover*,
+  // and that relay could hold the rover's loop for seconds - clicking "save a
+  // picture" is how the operator used to lose the link.
+  const canvas = els.camCanvas;
   const name = snapshotName();
-  const img = els.cam;
-  const sources = snapshotSources();
+  const live = state.camLive && canvas && canvas.width > 0 && canvas.height > 0;
+  if (live && (await snapshotFrom(canvas, canvas.width, canvas.height, name, true))) {
+    log(t('log.snapshotFrame', { file: name }));
+    return;
+  }
 
-  if (!sources.length) {
+  // Nothing on screen to copy: open the camera's own still in a tab and let the
+  // browser save it. Still no relay - the rover is not part of this.
+  const url = directStillUrl();
+  if (!url) {
     log(t('cam.snapshotOff'), 'warn');
     return;
   }
-
-  // 1. The camera's own still first: it is taken at the sensor's full
-  //    resolution and through the current lens settings, so a saved picture is
-  //    always better than the frame that happens to be on screen. The rover's
-  //    relay counts as the same still — it is the same frame, wrapped.
-  let raw = null;
-  for (const url of sources) {
-    try {
-      const res = await fetch(url, { cache: 'no-store' });
-      if (!res.ok) throw new Error(String(res.status));
-      const blob = await res.blob();
-      const frame = await loadFrame(blob);
-      if (frame && (await snapshotFrom(frame.source, frame.width, frame.height, name))) {
-        log(t('log.snapshotFetch', { file: name }));
-        return;
-      }
-      if (!raw) raw = blob;
-    } catch {
-      /* try the next source */
-    }
-  }
-  if (raw) {
-    saveBlob(raw, name);
-    log(t('log.snapshotFetch', { file: name }));
-    return;
-  }
-
-  // 2. The frame on screen, when the browser allows reading its pixels and the
-  //    still could not be fetched.
-  if (state.camLive && img && img.naturalWidth > 0) {
-    if (await snapshotFrom(img, img.naturalWidth, img.naturalHeight, name)) {
-      log(t('log.snapshotFrame', { file: name }));
-      return;
-    }
-  }
-
-  // 3. Last resort: open the still image so the operator can save it.
-  const tab = window.open(directStillUrl() || sources[0], '_blank', 'noopener');
+  const tab = window.open(url, '_blank', 'noopener');
   if (tab) log(t('log.snapshotTab'), 'warn');
   else log(t('log.snapshotFail'), 'bad');
 }
-
 function updateAudioState() {
   const hasUrl = !!camAudioUrl();
   els.audioBtn.disabled = !hasUrl;
@@ -3215,7 +3182,7 @@ function syncImgStats() {
     clearImgStats();
     if (els.imgScope) els.imgScope.dataset.state = 'idle';
   }
-  const wanted = !document.hidden && !state.passive && snapshotSources().length > 0;
+  const wanted = !document.hidden && !state.passive && (state.camLive || !!directStillUrl());
   if (wanted) startImgStats();
   else if (imgStats.running) stopImgStats();
 }
@@ -3648,21 +3615,10 @@ function drawSpectrogram() {
   }
   ctx.putImageData(column, w - 1, 0);
 
-  // The plot scrolls itself left one pixel per frame, so the axis words have to
-  // be stamped on the finished frame. Same words as the spectrum next door, but
-  // here they run up the side because the spectrogram puts frequency on Y.
-  if (w > 64 && h > 44) {
-    ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillStyle = 'rgba(228, 233, 240, 0.82)';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
-    ctx.shadowBlur = 3;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText(t('scope.high'), 4, 2);
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(t('scope.low'), 4, h - 2);
-    ctx.shadowBlur = 0;
-  }
+  // No words stamped inside the picture any more: the spectrogram shares its
+  // frequency axis with the spectrum beside it, which already carries the ticks
+  // and the two plain words, and a second set on top of a bright heat map read
+  // as noise rather than as an axis.
 }
 
 function drawSpectrum() {
@@ -4898,7 +4854,7 @@ function cameraFailed() {
   els.camEmptyTitle.textContent = t('cam.unreachableTitle');
   els.camState.textContent = t('cam.offline');
   els.camState.removeAttribute('data-i18n');
-  els.snapshotBtn.disabled = !snapshotUrl();
+  els.snapshotBtn.disabled = !state.camLive && !directStillUrl();
   log(t('log.cameraFail'), 'warn');
   scheduleCameraRetry();
 }
@@ -6001,7 +5957,7 @@ function boot() {
   els.audioVolume.value = String(store.get('cam.volume', 70));
   renderAudioVolume();
   els.audio.volume = 1;
-  els.snapshotBtn.disabled = !camStillUrl();
+  els.snapshotBtn.disabled = !state.camLive && !directStillUrl();
   updateAudioState();
   log(t('log.ready'));
   if (state.host) connect(state.host);

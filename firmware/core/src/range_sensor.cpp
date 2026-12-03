@@ -67,12 +67,21 @@ void RangeSensor::poll(uint32_t nowMs, bool allowTrigger) {
   if (state_ == State::Idle) {
     if (!allowTrigger) return;
     if (lastTriggerMs_ != 0 && nowMs - lastTriggerMs_ < SONAR_PERIOD_MS) return;
+    retries_ = 0;
     startMeasurement(nowMs);
     return;
   }
 
   // Nothing came back: the sensor saw no echo, or never raised the line at all.
   if (nowMs - startedMs_ >= SONAR_TIMEOUT_MS) {
+    // Try once more before giving the slot up. The previous burst is long gone
+    // (a 400 cm echo needs 23 ms), so the second ping cannot hear the first.
+    if (retries_ < SONAR_RETRIES) {
+      retries_ += 1;
+      retryCount_ += 1;
+      startMeasurement(nowMs);
+      return;
+    }
     reject(nowMs, true);
     return;
   }
@@ -109,6 +118,7 @@ void RangeSensor::startMeasurement(uint32_t nowMs) {
 
 void RangeSensor::finish(float cm, uint32_t nowMs) {
   state_ = State::Idle;
+  retries_ = 0;
   rawCm_ = cm;
 
   if (cm < SONAR_MIN_CM || cm > SONAR_MAX_CM) {
@@ -197,6 +207,7 @@ void RangeSensor::fillJson(JsonObject out, uint32_t nowMs) const {
   out["ok"] = okCount_;
   out["timeout"] = timeoutCount_;
   out["range"] = rangeCount_;
+  out["retry"] = retryCount_;
   // The word a child reads under the number. It describes the picture, it does
   // not decide anything: the drive never looks at it.
   const char* verdict = "unknown";

@@ -37,6 +37,7 @@ class RangeSensor {
   uint16_t okCount() const { return okCount_; }
   uint16_t timeoutCount() const { return timeoutCount_; }
   uint16_t rangeCount() const { return rangeCount_; }
+  uint16_t retryCount() const { return retryCount_; }
 
   // The measurement as the panel sees it: distance and status, and a plain-word
   // verdict for the card's label. Nothing here decides anything about the drive.
@@ -70,6 +71,13 @@ class RangeSensor {
   uint16_t okCount_ = 0;
   uint16_t timeoutCount_ = 0;
   uint16_t rangeCount_ = 0;
+  // A ping that never came back is retried inside the same slot: the operator
+  // sees this rover miss roughly every second ping on the bench (467 timeouts
+  // against 402 readings in 104 s), and a silent slot costs the median a sample
+  // it does not need to lose. A retry after the 30 ms window is acoustically
+  // safe - the furthest echo of 400 cm arrives in 23 ms.
+  uint8_t retries_ = 0;
+  uint16_t retryCount_ = 0;
 };
 
 // One or more sensors, measured one at a time.

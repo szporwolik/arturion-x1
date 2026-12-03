@@ -16,7 +16,6 @@ namespace {
 // mapping, camera address and language without any manual setup.
 const char* const kConfigPath = "/config.json";
 const size_t kConfigMaxBytes = 2048;
-const uint32_t kSnapshotMaxBytes = 900UL * 1024UL;
 
 // The panel is a file in LittleFS, and ArduinoOTA only carries the application,
 // so the picture-less case - a rover on its wheels with no cable - could not be
@@ -39,32 +38,6 @@ const char* modeName() {
   return "sta";
 }
 
-// The camera still lives on another origin, so the browser cannot read its
-// pixels. Resolve the address here and let the rover relay the image.
-bool cameraStillUrl(String& out) {
-  if (!LittleFS.exists(kConfigPath)) return false;
-  File file = LittleFS.open(kConfigPath, "r");
-  if (!file) return false;
-  JsonDocument doc;
-  const DeserializationError err = deserializeJson(doc, file);
-  file.close();
-  if (err) return false;
-
-  String still = doc["cam"]["snapshot"] | "";
-  String stream = doc["cam"]["url"] | "";
-  still.trim();
-  stream.trim();
-  if (still.startsWith("http://")) {
-    out = still;
-    return true;
-  }
-  if (!stream.startsWith("http://")) return false;
-  const int authority = stream.indexOf("://") + 3;
-  const int slash = stream.indexOf('/', authority);
-  out = (slash > authority ? stream.substring(0, slash) : stream) + "/capture";
-  return true;
-}
-
 }  // namespace
 
 WebController::WebController(Drive& drive, PowerMonitor& power, RangeMonitor& range,
@@ -82,7 +55,6 @@ void WebController::begin() {
   http_.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
   http_.on("/api/config", HTTP_GET, [this]() { handleConfigGet(); });
   http_.on("/api/config", HTTP_POST, [this]() { handleConfigPost(); });
-  http_.on("/api/snapshot", HTTP_GET, [this]() { handleSnapshot(); });
   http_.on("/api/panel", HTTP_POST, [this]() { handlePanelDone(); },
            [this]() { handlePanelUpload(); });
   http_.onNotFound([this]() { handleStatic(); });
@@ -287,8 +259,7 @@ void WebController::handleStatus() {
 }
 
 // Panel configuration lives in LittleFS so a new browser gets the gamepad
-// mapping, camera address and language without any manual setup.  (Paths are
-// declared at the top of the file, next to the snapshot relay that reads them.)
+// mapping, camera address and language without any manual setup.
 
 void WebController::handleConfigGet() {
   http_.sendHeader("Cache-Control", "no-store");
@@ -333,73 +304,6 @@ void WebController::handleConfigPost() {
   Serial.printf("[cfg] stored %u bytes\n", static_cast<unsigned>(body.length()));
   http_.sendHeader("Cache-Control", "no-store");
   http_.send(200, "application/json", "{\"ok\":true}");
-}
-
-// Relays the camera's still image over the rover's own origin. The panel can
-// then read the pixels, so saved snapshots carry the frame and reticle overlay.
-void WebController::handleSnapshot() {
-  const uint32_t started = millis();
-  http_.sendHeader("Cache-Control", "no-store");
-
-  String url;
-  if (!cameraStillUrl(url)) {
-    http_.send(409, "application/json", "{\"error\":\"camera not configured\"}");
-    return;
-  }
-
-  WiFiClient camera;
-  HTTPClient client;
-  static const char* kHeaders[] = {"Content-Type"};
-  client.collectHeaders(kHeaders, 1);
-  client.setConnectTimeout(4000);
-  client.setTimeout(6000);
-
-  bool ok = client.begin(camera, url);
-  const int code = ok ? client.GET() : -1;
-  if (code != HTTP_CODE_OK) {
-    client.end();
-    Serial.printf("[snap] camera %s failed (http %d)\n", url.c_str(), code);
-    http_.send(502, "application/json", "{\"error\":\"camera unreachable\"}");
-    return;
-  }
-
-  String type = client.header("Content-Type");
-  if (!type.length()) type = "image/jpeg";
-
-  http_.setContentLength(CONTENT_LENGTH_UNKNOWN);
-  http_.send(200, type.c_str(), "");
-
-  WiFiClient* stream = client.getStreamPtr();
-  const int expected = client.getSize();
-  uint8_t buffer[512];
-  uint32_t sent = 0;
-  uint32_t lastDataMs = millis();
-  while (true) {
-    const size_t available = stream->available();
-    if (!available) {
-      if (expected >= 0 && sent >= static_cast<uint32_t>(expected)) break;
-      if (millis() - lastDataMs > 1500) break;
-      if (millis() - started > 8000) break;
-      delay(2);
-      continue;
-    }
-    lastDataMs = millis();
-    const size_t want = available < sizeof(buffer) ? available : sizeof(buffer);
-    const int read = stream->readBytes(buffer, want);
-    if (read <= 0) break;
-    http_.sendContent(reinterpret_cast<const char*>(buffer), read);
-    sent += static_cast<uint32_t>(read);
-    if (sent > kSnapshotMaxBytes) break;
-  }
-  http_.sendContent("");
-  client.end();
-  Serial.printf("[snap] relayed %u bytes from %s in %u ms\n",
-                static_cast<unsigned>(sent), url.c_str(),
-                static_cast<unsigned>(millis() - started));
-
-  // The relay blocks the main loop, so give the command watchdog the blocked
-  // time back: a photo must not look like a stale drive command.
-  lastDriveMs_ += millis() - started;
 }
 
 // One chunk of POST /api/panel. The password has to be right before a single

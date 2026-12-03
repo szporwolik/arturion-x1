@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.2.12"
+#define FW_VERSION "0.2.13"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 #define AP_SSID "ARTURION-X1"
 
@@ -133,6 +133,9 @@
 #define SONAR_MAX_CM 400.0f      // nominal range; beyond this is "out of range"
 #define SONAR_MEDIAN_N 5         // median of the last five valid measurements
 #define SONAR_STALE_MS 1500UL    // older than this and the reading is STALE
+// A ping that times out is re-sent inside the same slot, up to this many times:
+// a missed echo is the common case on the bench and one retry costs 30 ms.
+#define SONAR_RETRIES 1
 // Quiet time after a measurement before the next sensor may ping: two HC-SR04s
 // that talk at once hear each other's burst and report nonsense.
 #define SONAR_GAP_MS 25UL
