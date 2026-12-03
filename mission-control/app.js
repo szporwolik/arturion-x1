@@ -253,6 +253,7 @@ const state = {
   lastServoSendMs: 0,
   servosHeld: true,
   camUrl: store.get('cam.url', '') || '',
+  camAuto: null,          // stream size the panel lowered itself to, or null
   snapshotUrl: store.get('cam.snapshot', '') || '',
   audioUrl: store.get('cam.audio', '') || '',
   camSrc: '',
@@ -673,6 +674,13 @@ function send(payload) {
 const WIRE_LIMIT = 1000;   // frames kept in memory
 const WIRE_ROWS = 300;     // rows kept in the DOM
 const WIRE_MAX_HZ = 90;    // safety net against a runaway sender
+const WIRE_FLUSH_MS = 120; // one row batch per frame interval, not one per message
+
+// The raw line of every rendered row, kept beside the node instead of inside a
+// data attribute: expanding and collapsing a row needs the original text again.
+const rowRaw = new WeakMap();
+const wireQueue = [];
+let wireFlushTimer = 0;
 
 const wire = {
   frames: [],
@@ -765,34 +773,66 @@ function wireSignature(frame) {
 function wireAppend(frame) {
   if (!els.debugLog) return;
   // A closed debug window costs nothing. Building a row here means a dozen DOM
-  // elements, a `toLocaleTimeString` (ICU formatting, not cheap) and a scroll
-  // measurement — at 10–35 frames a second that is real work for a window nobody
-  // is looking at. The ring buffer above keeps every frame either way, and
-  // opening the dialog re-renders the log from it.
+  // elements, a clock format and a scroll measurement — at 10–35 frames a second
+  // that is real work for a window nobody is looking at. The ring buffer above
+  // keeps every frame either way, and opening the dialog re-renders the log.
   if (!els.debugDialog || !els.debugDialog.open) return;
-  const signature = wireSignature(frame);
-  const collapsed = wire.onlyChanges && signature === wire.lastSignature && wire.lastRow;
-  wire.lastSignature = signature;
-  if (collapsed) {
-    frame.repeats = Number(wire.lastRow.dataset.repeats || 1) + 1;
-    wire.lastRow.dataset.repeats = String(frame.repeats);
-    wire.lastRow.querySelector('.dbg-size').textContent = `×${frame.repeats}`;
-    return;
-  }
-
   if (wire.paused) {
     wire.pending += 1;
     wireRenderStats();
     return;
   }
+  // Rows are built in one batch per frame interval, not one DOM burst per
+  // message: ten messages in a 100 ms window used to mean ten layouts.
+  wireQueue.push(frame);
+  if (wireQueue.length > WIRE_ROWS) wireQueue.splice(0, wireQueue.length - WIRE_ROWS);
+  if (!wireFlushTimer) wireFlushTimer = setTimeout(wireFlush, WIRE_FLUSH_MS);
+}
 
-  const row = wireRow(frame);
+function wireFlush() {
+  wireFlushTimer = 0;
+  if (!els.debugLog || !wireQueue.length) return;
+  const batch = wireQueue.splice(0, wireQueue.length);
+  // One layout read before the writes, one scroll write after them.
   const atBottom = els.debugLog.scrollTop + els.debugLog.clientHeight >= els.debugLog.scrollHeight - 24;
-  els.debugLog.append(row);
+  const fragment = document.createDocumentFragment();
+  for (const frame of batch) {
+    const signature = wireSignature(frame);
+    if (wire.onlyChanges && signature === wire.lastSignature && wire.lastRow) {
+      frame.repeats = Number(wire.lastRow.dataset.repeats || 1) + 1;
+      wire.lastRow.dataset.repeats = String(frame.repeats);
+      const size = wire.lastRow.querySelector('.dbg-size');
+      if (size) size.textContent = `×${frame.repeats}`;
+      continue;
+    }
+    const row = wireRow(frame);
+    wire.lastSignature = signature;
+    wire.lastRow = row;
+    fragment.append(row);
+  }
+  els.debugLog.append(fragment);
   while (els.debugLog.children.length > WIRE_ROWS) els.debugLog.firstElementChild.remove();
-  wire.lastRow = row;
   if (atBottom) els.debugLog.scrollTop = els.debugLog.scrollHeight;
   wireRenderStats();
+}
+
+// One listener for the whole list instead of one per row: three hundred rows used
+// to mean three hundred closures, thrown away and rebuilt on every re-render.
+function wireRowClick(event) {
+  const row = event.target instanceof Element ? event.target.closest('.dbg-row') : null;
+  if (!row) return;
+  const body = row.querySelector('.dbg-body');
+  if (!body) return;
+  row.classList.toggle('open');
+  if (row.classList.contains('open')) {
+    try {
+      body.textContent = JSON.stringify(JSON.parse(body.textContent), null, 2);
+    } catch {
+      /* not JSON: leave the raw line as it is */
+    }
+  } else {
+    body.textContent = rowRaw.get(row) || body.textContent;
+  }
 }
 
 function wireRow(frame) {
@@ -803,8 +843,7 @@ function wireRow(frame) {
   row.dataset.repeats = String(frame.repeats);
 
   const time = document.createElement('time');
-  time.textContent = frame.at.toLocaleTimeString([], { hour12: false })
-    + `.${String(frame.at.getMilliseconds()).padStart(3, '0')}`;
+  time.textContent = wireClock(frame.at);
 
   const arrow = document.createElement('span');
   arrow.className = 'dbg-dir';
@@ -825,20 +864,15 @@ function wireRow(frame) {
 
   row.append(time, arrow, type, size, body);
   row.hidden = !wireMatches(frame);
-  row.addEventListener('click', () => {
-    row.classList.toggle('open');
-    if (row.classList.contains('open')) {
-      try {
-        body.textContent = JSON.stringify(JSON.parse(frame.raw), null, 2);
-      } catch {
-        body.textContent = frame.raw;
-      }
-    } else {
-      body.textContent = row.dataset.raw || frame.raw;
-    }
-  });
-  row.dataset.raw = frame.raw;
+  rowRaw.set(row, frame.raw);
   return row;
+}
+
+// HH:MM:SS.mmm without toLocaleTimeString: this runs for every row, and ICU
+// formatting costs more than the row itself.
+function wireClock(date) {
+  const p = (value, width = 2) => String(value).padStart(width, '0');
+  return `${p(date.getHours())}:${p(date.getMinutes())}:${p(date.getSeconds())}.${p(date.getMilliseconds(), 3)}`;
 }
 
 function wireMatches(frame) {
@@ -867,7 +901,7 @@ function wireRefilter() {
     row.hidden = !wireMatches({
       dir: row.dataset.dir,
       type: row.dataset.type,
-      raw: row.dataset.raw || '',
+      raw: rowRaw.get(row) || '',
     });
   }
 }
@@ -878,6 +912,11 @@ function wireClear() {
   wire.pending = 0;
   wire.lastRow = null;
   wire.lastSignature = '';
+  wireQueue.length = 0;
+  if (wireFlushTimer) {
+    clearTimeout(wireFlushTimer);
+    wireFlushTimer = 0;
+  }
   if (els.debugLog) els.debugLog.textContent = '';
   wireRenderStats();
 }
@@ -961,7 +1000,13 @@ function renderDebugLog() {
   wire.lastRow = null;
   wire.lastSignature = '';
   wire.pending = 0;
+  wireQueue.length = 0;
+  if (wireFlushTimer) {
+    clearTimeout(wireFlushTimer);
+    wireFlushTimer = 0;
+  }
   for (const frame of wire.frames) wireAppend(frame);
+  wireFlush();   // one batch, one layout
   els.debugLog.scrollTop = els.debugLog.scrollHeight;
   wireRenderStats();
 }
@@ -970,6 +1015,7 @@ function setupDebug() {
   if (!els.debugBtn || !els.debugDialog) return;
   renderDebugLabels();
   wireRenderStats();
+  els.debugLog.addEventListener('click', wireRowClick);
 
   // Console handle for hands-on debugging: arturion.send({type:'ping'}) etc.
   window.arturion = { state, wire, send, connect, setServo, adjustServo, isoStamp };
@@ -1089,10 +1135,13 @@ function handleMessage(raw) {
   }
 
   switch (msg.type) {
-    case 'telemetry':
+    case 'telemetry': {
+      // How late this frame is has to be measured before the stamp moves.
+      const lateBy = state.lastTelemetryMs ? Date.now() - state.lastTelemetryMs : 0;
       state.lastTelemetryMs = Date.now();
-      applyTelemetry(msg);
+      applyTelemetry(msg, lateBy);
       break;
+    }
     case 'hello':
       if (msg.fw) els.tFw.textContent = msg.fw;
       log(t('log.fw', { fw: msg.fw || '?' }));
@@ -1275,6 +1324,55 @@ function claimControl() {
   log(t('log.claimSent'));
 }
 
+/* ------------------------------------------------------- video vs control
+ * The stream is by far the largest thing on the radio, and the rover's telemetry
+ * shares it. Measured on this rover: 800x600 at 12 fps (~230 kB/s) took the
+ * control channel down to a fraction of its rate while 320x240 kept it healthy.
+ * So the panel watches how late telemetry arrives and steps the picture down one
+ * size when the control link is being starved, then gives the size back after a
+ * minute of clean frames. The operator's own choice is never overwritten: it is
+ * stored apart and restored, and a click on a size chip clears the step-down.
+ */
+
+const LINK_WATCH_MS = 10000;      // the window the gaps are counted in
+const LINK_LATE_MS = 600;         // a frame this late is a late frame
+const LINK_LATE_LIMIT = 3;        // this many late frames in the window is a starved link
+const LINK_CLEAN_MS = 60000;      // this long without a late frame gives a step back
+
+const linkWatch = { gaps: [], cleanSinceMs: 0 };
+
+function noteTelemetryGap(gapMs) {
+  const now = Date.now();
+  linkWatch.gaps.push({ at: now, gap: gapMs });
+  while (linkWatch.gaps.length && now - linkWatch.gaps[0].at > LINK_WATCH_MS) linkWatch.gaps.shift();
+}
+
+function watchLinkBudget(now) {
+  const late = linkWatch.gaps.filter((entry) => entry.gap >= LINK_LATE_MS).length;
+  const step = state.camAuto === null ? Number(state.camView.size) : state.camAuto;
+  if (!Number.isFinite(step)) return;
+  if (late >= LINK_LATE_LIMIT && step > 0) {
+    state.camAuto = step - 1;
+    linkWatch.gaps.length = 0;   // count again from scratch, one step per decision
+    linkWatch.cleanSinceMs = now;
+    renderCamView();
+    applyStreamSize(state.camAuto);
+    log(t('log.camSizeAuto', { size: t(`camview.size${state.camAuto}`) }), 'warn');
+    return;
+  }
+  if (state.camAuto !== null && late === 0) {
+    if (!linkWatch.cleanSinceMs) linkWatch.cleanSinceMs = now;
+    else if (now - linkWatch.cleanSinceMs >= LINK_CLEAN_MS) {
+      state.camAuto = null;
+      renderCamView();
+      applyStreamSize(effectiveStreamSize());
+      log(t('log.camSizeBack', { size: t(`camview.size${effectiveStreamSize()}`) }));
+    }
+  } else {
+    linkWatch.cleanSinceMs = 0;
+  }
+}
+
 /* ---------------------------------------------------------------- telemetry */
 
 // Accepts {used,total}, {free,total} or a bare free-byte count (older firmware).
@@ -1289,7 +1387,7 @@ function usageText(value) {
   return `${Math.round(used / 1024)}/${Math.round(total / 1024)} kB (${pct}%)`;
 }
 
-function applyTelemetry(tm) {
+function applyTelemetry(tm, lateBy = 0) {
   const first = state.telemetry === null;
   if (state.status !== 'online') {
     // The first frame is what makes a link: until it arrives the numbers on
@@ -1297,6 +1395,9 @@ function applyTelemetry(tm) {
     state.status = 'online';
     log(t('log.linkOk'));
   }
+  // How late telemetry is arriving is the panel's only honest measure of what
+  // the video is costing the control channel.
+  if (lateBy > 0 && lateBy < LINK_SILENCE_MS) noteTelemetryGap(lateBy);
   state.telemetry = tm;
   state.armed = !!tm.armed;
   state.fault = tm.fault || '';
@@ -5164,8 +5265,10 @@ function renderCamView() {
   }
   if (els.camSize) {
     for (const chip of els.camSize.querySelectorAll('[data-size]')) {
-      chip.classList.toggle('on', Number(chip.dataset.size) === Number(view.size));
+      chip.classList.toggle('on', Number(chip.dataset.size) === effectiveStreamSize());
     }
+    const lowered = state.camAuto !== null;
+    els.camSize.title = lowered ? t('camview.sizeAuto') : '';
   }
   if (els.camZoom) {
     // The zoom is the panel's own crop of the frame, so the camera has no say
@@ -5184,6 +5287,26 @@ function renderCamView() {
 }
 
 let camViewTimer = null;
+
+// The stream the camera is actually asked for: the operator's choice, lowered by
+// the panel when the control link is starved (see watchLinkBudget).
+function effectiveStreamSize() {
+  const wanted = Number(state.camView.size);
+  if (!Number.isFinite(wanted)) return 0;
+  return state.camAuto === null ? wanted : Math.min(wanted, state.camAuto);
+}
+
+// Change only the size, without letting the camera's answer overwrite the
+// operator's stored choice.
+async function applyStreamSize(size) {
+  const origin = camOrigin();
+  if (!origin) return;
+  try {
+    await fetch(`${origin}/settings?size=${size}`, { cache: 'no-store' });
+  } catch {
+    /* the camera's own retry loop owns failures */
+  }
+}
 
 function sendCamView(delay = 150, presetOnly = false) {
   clearTimeout(camViewTimer);
@@ -5285,6 +5408,8 @@ function setupCamView() {
     els.camSize.addEventListener('click', (event) => {
       const chip = event.target.closest('[data-size]');
       if (!chip) return;
+      // An explicit choice wins over the panel's own step-down.
+      state.camAuto = null;
       state.camView.size = Number(chip.dataset.size);
       renderCamView();
       sendCamView(0);
@@ -6018,6 +6143,7 @@ function boot() {
       return;
     }
     watchStreamStall();
+    if (state.status === 'online') watchLinkBudget(Date.now());
   }, 1000);
 }
 

@@ -148,6 +148,9 @@ const I18N = {
   'camview.fpsUnit': 'kl./s',
   'camview.fpsHelp': 'Klatki na sekundę i prawdziwy rozmiar obrazu z kamery.',
   'log.camSize': 'obraz: {size}',
+  'log.camSizeAuto': 'łącze słabe — sam zmniejszam obraz do: {size}',
+  'log.camSizeBack': 'łącze wróciło — obraz z powrotem: {size}',
+  'camview.sizeAuto': 'Panel sam obniżył rozmiar obrazu, bo łącze nie nadążało. Kliknij rozmiar, żeby wybrać ręcznie.',
   'log.camZoom': 'powiększenie {zoom}×',
 
   'audio.title': 'Dźwięk',
@@ -566,6 +569,9 @@ const I18N = {
   'camview.fpsUnit': 'fps',
   'camview.fpsHelp': 'Frames per second and the real size of the camera picture.',
   'log.camSize': 'picture: {size}',
+  'log.camSizeAuto': 'weak link — lowering the picture to: {size}',
+  'log.camSizeBack': 'link recovered — picture back to: {size}',
+  'camview.sizeAuto': 'The panel lowered the picture size because the link could not keep up. Click a size to choose by hand.',
   'log.camZoom': 'zoom {zoom}×',
 
   'audio.title': 'Sound',

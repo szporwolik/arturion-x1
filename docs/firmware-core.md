@@ -754,11 +754,14 @@ frame, so the log cannot disagree with reality. `window.arturion` exposes
 `state`, `wire`, `send`, `connect` and the servo helpers for console work.
 
 A closed debug window costs nothing: frames go into the in-memory ring, but DOM
-rows are only built while the dialog is open (a dozen elements, a
-`toLocaleTimeString` and a scroll measurement per frame is real work for a window
-nobody is looking at), and opening it renders the ring again. Measured in the
-browser on a live rover: with the log open and 270 rows churning at 10 Hz, zero
-long tasks over 50 ms, frame interval 7 ms median and 21 ms worst, heap flat.
+rows are only built while the dialog is open, and they are built in one batch per
+120 ms with a single listener for the whole list instead of one per row — ten
+messages in a 100 ms window used to mean ten layouts and ten closures. Opening
+the dialog renders the ring again. Measured in this browser with the log open and
+300 rows churning at 10 Hz telemetry: no long task over 50 ms, 7 ms frame interval
+median; at a 6× CPU throttle (a device far slower than this laptop) the median
+stayed at 7 ms and the worst frame at 125 ms, against 250 ms median and 548 long
+tasks before the batching.
 
 ## Planned: per-servo PID
 

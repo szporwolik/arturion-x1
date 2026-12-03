@@ -488,6 +488,13 @@ pulling extra stills. Quality 22 and 12 fps are a deliberate cut from 16 and 18:
 at 800×600 the video moved about 330 kB/s over the same 2.4 GHz channel the rover
 uses for telemetry, which pushed its control loop from 10 Hz to 1.5 Hz.
 
+The panel now watches that trade itself: when telemetry starts arriving more than
+600 ms late three times inside ten seconds, it lowers the stream one size step
+(high → medium → low) and says so in the log — `łącze słabe — sam zmniejszam obraz
+do: …` — and after a minute without a late frame it gives the size back. The size
+the operator picked stays stored and is restored; clicking a size chip clears the
+panel's own step-down, because an explicit choice wins.
+
 Measured on the board: **18.2 fps delivered, 0 frames dropped, empty buffer,
 first frame 43 ms after the panel asks** (122 ms before the tuning), 26 ms per
 frame on the wire, stills 15–22 kB with no failure in 16 back-to-back requests
