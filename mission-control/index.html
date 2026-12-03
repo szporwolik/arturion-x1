@@ -507,32 +507,13 @@
       </div>
 
       <figure class="scope prox-scope"
-              title="Odległość od przeszkody w ostatniej minucie. Kreski to próg zwalniania i próg zatrzymania."
+              title="Odległość od przeszkody w ostatniej minucie. Kreski pokazują umowne pasma 50, 25 i 15 cm."
               data-i18n-title="prox.plotHelp">
         <canvas id="scope-sonar" role="img" aria-label="Odległość" data-i18n-aria="prox.plotAria"></canvas>
         <figcaption id="cap-sonar">—</figcaption>
       </figure>
 
-      <div class="prox-guard">
-        <span class="cam-set-label" data-i18n="prox.guard">Ochrona</span>
-        <div class="chips" id="prox-mode" role="group" data-i18n-aria="prox.guard" aria-label="Tryb ochrony">
-          <button class="chip" type="button" data-guard="off">OFF</button>
-          <button class="chip on" type="button" data-guard="warning">WARNING</button>
-          <button class="chip" type="button" data-guard="protection">PROTECTION</button>
-        </div>
-        <label class="prox-limit">
-          <span data-i18n="prox.stop">stój poniżej</span>
-          <input id="prox-stop" type="range" min="5" max="40" step="1" value="15">
-          <output id="prox-stop-val">15 cm</output>
-        </label>
-        <label class="prox-limit">
-          <span data-i18n="prox.slow">zwalniaj poniżej</span>
-          <input id="prox-slow" type="range" min="20" max="150" step="5" value="50">
-          <output id="prox-slow-val">50 cm</output>
-        </label>
-      </div>
-
-      <p class="prox-alert" id="prox-alert" hidden>—</p>
+      <p class="prox-note" data-i18n="prox.note">Pomiar jest tylko odczytem — łazik nie hamuje i nie blokuje jazdy na podstawie tego czujnika.</p>
     </section>
   </div>
 

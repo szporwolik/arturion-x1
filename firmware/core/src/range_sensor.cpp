@@ -183,6 +183,32 @@ uint32_t RangeSensor::ageMs(uint32_t nowMs) const {
   return nowMs - lastValidMs_;
 }
 
+void RangeSensor::fillJson(JsonObject out, uint32_t nowMs) const {
+  out["status"] = statusText(nowMs);
+  const float cm = distanceCm();
+  const bool usable = status(nowMs) == RangeStatus::Valid && !isnan(cm);
+  if (usable) out["cm"] = roundf(cm * 10.0f) / 10.0f;
+  else out["cm"] = nullptr;
+  if (isnan(rawCm_)) out["raw"] = nullptr;
+  else out["raw"] = roundf(rawCm_ * 10.0f) / 10.0f;
+  out["median"] = medianCount_;
+  const uint32_t age = ageMs(nowMs);
+  out["ageMs"] = age == UINT32_MAX ? 0 : static_cast<uint32_t>(age);
+  out["ok"] = okCount_;
+  out["timeout"] = timeoutCount_;
+  out["range"] = rangeCount_;
+  // The word a child reads under the number. It describes the picture, it does
+  // not decide anything: the drive never looks at it.
+  const char* verdict = "unknown";
+  if (usable) {
+    if (cm <= SONAR_COLLISION_CM) verdict = "collision";
+    else if (cm <= SONAR_CLOSE_CM) verdict = "close";
+    else if (cm <= SONAR_NEAR_CM) verdict = "near";
+    else verdict = "clear";
+  }
+  out["verdict"] = verdict;
+}
+
 // ----------------------------------------------------------------- monitor --
 
 void RangeMonitor::begin() {

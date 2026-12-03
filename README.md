@@ -232,21 +232,19 @@ The same card does the sensor, and none of it needs a wheel to turn:
 2. Hold your hand 30 cm in front of the sensor. The number should follow within
    about a third of a second (the median of five samples at 10 Hz) and the gauge
    should sit in the yellow band.
-3. Move to 20 cm (orange) and to 10 cm (red). At 10 cm the card says "za blisko"
-   and, in `PROTECTION`, the alert line says the forward drive is blocked.
+3. Move to 20 cm (orange) and to 10 cm (red). At 10 cm the card says "za blisko".
+   Nothing happens to the motors: the sensor is a gauge, and this is the check
+   that it stays one — drive with the hand in front of it and the rover must keep
+   obeying the sticks.
 4. Move your hand away and watch the value return; then take the hand away
    entirely and point the sensor at the ceiling or into a doorway: a reading
    beyond 400 cm is `OUT OF RANGE` and a reading with no echo at all is
    `TIMEOUT`. Neither is shown as free space.
 5. With a ruler, compare at 20, 50 and 100 cm from a flat wall. A few centimetres
    of error is normal for this sensor and depends on the wall and the air.
-6. Only then try the guard: set `PROTECTION` while driving slowly towards a wall
-   on the floor, and watch the rover slow at 50 cm and stop at 15 cm. Keep a hand
-   on the rover the first time.
 
-The thresholds (50 cm slowing, 15 cm stopping) are starting points. Measure the
-distance the rover actually travels after the drive is cut and adjust
-`GUARD_SLOW_CM`/`GUARD_STOP_CM` in `config.h`, or the sliders in the card.
+The band edges (50 / 25 / 15 cm) only paint the gauge and the chart. They are
+`SONAR_NEAR_CM`, `SONAR_CLOSE_CM` and `SONAR_COLLISION_CM` in `config.h`.
 
 ### First test of the buzzer
 
@@ -380,7 +378,7 @@ rover's own 300 ms command watchdog is the second guarantee — and the rover st
 the test after 10 s regardless. Test mode and normal driving are mutually
 exclusive: arming one disarms the other, on both sides of the link.
 
-### Distance and the obstacle guard
+### Distance: measured and shown, never a brake
 
 The HC-SR04 hangs on the nose: TRIG on GPIO33, ECHO through a 68 kΩ / 100 kΩ
 divider on GPIO34, ten measurements a second, each one a 10 µs trigger and an
@@ -391,19 +389,13 @@ and a reading is reported as VALID, TIMEOUT, STALE or OUT OF RANGE — a missing
 echo is never drawn as free space.
 
 The **Odległość** card shows the distance, a four-band gauge (green above 50 cm,
-yellow 25–50, orange 15–25, red below 15, grey when there is no reading), a 60 s
-chart with the thresholds drawn on it, and the guard:
-
-| Mode | What it does |
-|---|---|
-| OFF | telemetry only, the sensor never touches the drive |
-| WARNING | the same, plus the card says what protection *would* do (**default**) |
-| PROTECTION | forward speed scales down from 50 cm, stops at 15 cm, and any missing or stale reading blocks forward motion |
-
-Reverse is never restricted, so the rover can always back out; a stop is latched
-until the operator asks again, so the rover never creeps forward by itself when
-the obstacle walks away; and STOP ALL, the command watchdog and a lost panel
-still take precedence over everything the sensor wants.
+yellow 25–50, orange 15–25, red below 15, grey when there is no reading) and a
+60 s chart with the band edges drawn on it. That is all it does: the sensor is a
+gauge, and the firmware never lets it touch the motors. There is no protection
+mode, no threshold that stops the drive and no blocking when the reading goes
+missing — the operator decides, and the emergency stop is the only thing that
+takes the drive away. A missing reading is labelled `brak pomiaru — nie zakładam,
+że jest wolne`, so a blind sensor is never mistaken for empty road.
 
 ### Buzzer, warning signal and horn
 
@@ -557,10 +549,10 @@ Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/na
 - [x] Bring up motor control: 20 kHz LEDC, ramps, bridge modes, failsafes.
 - [x] Three INA219 monitors, live charts and overload alarms.
 - [x] Motor test mode with a duty ceiling and a time limit.
-- [x] HC-SR04 distance sensor, 60 s chart and the three guard modes.
+- [x] HC-SR04 distance sensor and its 60 s chart (a gauge: it never touches the motors).
 - [x] KY-006 buzzer: warning signal while LB/RB is held, horn with priority, failsafe timeouts.
 - [ ] Confirm the buzzer's pitch and loudness on the real board, and that its LEDC channel never disturbs the motor PWM.
-- [ ] Verify the sonar against a ruler and calibrate the guard thresholds.
+- [ ] Verify the sonar against a ruler (the reading is a gauge; there is nothing to calibrate in the drive).
 - [ ] Verify motor stall current, power-bank behavior and actual component masses.
 - [ ] Calibrate the overload thresholds against measured motor and servo currents.
 - [ ] Assemble and test a single wheel, hub, shaft and reduction gearbox.
@@ -603,10 +595,11 @@ provide a physical means of disconnecting power.
   cone rather than a point, and its accuracy drops with distance. It cannot see
   a step, a hole or a thin chair leg. It is a helper for a supervised rover, not
   a guarantee that the path ahead is clear.
-- **Distance thresholds are unverified.** 50 cm to slow and 15 cm to stop are
-  starting points; the real stopping distance depends on speed, surface and
-  battery voltage and has to be measured on the floor before protection is
-  trusted.
+- **Distance bands are unverified.** 50, 25 and 15 cm are the edges of the gauge
+  colours, chosen by eye and never calibrated against a ruler. The panel keeps
+  them in `PROX_BANDS` (`mission-control/app.js`) and the firmware mirrors them
+  as `SONAR_NEAR_CM` / `SONAR_CLOSE_CM` / `SONAR_COLLISION_CM` in `config.h` for
+  the telemetry verdict; change both together. The rover does not brake on them.
 - Control is plain HTTP/WebSocket on a trusted local network. Do not expose the
   rover to the internet.
 

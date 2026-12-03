@@ -89,12 +89,10 @@ const els = {
   powerGrid: el('power-grid'), powerBus: el('power-bus'), powerRange: el('power-range'),
   powerPause: el('power-pause'), powerAlarm: el('power-alarm'),
   powerAlarmText: el('power-alarm-text'), powerAlarmReset: el('power-alarm-reset'),
-  // Proximity: the HC-SR04 and the obstacle guard.
+  // Proximity: the HC-SR04 and its card. A measurement, never a brake.
   proxStatus: el('prox-status'), proxCm: el('prox-cm'), proxGauge: el('prox-gauge'),
   proxMark: el('prox-mark'), proxVerdict: el('prox-verdict'), proxSonar: el('scope-sonar'),
-  proxCaption: el('cap-sonar'), proxMode: el('prox-mode'), proxAlert: el('prox-alert'),
-  proxStop: el('prox-stop'), proxSlow: el('prox-slow'),
-  proxStopVal: el('prox-stop-val'), proxSlowVal: el('prox-slow-val'),
+  proxCaption: el('cap-sonar'),
   // Motor test mode.
   cardTest: el('card-test'), testState: el('test-state'), testReadout: el('test-readout'),
   testLeft: el('test-left'), testRight: el('test-right'), testLimit: el('test-limit'),
@@ -4518,10 +4516,13 @@ function setupPower() {
 
 const PROX_HZ = 10;
 const PROX_CAPACITY = 60 * PROX_HZ;
+// The card's own scale: green above 50 cm, yellow to 25, orange to 15, red below.
+// These numbers are a display band, not a limit: the drive never reads them.
+const PROX_BANDS = { near: 50, close: 25, stop: 15 };
 const PROX_ZONES = [
-  { key: 'stop', upTo: 15 },
-  { key: 'close', upTo: 25 },
-  { key: 'near', upTo: 50 },
+  { key: 'stop', upTo: PROX_BANDS.stop },
+  { key: 'close', upTo: PROX_BANDS.close },
+  { key: 'near', upTo: PROX_BANDS.near },
   { key: 'clear', upTo: 400 },
 ];
 
@@ -4530,9 +4531,6 @@ const proxView = {
   ctx: null,
   drawing: false,
   sonar: null,
-  mode: 'warning',
-  stopCm: 15,
-  slowCm: 50,
 };
 
 function proxZone(cm) {
@@ -4594,8 +4592,7 @@ function applySonar(sonar) {
   }
   if (els.proxVerdict) {
     // The words follow the same four bands as the gauge, so what the card says
-    // and what it shows can never disagree; the guard's own decision lives in
-    // the alert line below, where its thresholds are named.
+    // and what it shows can never disagree. Nothing here reaches the motors.
     const verdictKey = zone === 'stop' ? 'collision'
       : zone === 'close' ? 'close'
       : zone === 'near' ? 'near'
@@ -4603,47 +4600,6 @@ function applySonar(sonar) {
       : 'unknown';
     els.proxVerdict.textContent = t(`prox.verdict.${verdictKey}`);
     els.proxVerdict.dataset.zone = zone;
-  }
-
-  // Guard state: what the rover would do (warning) or is doing (protection).
-  const guard = sonar || {};
-  proxView.mode = String(guard.mode || 'warning');
-  if (Number.isFinite(Number(guard.stopCm))) proxView.stopCm = Number(guard.stopCm);
-  if (Number.isFinite(Number(guard.slowCm))) proxView.slowCm = Number(guard.slowCm);
-  if (els.proxMode) {
-    for (const chip of els.proxMode.querySelectorAll('[data-guard]')) {
-      chip.classList.toggle('on', chip.dataset.guard === proxView.mode);
-    }
-  }
-  if (els.proxStop && document.activeElement !== els.proxStop) els.proxStop.value = String(Math.round(proxView.stopCm));
-  if (els.proxSlow && document.activeElement !== els.proxSlow) els.proxSlow.value = String(Math.round(proxView.slowCm));
-  if (els.proxStopVal) els.proxStopVal.textContent = `${Math.round(proxView.stopCm)} cm`;
-  if (els.proxSlowVal) els.proxSlowVal.textContent = `${Math.round(proxView.slowCm)} cm`;
-
-  if (els.proxAlert) {
-    let text = '';
-    let kind = 'bad';
-    if (proxView.mode === 'protection' && guard.locked) {
-      text = valid
-        ? t('prox.alert.stopped', { cm: Math.round(cm) })
-        : t('prox.alert.blind');
-    } else if (proxView.mode === 'protection' && guard.limited) {
-      text = t('prox.alert.slowing', { cm: Math.round(cm), pct: Math.round((Number(guard.factor) || 0) * 100) });
-      kind = 'warn';
-    } else if (proxView.mode === 'warning' && !valid) {
-      // Warning mode does not stop anything, but it must not stay silent about a
-      // sensor that cannot see: in PROTECTION this would block the drive.
-      text = t('prox.alert.wouldBlock');
-      kind = 'warn';
-    } else if (proxView.mode === 'warning' && guard.limited) {
-      text = t('prox.alert.wouldStop', { cm: Math.round(cm) });
-      kind = 'warn';
-    }
-    els.proxAlert.hidden = text === '';
-    if (text) {
-      els.proxAlert.textContent = text;
-      els.proxAlert.dataset.kind = kind;
-    }
   }
 
   scheduleProxDraw();
@@ -4665,17 +4621,18 @@ function drawProxChart() {
   for (const sample of visible) {
     if (sample.cm !== null && sample.cm > peak) peak = sample.cm;
   }
-  const scale = Math.max(60, Math.min(400, Math.ceil(Math.max(peak, proxView.slowCm) / 20) * 20));
+  const scale = Math.max(60, Math.min(400, Math.ceil(Math.max(peak, PROX_BANDS.near) / 20) * 20));
 
   const top = 4;
   const bottom = h - 4;
   const yOf = (cm) => bottom - (clamp(cm / scale, 0, 1) * (bottom - top));
   const xOf = (t) => ((t - from) / windowSec) * w;
 
-  // Thresholds, dashed and in their own colours, so the line can be read against
-  // the decision it feeds.
-  for (const [value, colour] of [[proxView.slowCm, 'rgba(242, 193, 78, 0.65)'],
-                                 [proxView.stopCm, 'rgba(239, 83, 80, 0.75)']]) {
+  // The band edges, dashed: they are the picture's own scale (50 / 25 / 15 cm),
+  // not a limit of any kind.
+  for (const [value, colour] of [[PROX_BANDS.near, 'rgba(242, 193, 78, 0.5)'],
+                                 [PROX_BANDS.close, 'rgba(239, 138, 60, 0.55)'],
+                                 [PROX_BANDS.stop, 'rgba(239, 83, 80, 0.6)']]) {
     if (!(value > 0) || value > scale) continue;
     ctx.save();
     ctx.strokeStyle = colour;
@@ -4738,10 +4695,6 @@ function scheduleProxDraw() {
   });
 }
 
-function sendGuard(extra) {
-  send({ type: 'guard', ...extra });
-}
-
 function setupProximity() {
   proxView.ctx = els.proxSonar ? els.proxSonar.getContext('2d') : null;
   if (els.proxSonar) {
@@ -4750,29 +4703,6 @@ function setupProximity() {
     els.proxSonar.width = Math.max(40, Math.round(rect.width * dpr));
     els.proxSonar.height = Math.max(30, Math.round(rect.height * dpr));
   }
-  if (els.proxMode) {
-    els.proxMode.addEventListener('click', (event) => {
-      const chip = event.target.closest('[data-guard]');
-      if (!chip) return;
-      sendGuard({ mode: chip.dataset.guard });
-      log(t('log.guardMode', { mode: chip.dataset.guard.toUpperCase() }));
-    });
-  }
-  const commitLimits = () => {
-    const stop = Number(els.proxStop ? els.proxStop.value : 15);
-    const slow = Number(els.proxSlow ? els.proxSlow.value : 50);
-    if (els.proxStopVal) els.proxStopVal.textContent = `${Math.round(stop)} cm`;
-    if (els.proxSlowVal) els.proxSlowVal.textContent = `${Math.round(slow)} cm`;
-    sendGuard({ stopCm: stop, slowCm: slow });
-  };
-  els.proxStop?.addEventListener('input', () => {
-    if (els.proxStopVal) els.proxStopVal.textContent = `${els.proxStop.value} cm`;
-  });
-  els.proxSlow?.addEventListener('input', () => {
-    if (els.proxSlowVal) els.proxSlowVal.textContent = `${els.proxSlow.value} cm`;
-  });
-  els.proxStop?.addEventListener('change', commitLimits);
-  els.proxSlow?.addEventListener('change', commitLimits);
   if (els.proxCaption) els.proxCaption.textContent = t('prox.caption');
   if (typeof ResizeObserver === 'function' && els.proxSonar) {
     new ResizeObserver(() => {

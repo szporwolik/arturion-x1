@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.2.8"
+#define FW_VERSION "0.2.9"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 #define AP_SSID "ARTURION-X1"
 
@@ -126,16 +126,12 @@
 // that talk at once hear each other's burst and report nonsense.
 #define SONAR_GAP_MS 25UL
 
-// Obstacle guard -------------------------------------------------------------
-// 0 = off, 1 = warning only, 2 = protection. WARNING until the real stopping
-// distance has been measured with the rover on the floor.
-#define GUARD_MODE_DEFAULT 1
-// Full speed from this distance outwards.
-#define GUARD_SLOW_CM 50.0f
-// Forward motion stops here.
-#define GUARD_STOP_CM 15.0f
-// The panel starts warning at this distance (its yellow/amber band).
-#define GUARD_WARN_CM 100.0f
+// Distance bands the panel paints, and the words under the number. They are a
+// display scale, not a control: the sensor is measured and shown, and nothing in
+// the drive path reads these or the distance at all.
+#define SONAR_NEAR_CM 50.0f       // green above this
+#define SONAR_CLOSE_CM 25.0f      // yellow above this
+#define SONAR_COLLISION_CM 15.0f  // orange above this, red below
 
 // KY-006 passive buzzer ------------------------------------------------------
 // S on GPIO4, GND to the common ground, the middle pin unused. It is a passive

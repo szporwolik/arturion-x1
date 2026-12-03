@@ -11,7 +11,6 @@
 #include "drive.h"
 #include "i2c_bus.h"
 #include "power_monitor.h"
-#include "proximity.h"
 #include "range_sensor.h"
 
 // The frame writer in the Arduino core can wait a full second per retry - ten
@@ -60,7 +59,6 @@ class WebController {
   void handleTestDrive(uint8_t client, JsonVariantConst doc);
   void handlePowerCommand(uint8_t client, JsonVariantConst doc);
   void handleDriveConfig(uint8_t client, JsonVariantConst doc);
-  void handleGuardCommand(uint8_t client, JsonVariantConst doc);
   void handleSoundCommand(uint8_t client, JsonVariantConst doc);
   void stopTest(const char* reason);
   void broadcastTelemetry();
@@ -80,7 +78,6 @@ class WebController {
   PowerMonitor& power_;
   RangeMonitor& range_;
   Buzzer& buzzer_;
-  ProximityGuard guard_;
   WebServer http_{HTTP_PORT};
   RoverWebSockets ws_;
 

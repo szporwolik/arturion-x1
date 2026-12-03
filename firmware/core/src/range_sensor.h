@@ -3,6 +3,7 @@
 #include "config.h"
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 
 // HC-SR04 ultrasonic rangefinder.
 //
@@ -36,6 +37,10 @@ class RangeSensor {
   uint16_t okCount() const { return okCount_; }
   uint16_t timeoutCount() const { return timeoutCount_; }
   uint16_t rangeCount() const { return rangeCount_; }
+
+  // The measurement as the panel sees it: distance and status, and a plain-word
+  // verdict for the card's label. Nothing here decides anything about the drive.
+  void fillJson(JsonObject out, uint32_t nowMs) const;
 
  private:
   enum class State : uint8_t { Idle, WaitRise, WaitFall };

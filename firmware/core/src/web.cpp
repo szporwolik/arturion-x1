@@ -78,8 +78,6 @@ void WebController::begin() {
       "Accept-Encoding", kPanelPasswordHeader, "Content-Length"};
   http_.collectHeaders(kCollectedHeaders, 3);
 
-  guard_.begin();
-
   http_.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
   http_.on("/api/config", HTTP_GET, [this]() { handleConfigGet(); });
   http_.on("/api/config", HTTP_POST, [this]() { handleConfigPost(); });
@@ -820,31 +818,6 @@ void WebController::handleDriveConfig(uint8_t client, JsonVariantConst doc) {
   sendAck(client, "drive config");
 }
 
-void WebController::handleGuardCommand(uint8_t client, JsonVariantConst doc) {
-  ProximityGuard::Mode mode = guard_.mode();
-  const char* modeText = doc["mode"] | "";
-  if (modeText[0]) {
-    if (!ProximityGuard::parseMode(modeText, &mode)) {
-      sendError(client, "unknown guard mode");
-      return;
-    }
-  }
-  float slow = guard_.slowCm();
-  float stop = guard_.stopCm();
-  if (doc["slowCm"].is<float>() || doc["slowCm"].is<int>()) slow = doc["slowCm"] | slow;
-  if (doc["stopCm"].is<float>() || doc["stopCm"].is<int>()) stop = doc["stopCm"] | stop;
-  if (slow <= 5.0f || stop < SONAR_MIN_CM) {
-    sendError(client, "guard limits out of range");
-    return;
-  }
-  guard_.setLimits(slow, stop);
-  guard_.setMode(mode);
-  Serial.printf("[guard] cfg mode=%s slow=%.0f stop=%.0f\n",
-                ProximityGuard::modeName(guard_.mode()), guard_.slowCm(),
-                guard_.stopCm());
-  sendAck(client, "guard config");
-}
-
 void WebController::handleSoundCommand(uint8_t client, JsonVariantConst doc) {
   // Hold-to-sound, like the drive: the panel repeats the request while a button
   // is down, and the buzzer drops it 400 ms after the last one. A press whose
@@ -992,20 +965,13 @@ void WebController::handleCommand(uint8_t client, const char* type,
     const float s = constrain(doc["s"] | 0.0f, -1.0f, 1.0f);
     throttle_ = t;
     steer_ = s;
-    // The distance guard may only ever take throttle away, never add it, and it
-    // never touches reverse: backing out of a corner has to stay possible.
-    const float gated = guard_.limit(t, range_.front(), millis());
+    // The distance sensor is a gauge, not a brake: it is measured and shown, and
+    // it never touches the motors. Operator commands go to the bridge unchanged.
     // left = throttle + steering, right = throttle - steering. When the pair
     // leaves [-1, 1] both are scaled by the same factor, so a hard turn keeps
     // the ratio between the wheels instead of clamping one and skewing the arc.
-    float left = gated + s;
-    float right = gated - s;
-    if (gated == 0.0f && t > 0.0f) {
-      // Forward is refused: do not let a pivot turn swing the nose into what the
-      // sensor just found. Reversing (with steering) is still available.
-      left = 0.0f;
-      right = 0.0f;
-    }
+    float left = t + s;
+    float right = t - s;
     const float peak = fmaxf(fabsf(left), fabsf(right));
     if (peak > 1.0f) {
       left /= peak;
@@ -1042,11 +1008,6 @@ void WebController::handleCommand(uint8_t client, const char* type,
 
   if (strcmp(type, "drive_cfg") == 0) {
     handleDriveConfig(client, doc);
-    return;
-  }
-
-  if (strcmp(type, "guard") == 0) {
-    handleGuardCommand(client, doc);
     return;
   }
 
@@ -1191,14 +1152,14 @@ void WebController::broadcastTelemetry() {
   // stay in the frame even though the telemetry card no longer lists them.
   const uint32_t nowMs = millis();
   JsonObject sonar = doc["sonar"].to<JsonObject>();
-  guard_.fillJson(sonar, range_.front(), nowMs);
-  // The drawings read `distance`; keep it in step with the median the guard
-  // uses, and null (not 0) when there is nothing trustworthy to draw.
-  if (sonar["cm"].is<float>()) doc["distance"] = sonar["cm"];
-  else doc["distance"] = nullptr;
+  range_.front().fillJson(sonar, nowMs);
   sonar["periodMs"] = SONAR_PERIOD_MS;
   sonar["timeoutMs"] = SONAR_TIMEOUT_MS;
   sonar["sensors"] = range_.count();
+  // The drawings read `distance`; keep it in step with the number the card shows,
+  // and null (not 0) when there is nothing trustworthy to draw.
+  if (sonar["cm"].is<float>()) doc["distance"] = sonar["cm"];
+  else doc["distance"] = nullptr;
 
   // Four bumpers: front-left, front-right, rear-left, rear-right.
   doc["bump"] = nullptr;
