@@ -5146,14 +5146,23 @@ function streamSupported() {
 const CAM_VIEW_KEYS = ['brightness', 'contrast', 'saturation', 'sharpness', 'effect'];
 
 function camViewDefaults() {
-  // The camera hangs upside down on the mast, and the navcam firmware already
-  // starts with vflip on for that reason. These defaults have to say the same
-  // thing: the panel sends its whole view on every connect, so a `flip: 0` here
-  // would silently turn the world upside down the moment the page loads.
+  // `flip` is the sensor's own register, and the module is bolted to the mast
+  // upside down, so 1 is the upright picture here (the navcam starts that way
+  // too). The panel sends its whole view on every connect, so a `flip: 0`
+  // default would turn the world upside down the moment the page loads.
   return {
     preset: 'auto', brightness: 0, contrast: 0, saturation: 0, sharpness: 0,
     effect: 0, mirror: 0, flip: 1, size: 0, zoom: 1,
   };
+}
+
+// The orientation chips show the operator's request, not the register: `Lustro`
+// lights up when the picture is mirrored, `Do góry nogami` lights up when it is
+// deliberately upside down — which for this sensor is `flip = 0`, because 1 is
+// already the normal, upright picture. The chip must not be lit on a normal
+// boot, so this is the one place the two senses are allowed to differ.
+function orientIsOn(key, view = state.camView) {
+  return key === 'flip' ? !Number(view.flip) : !!view[key];
 }
 
 // The stream runs on its own port, 81, while settings, stills, previews and
@@ -5190,7 +5199,7 @@ function renderCamView() {
   }
   if (els.camOrient) {
     for (const chip of els.camOrient.querySelectorAll('[data-orient]')) {
-      chip.classList.toggle('on', !!view[chip.dataset.orient]);
+      chip.classList.toggle('on', orientIsOn(chip.dataset.orient));
     }
   }
   if (els.camSize) {
@@ -5328,6 +5337,8 @@ function setupCamView() {
       const chip = event.target.closest('[data-orient]');
       if (!chip) return;
       const key = chip.dataset.orient;
+      // Toggling the register toggles the picture: flip 1 is the upright one and
+      // 0 stands it on its head, which is the click that lights the chip.
       state.camView[key] = state.camView[key] ? 0 : 1;
       renderCamView();
       sendCamView(0);

@@ -312,7 +312,9 @@ the image-and-sound card in the middle, and the rover drawings with telemetry on
 the right. The camera card also takes snapshots and plays the module's audio stream,
 and holds a small picture column next to the frame: five presets (auto, night, dark,
 sun, manual), four sliders, seven colour-filter chips, two more chips that toggle the
-picture's orientation (mirror and upside down), and a stream group with three sizes
+picture's orientation (mirror, and upside down — unlit on a normal boot, because the
+camera's own mount is already corrected inside the navcam and the chip only lights when
+the picture is deliberately stood on its head), and a stream group with three sizes
 (low, medium, high - low by default) and 1x/2x/4x digital zoom done in the browser: the panel
 crops the middle of the frame it already has and scales it up, so the camera is never asked
 to do anything, the switch is instant, and 4x is the ceiling because that is already an 80x60

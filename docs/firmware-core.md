@@ -274,22 +274,28 @@ The panel is served by the core and works without any installation:
   one at a time, plus an orientation group of two toggle chips — `Lustro`
   (mirror) and `Do góry nogami` (flip) — which stay on until clicked again, so
   the picture settings read as one family of filters instead of filters plus a
-  pair of checkboxes. Every change — presets, sliders, filters, mirror and flip — is sent to the camera's `/settings` and stored in
+  pair of checkboxes. Both chips start unlit: `Lustro` because nothing is
+  mirrored, `Do góry nogami` because the sensor's inverted mount is corrected by
+  the camera itself, so the picture on screen is the normal one (see below).
+  Every change — presets, sliders, filters, mirror and flip — is sent to the camera's `/settings` and stored in
   `/config.json` under `cam.view`, so the picture a child just set up survives a
   reload and follows to another device. On connect the panel reads the camera's
   own state first and shows that, not a guess.
-- **The camera hangs upside down, and both ends say so** (2026-12-02): the
-  navcam starts with `vflip` on (`g_view.flip = 1`, and the OV3660 path forces
-  it too) because the module is bolted to the mast inverted. The panel's own
-  defaults have to agree — it sends its whole view on every connect — and they
-  did not: `camViewDefaults()` said `flip: 0`, so each page load quietly pushed
-  the sensor back to upside down and the operator saw an inverted world with a
-  chip that claimed otherwise. The defaults now say `flip: 1`. Verified against
-  the real camera by setting the registers to the four combinations and reading
-  the stills: `mirror=0, flip=1` is the upright picture (`flip=0` puts the
-  keyboard on the ceiling), and after the fix a reload of the panel leaves the
-  camera at `mirror=0, flip=1` and the chip `Do góry nogami` lit, because the
-  panel adopts what the camera reports instead of overwriting it.
+- **The camera hangs upside down, and only one end says so** (2026-12-02, revised
+  2026-12-03): the navcam starts with `vflip` on (`g_view.flip = 1`, and the
+  OV3660 path forces it too) because the module is bolted to the mast inverted,
+  so `flip = 1` *is* the upright picture. The panel's defaults have to agree —
+  it sends its whole view on every connect, so a `flip: 0` default would turn the
+  world upside down the moment the page loads — and they do (`flip: 1`).
+  Verified against the real camera by setting the registers to the four
+  combinations and reading the stills: `mirror=0, flip=1` is the upright picture
+  and `flip=0` puts the keyboard on the ceiling. What was wrong was the chip:
+  it lit up on a normal boot, which reads as "the picture is being altered"
+  when in fact nothing is. `orientIsOn()` is now the one place the two senses
+  differ — `Do góry nogami` lights when the picture is deliberately upside down
+  (`flip = 0`) and stays dark for the normal, upright one. The register itself,
+  the wire format and the stored `cam.view` are untouched, so no camera needs
+  reflashing for this.
 - **Zoom by cropping in the browser**: three chips, `1×`, `2×` and `4×`. The
   panel takes the middle 1/1, 1/2 or 1/4 of the frame it already has and scales
   it back up into the same canvas, so the picture itself is all that changes —
@@ -1002,7 +1008,7 @@ the state to `manual`:
 | `brightness`, `contrast`, `saturation` | −2 … +2 | the sensor's own slider ranges |
 | `sharpness` | 0 … 2 | extra edge enhancement |
 | `effect` | 0 … 6 | none, negative, black and white, red, green, blue, sepia |
-| `mirror`, `flip` | 0 / 1 | orientation |
+| `mirror`, `flip` | 0 / 1 | orientation — `flip = 1` is the upright picture (the module is mounted inverted), `flip = 0` is upside down; the panel's chip shows the second, not the register |
 | `size` | 0 … 2 | stream size: 0 Niska 320×240 (default), 1 Średnia 640×480, 2 Wysoka 800×600 |
 | `zoom` | 1 … 3 | **not used**: the panel does the zoom itself by cropping the frame, so the camera stays at 1× |
 
