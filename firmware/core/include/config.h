@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.2.11"
+#define FW_VERSION "0.2.12"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 #define AP_SSID "ARTURION-X1"
 
@@ -57,6 +57,14 @@
 
 // Normalized units per second; limits how fast duty can change.
 #define DRIVE_SLEW_PER_SEC 3.0f
+// Setting off is the one moment the gearboxes really complain: a N20 with a
+// brass pinion going from standstill to a third of its duty in a few passes
+// snatches the whole chassis. Below DRIVE_SOFT_START_UNTIL the ramp runs at this
+// slower rate instead, so the first fraction of a second is a push rather than a
+// kick; above it the normal slew takes over. Both are first guesses - the feel
+// of the rover is the measurement that matters.
+#define DRIVE_SOFT_START_PER_SEC 1.2f
+#define DRIVE_SOFT_START_UNTIL 0.35f
 // When a side is told to turn the other way it stops, waits, then reverses: an
 // H-bridge that flips its inputs at speed brakes hard and pulls a current spike.
 #define DRIVE_ZERO_HOLD_MS 25UL

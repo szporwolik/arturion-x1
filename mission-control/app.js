@@ -94,11 +94,6 @@ const els = {
   proxMark: el('prox-mark'), proxVerdict: el('prox-verdict'), proxSonar: el('scope-sonar'),
   proxCaption: el('cap-sonar'),
   // Motor test mode.
-  cardTest: el('card-test'), testState: el('test-state'), testReadout: el('test-readout'),
-  testLeft: el('test-left'), testRight: el('test-right'), testLimit: el('test-limit'),
-  testLeftVal: el('test-left-val'), testRightVal: el('test-right-val'),
-  testLimitVal: el('test-limit-val'),
-  testArmBtn: el('test-arm'), testDisarmBtn: el('test-disarm'), testStopBtn: el('test-stop'),
   camState: el('cam-state'), cam: el('cam'), camCanvas: el('cam-canvas'), camEmpty: el('cam-empty'),
   camFrame: document.querySelector('.frame'),
   camEmptyTitle: el('cam-empty-title'), camSetup: el('cam-setup'),
@@ -696,7 +691,7 @@ const wire = {
 };
 
 // Types that must never be dropped by the outgoing rate limit.
-const WIRE_CRITICAL = new Set(['stop', 'arm', 'claim', 'release', 'clear', 'test_arm']);
+const WIRE_CRITICAL = new Set(['stop', 'arm', 'claim', 'release', 'clear']);
 
 const WIRE_TYPES = {
   hello: 'rover greeting, firmware version',
@@ -711,8 +706,6 @@ const WIRE_TYPES = {
   pid: 'reserved: per-servo PID gains',
   light: 'lamp states',
   sound: 'horn and LB/RB warning request (hold-to-sound)',
-  test_arm: 'arm or disarm the motor test',
-  test_drive: 'hold-to-run motor test setpoint',
   power: 'reset peaks, energy or a latched overload',
   drive_cfg: 'inversion, slew, duty ceiling, bridge mode',
   ping: 'keepalive',
@@ -1445,7 +1438,6 @@ function applyTelemetry(tm, lateBy = 0) {
     setPassive(true, { name: tm.controlName || '', ip: tm.controlIp || '' });
   }
   applyPowerTelemetry(tm.power);
-  applyTestTelemetry(tm);
   applySonar(tm.sonar);
   applyBuzzer(tm.buzzer);
   renderAll();
@@ -1830,9 +1822,6 @@ function renderAll() {
   renderStatus();
   renderRover();
   renderTakeover();
-  // The test card follows the link: with no rover there is nothing to arm, and
-  // a slider that looks live but sends nowhere would be a lie.
-  if (els.cardTest) syncTestSliders();
   // LB/RB and a lost link both change what the buzzer should be doing.
   pushSound();
 }
@@ -1854,19 +1843,6 @@ function applyRefusal(message) {
     state.armed = false;
     state.telemetry = state.telemetry ? { ...state.telemetry, armed: false } : state.telemetry;
     renderStatus();
-    return;
-  }
-  if (text === 'test not armed') {
-    // The bench test stopped on its own (time limit or disarm): drop the hold
-    // and stop the interval instead of sending a setpoint the rover refuses.
-    if (testMode.timer) {
-      clearInterval(testMode.timer);
-      testMode.timer = null;
-    }
-    testMode.holding = false;
-    testMode.burstUntil = 0;
-    testMode.armed = false;
-    syncTestSliders();
     return;
   }
   // Anything else (a latched fault, an out-of-range value) is already reported
@@ -4751,196 +4727,6 @@ function setupProximity() {
   }
 }
 
-/* ---------------------------------------------------------------- motor test
- * The diagnostic aims each motor at a duty between -100 % and +100 %, but only
- * while a slider is held: releasing it sends zero and the rover's own 300 ms
- * watchdog is the second guarantee. The duty ceiling is applied by the rover,
- * so a forgotten slider cannot become a full-throttle command on a cable.
- */
-
-const TEST_SEND_MS = 40;
-const TEST_BURST_MS = 600;   // a keyboard nudge keeps the motor alive this long
-
-const testMode = {
-  armed: false,
-  max: 0.25,
-  limitMs: 10000,
-  startedMs: 0,
-  timer: null,
-  burstUntil: 0,
-  holding: false,
-};
-
-function testMaxFromSlider() {
-  const value = els.testLimit ? Number(els.testLimit.value) : 25;
-  return clamp((Number.isFinite(value) ? value : 25) / 100, 0.1, 0.6);
-}
-
-function testValues() {
-  const left = els.testLeft ? Number(els.testLeft.value) / 100 : 0;
-  const right = els.testRight ? Number(els.testRight.value) / 100 : 0;
-  return {
-    left: clamp(Number.isFinite(left) ? left : 0, -1, 1),
-    right: clamp(Number.isFinite(right) ? right : 0, -1, 1),
-  };
-}
-
-function sendTestCommand() {
-  if (!testMode.armed) return;
-  const { left, right } = testValues();
-  send({ type: 'test_drive', left, right });
-}
-
-function startTestHold() {
-  if (!testMode.armed) return;
-  testMode.holding = true;
-  if (testMode.timer) return;
-  sendTestCommand();
-  testMode.timer = setInterval(() => {
-    // The rover stops the test after limitMs; answering "test not armed" for a
-    // second afterwards is pure noise on the wire, so let go just before it.
-    if (testMode.limitMs > 0 && testMode.limitMs - testMode.startedMs < 400) {
-      stopTestHold({ sendZero: true });
-      return;
-    }
-    if (testMode.holding || Date.now() < testMode.burstUntil) sendTestCommand();
-    else stopTestHold({ sendZero: true });
-  }, TEST_SEND_MS);
-}
-
-function stopTestHold({ sendZero = false } = {}) {
-  testMode.holding = false;
-  testMode.burstUntil = 0;
-  if (testMode.timer) {
-    clearInterval(testMode.timer);
-    testMode.timer = null;
-  }
-  if (sendZero) send({ type: 'test_drive', left: 0, right: 0 });
-  if (els.testLeft) els.testLeft.value = '0';
-  if (els.testRight) els.testRight.value = '0';
-  syncTestSliders();
-}
-
-function syncTestSliders() {
-  const { left, right } = testValues();
-  if (els.testLeftVal) els.testLeftVal.textContent = `${Math.round(left * 100)}%`;
-  if (els.testRightVal) els.testRightVal.textContent = `${Math.round(right * 100)}%`;
-  if (els.testLimitVal) els.testLimitVal.textContent = `${Math.round(testMaxFromSlider() * 100)}%`;
-  if (els.testLeft) els.testLeft.disabled = !testMode.armed;
-  if (els.testRight) els.testRight.disabled = !testMode.armed;
-  if (els.testArmBtn) els.testArmBtn.disabled = testMode.armed || state.status !== 'online';
-  if (els.testDisarmBtn) els.testDisarmBtn.disabled = !testMode.armed;
-}
-
-function applyTestTelemetry(tm) {
-  const test = tm.test || {};
-  const armed = !!test.armed;
-  if (armed !== testMode.armed) {
-    testMode.armed = armed;
-    if (!armed) {
-      testMode.holding = false;
-      testMode.burstUntil = 0;
-      if (testMode.timer) {
-        clearInterval(testMode.timer);
-        testMode.timer = null;
-      }
-      if (els.testLeft) els.testLeft.value = '0';
-      if (els.testRight) els.testRight.value = '0';
-    }
-  }
-  testMode.max = Number(test.max) || testMode.max;
-  testMode.limitMs = Number(test.limitMs) || testMode.limitMs;
-  testMode.startedMs = Number(test.ms) || 0;
-
-  if (els.cardTest) els.cardTest.dataset.live = armed ? 'true' : 'false';
-  if (els.testState) {
-    els.testState.textContent = t(armed ? 'test.armed' : 'test.off');
-    els.testState.dataset.kind = armed ? 'armed' : '';
-  }
-  syncTestSliders();
-
-  if (els.testReadout) {
-    const bridge = tm.bridge || {};
-    const power = tm.power && tm.power.drive ? tm.power.drive : {};
-    if (!armed) {
-      els.testReadout.textContent = t('test.readoutIdle', { mode: bridge.mode || '—' });
-    } else {
-      // Raw duty with the ceiling it is measured against and the percentage a
-      // person reads: "204/1023 (20 %)" says both what was written and what it
-      // means, and the ceiling comes from the rover because it is the chip's.
-      const bits = Number(bridge.bits) || 10;
-      const maxDuty = (1 << bits) - 1;
-      const fmt = (raw) => {
-        const value = Number.isFinite(raw) ? raw : 0;
-        return `${value}/${maxDuty} (${Math.round((value / maxDuty) * 100)}%)`;
-      };
-      els.testReadout.textContent = t('test.readout', {
-        mode: bridge.mode || '—',
-        left: fmt(bridge.rawLeft),
-        right: fmt(bridge.rawRight),
-        ma: Number.isFinite(power.ma) ? formatMa(power.ma) : '—',
-        seconds: (testMode.startedMs / 1000).toFixed(1),
-      });
-    }
-  }
-}
-
-function setupTestMode() {
-  const hold = (slider) => {
-    if (!slider) return;
-    slider.addEventListener('pointerdown', () => startTestHold());
-    slider.addEventListener('pointerup', () => stopTestHold({ sendZero: true }));
-    slider.addEventListener('pointercancel', () => stopTestHold({ sendZero: true }));
-    slider.addEventListener('lossyPointerCapture', () => stopTestHold({ sendZero: true }));
-    slider.addEventListener('input', () => {
-      const { left, right } = testValues();
-      if (els.testLeftVal) els.testLeftVal.textContent = `${Math.round(left * 100)}%`;
-      if (els.testRightVal) els.testRightVal.textContent = `${Math.round(right * 100)}%`;
-      // A keyboard sends no pointer events, so an input nudge keeps the motor
-      // running for a moment and then falls silent.
-      if (!testMode.holding) {
-        testMode.burstUntil = Date.now() + TEST_BURST_MS;
-        startTestHold();
-      }
-    });
-  };
-  hold(els.testLeft);
-  hold(els.testRight);
-  window.addEventListener('blur', () => stopTestHold({ sendZero: true }));
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopTestHold({ sendZero: true });
-  });
-
-  if (els.testLimit) {
-    els.testLimit.addEventListener('input', () => syncTestSliders());
-  }
-  if (els.testArmBtn) {
-    els.testArmBtn.addEventListener('click', () => {
-      if (!state.claimed) {
-        log(t('test.notOwner'), 'warn');
-        return;
-      }
-      send({ type: 'test_arm', armed: true, max: testMaxFromSlider() });
-      log(t('log.testArm', { max: Math.round(testMaxFromSlider() * 100) }), 'warn');
-    });
-  }
-  if (els.testDisarmBtn) {
-    els.testDisarmBtn.addEventListener('click', () => {
-      stopTestHold({ sendZero: true });
-      send({ type: 'test_arm', armed: false });
-      log(t('log.testDisarm'));
-    });
-  }
-  if (els.testStopBtn) {
-    els.testStopBtn.addEventListener('click', () => {
-      stopTestHold({ sendZero: true });
-      send({ type: 'stop' });
-      log(t('log.stopSent'), 'bad');
-    });
-  }
-  syncTestSliders();
-}
-
 // The scope canvases are sized in device pixels, so the backing store has to
 // follow layout changes inside the panel (not just window resizes) or the
 // drawn labels end up stretched.
@@ -6076,7 +5862,6 @@ function boot() {
   setupCamView();
   setupAudioSettings();
   setupPower();
-  setupTestMode();
   setupProximity();
   setupHorn();
   renderAll();

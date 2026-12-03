@@ -1714,30 +1714,6 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 }
 .power-alarm b { font-weight: 600; }
 
-/* Motor test --------------------------------------------------------------
- * A diagnostic card, not a second steering wheel: hold-to-run sliders, a hard
- * duty ceiling and a time limit, all enforced by the rover as well. */
-
-.test-slider { display: grid; gap: 3px; margin-bottom: 8px; }
-.test-label {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--dim);
-  letter-spacing: 0.04em;
-}
-.test-label output { font-family: var(--mono); color: var(--text); }
-.test-slider input[type="range"] { width: 100%; }
-.card.test[data-live="true"] { border-color: rgba(239, 83, 80, 0.45); }
-.card.test[data-live="true"] .live-dot { background: var(--bad); box-shadow: 0 0 8px rgba(239, 83, 80, 0.6); }
-#test-state[data-kind="armed"] { color: var(--bad); border-color: rgba(239, 83, 80, 0.5); }
-.card.test .danger {
-  background: linear-gradient(180deg, #54232b, #33161c);
-  border: 1px solid #a63741;
-  color: #ffd9d7;
-}
-.card.test .danger:hover { background: linear-gradient(180deg, #632831, #3d1a21); }
-
 /* The horn chip doubles as the buzzer's telltale: it glows while the rover is
    actually making a noise, which is how a stuck horn becomes visible. */
 #btn-horn.sounding {

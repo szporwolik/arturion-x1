@@ -47,6 +47,8 @@ class Drive {
   float maxDuty() const { return maxDuty_; }
   void setSlewPerSec(float perSecond);
   float slewPerSec() const { return slewPerSec_; }
+  void setSoftStartPerSec(float perSecond);
+  float softStartPerSec() const { return softStartPerSec_; }
 
   float leftCommand() const { return left_.target; }
   float rightCommand() const { return right_.target; }
@@ -80,6 +82,8 @@ class Drive {
   bool invertRight_ = false;
   float maxDuty_ = DRIVE_MAX_DUTY;
   float slewPerSec_ = DRIVE_SLEW_PER_SEC;
+  // The slower ramp used while a side is still setting off; see config.h.
+  float softStartPerSec_ = DRIVE_SOFT_START_PER_SEC;
   uint16_t leftRaw_ = 0;
   uint16_t rightRaw_ = 0;
   uint32_t lastUpdateMs_ = 0;

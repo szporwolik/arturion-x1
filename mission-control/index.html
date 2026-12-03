@@ -144,44 +144,6 @@
       </div>
     </section>
 
-    <section class="card test" id="card-test" aria-labelledby="h-test" data-live="false">
-      <header class="card-head">
-        <span class="live-dot" aria-hidden="true"></span>
-        <h2 id="h-test" data-i18n="test.title">Test napędu</h2>
-        <span class="tag" id="test-state" data-i18n="test.off">wyłączony</span>
-      </header>
-
-      <label class="test-slider">
-        <span class="test-label">
-          <span data-i18n="test.left">Lewy silnik</span>
-          <output id="test-left-val">0%</output>
-        </span>
-        <input id="test-left" type="range" min="-100" max="100" step="5" value="0">
-      </label>
-      <label class="test-slider">
-        <span class="test-label">
-          <span data-i18n="test.right">Prawy silnik</span>
-          <output id="test-right-val">0%</output>
-        </span>
-        <input id="test-right" type="range" min="-100" max="100" step="5" value="0">
-      </label>
-      <label class="test-slider">
-        <span class="test-label">
-          <span data-i18n="test.limit">Limit PWM</span>
-          <output id="test-limit-val">25%</output>
-        </span>
-        <input id="test-limit" type="range" min="10" max="60" step="5" value="25">
-      </label>
-
-      <div class="aux">
-        <button class="primary" id="test-arm" type="button" data-i18n="test.arm">Uzbrój test</button>
-        <button class="ghost" id="test-disarm" type="button" data-i18n="test.disarm">Rozbrój</button>
-        <button class="danger" id="test-stop" type="button" data-i18n="test.stop">STOP ALL</button>
-      </div>
-      <p class="field-help" data-i18n="test.help">Silnik kręci się tylko wtedy, gdy trzymasz suwak — puszczenie zatrzymuje go w 0,3 s. Limit 25% jest na pierwsze próby, mostek wyłącza się po 10 s.</p>
-      <p class="field-note" id="test-readout">—</p>
-    </section>
-
     <section class="card cam" id="card-cam" aria-labelledby="h-cam" data-live="false">
       <header class="card-head">
         <span class="live-dot" aria-hidden="true"></span>

@@ -1190,6 +1190,7 @@ void WebController::broadcastTelemetry() {
   bridge["hz"] = PWM_FREQ_HZ;
   bridge["max"] = drive_.maxDuty();
   bridge["slew"] = drive_.slewPerSec();
+  bridge["soft"] = drive_.softStartPerSec();
   bridge["invertLeft"] = drive_.leftInverted();
   bridge["invertRight"] = drive_.rightInverted();
   bridge["rawLeft"] = drive_.leftRaw();

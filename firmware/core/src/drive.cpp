@@ -101,7 +101,15 @@ void Drive::step(Side& side, bool inverted, uint32_t nowMs, float dt) {
 
   if (wanted == 0 && current == 0) side.waitingAtZero = false;
 
-  const float maxStep = slewPerSec_ * dt;
+  // Soft start: while a side is still in the bottom of its range and heading up,
+  // the ramp uses the gentle rate. The wheels get a push instead of a kick, and
+  // a straight-line start no longer rocks the mast.
+  const bool settingOff = fabsf(goal) > fabsf(side.duty)
+      && fabsf(side.duty) < DRIVE_SOFT_START_UNTIL;
+  // Never softer than the operator asked for in `drive_cfg`: the configured slew
+  // is the ceiling, the soft-start rate only bites when it is the lower of the two.
+  const float rate = settingOff ? fminf(softStartPerSec_, slewPerSec_) : slewPerSec_;
+  const float maxStep = rate * dt;
   const float delta = goal - side.duty;
   if (fabsf(delta) <= maxStep) {
     side.duty = goal;
@@ -161,6 +169,10 @@ void Drive::setMaxDuty(float fraction) {
 
 void Drive::setSlewPerSec(float perSecond) {
   if (perSecond > 0.0f) slewPerSec_ = perSecond;
+}
+
+void Drive::setSoftStartPerSec(float perSecond) {
+  if (perSecond > 0.0f) softStartPerSec_ = perSecond;
 }
 
 void Drive::applyOutputs() {

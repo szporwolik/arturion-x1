@@ -1058,8 +1058,17 @@ that needs an operator and a bench.
 - **Which channel is which wheel**: A (25/26/27) drives the **right** wheel and B
   (32/18/19) the **left**, because the motor leads reach the bridge that way
   round. `Drive::applyOutputs()` swaps them there and nowhere else: the protocol,
-  the telemetry (`left`/`right` and `bridge.rawLeft`/`rawRight`), the test
-  sliders and the panel all keep speaking about the rover's own left and right.
+  the telemetry (`left`/`right` and `bridge.rawLeft`/`rawRight`) and the panel all
+  keep speaking about the rover's own left and right.
+- **Soft start**: below `DRIVE_SOFT_START_UNTIL` (0.35) a side that is heading up
+  ramps at `DRIVE_SOFT_START_PER_SEC` (1.2 per second) instead of the normal 3.0,
+  and never slower than the `drive_cfg` slew if the operator asked for a gentler
+  one. A full-throttle start therefore takes about 0.5 s: the gearboxes get a
+  push, not a kick, and the mast stops rocking. Measured on the host with the
+  real `drive.cpp`: 0.024 duty after 20 ms (0.060 before the change), 0.24 after
+  200 ms, still 1.0 after half a second, and a configured slew of 0.5 stays the
+  slower of the two (0.100 at 200 ms). Telemetry reports the pair as
+  `bridge.slew` and `bridge.soft`.
 - **Ramp**: duty moves towards the command at `DRIVE_SLEW_PER_SEC` (3.0 per
   second), so a full-scale request takes about a third of a second. The same
   ramp is the soft stop.
@@ -1152,20 +1161,21 @@ that.
 
 ## Motor test mode
 
-A separate diagnostic for the bench, not a second set of controls:
+A diagnostic for the bench that is **no longer wired to the panel** (2026-12-03:
+the card is gone, the commands remain for a scripted session):
 
-- Two sliders, −100 % … +100 %, one per side; the negative half is reverse.
+- Two setpoints, −100 % … +100 %, one per side; the negative half is reverse.
 - A duty limit between 10 % and 60 %, default 25 %, capped by
-  `TEST_MAX_PWM_LIMIT` (0.60) on the rover whatever the panel asks for.
-- **Hold-to-run**: the panel streams `test_drive` at 25 Hz while a slider is
-  held, so releasing it, hiding the tab, dropping the link or losing the panel
-  all end with the motors stopped by the 300 ms watchdog.
+  `TEST_MAX_PWM_LIMIT` (0.60) on the rover whatever the caller asks for.
+- **Hold-to-run**: a client streams `test_drive` at 25 Hz, so releasing, hiding
+  the tab, dropping the link or losing the panel all end with the motors stopped
+  by the 300 ms watchdog.
 - **Time limit**: `TEST_TIME_LIMIT_MS` (10 s) stops the test and reports why.
 - **Exclusive**: `test_arm` disarms normal driving and `arm` stops an armed
-  test; a `drive` frame during a test is rejected with an error. The panel side
-  does the same, so the two can never fight.
-- The card shows the bridge mode, the raw duty written per side with its
-  percentage, the DRIVE current and how long the test has been armed.
+  test; a `drive` frame during a test is rejected with an error.
+- Telemetry still carries the block (`test` with the bridge mode, the raw duty
+  per side, the DRIVE current and how long the test has been armed), so a
+  script can watch it; the panel simply ignores it now.
 
 ## Distance sensor
 

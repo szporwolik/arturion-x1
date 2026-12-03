@@ -216,15 +216,23 @@ missing device shows up as `offline` in one card and changes nothing else.
    UART 115200: it prints the I²C scan and the three INA219 addresses.
 3. Confirm the panel shows three current cards. Without the monitors it shows
    `OFFLINE` and no numbers, which is correct.
-4. In **Test napędu** press **Uzbrój test**, leave the limit at 25 %, and hold the
-   left slider at 20 %. The wheel should turn slowly. Release: it must stop
-   within 0.3 s.
+4. The panel has no bench motor test any more: check the motors the way you will
+   use them, on blocks, with the deadman held. Hold LB (or Shift) with the left
+   stick just off centre — the soft start should make the wheel come up gently
+   over about half a second rather than snatch. Release: it must stop within
+   0.3 s.
 5. Watch the DRIVE current while it turns: a free-running N20 at 25 % duty draws
    tens of milliamps; a stalled one climbs into the hundreds.
-6. Repeat on the right slider, then try +20 % and −20 % to check direction. If a
-   wheel turns the wrong way, flip it in `drive_cfg` instead of rewiring.
-7. Only when both wheels behave: hold the gamepad deadman (LB) and drive. This is
-   still the bench, still on blocks.
+6. Try forward and backward, then a pivot left and right to check that the
+   steering matches the stick. If a wheel turns the wrong way, flip that side in
+   `drive_cfg` instead of rewiring.
+7. Only when both wheels behave: drive on a smooth floor at low speed. This is
+   still a first run, not a mission.
+
+The raw commands the panel used to send (`test_arm`, `test_drive`) still work
+over the WebSocket for a bench session from a script; they are documented in
+[docs/firmware-core.md](docs/firmware-core.md) and are simply not wired to any
+button any more.
 
 Never test on a surface where the rover can fall, and never leave a test armed.
 
@@ -367,7 +375,7 @@ device starts fully configured.
 Web assets are minified and gzipped during the build, and the firmware uses a
 custom partition table so the application slot is 1.75 MB instead of 1.25 MB.
 
-### Power monitoring and the motor test
+### Power monitoring
 
 The middle column carries a **Zasilanie** card with three charts — Drive, Arm and
 Camera — each fed by its own INA219 at 0.1 Ω. A card shows the current, the rail
@@ -379,12 +387,23 @@ browser as a fixed ring buffer, so the rover never keeps a trend and switching t
 window costs nothing; a section with no device shows dashes and never a made-up
 number.
 
-The **Test napędu** card in the left column is the bench diagnostic: two sliders
-from −100 % to +100 %, a 10–60 % duty limit (25 % by default) and arm / disarm /
-STOP. A motor only turns while a slider is held — releasing sends zero, and the
-rover's own 300 ms command watchdog is the second guarantee — and the rover stops
-the test after 10 s regardless. Test mode and normal driving are mutually
-exclusive: arming one disarms the other, on both sides of the link.
+The panel no longer carries a bench motor test: it was one card of sliders used
+twice and then only in the way of the drive. The rover still understands
+`test_arm` / `test_drive` for a scripted bench session (hold-to-run, a 10–60 %
+ceiling and a 10 s limit, all enforced on the rover), and arming the diagnostic
+still disarms normal driving — but nothing in the panel sends them any more.
+
+### Soft start
+
+A 100 RPM gearmotor with a brass pinion does not like being switched straight on.
+Below `DRIVE_SOFT_START_UNTIL` (0.35 of full duty) the ramp runs at
+`DRIVE_SOFT_START_PER_SEC` (1.2 per second) instead of the normal 3.0, so a
+full-throttle request takes about **0.5 s** to arrive and the first movement is a
+push rather than a snatch; above that band the normal slew keeps the rover
+responsive. The soft rate can never be *harsher* than the slew the operator set
+with `drive_cfg` — the slower of the two wins — and both numbers are in
+`config.h`, because the feel of the rover on the floor is the measurement that
+will decide them.
 
 ### Distance: measured and shown, never a brake
 
@@ -582,7 +601,8 @@ Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/na
 
 - [x] Bring up motor control: 20 kHz LEDC, ramps, bridge modes, failsafes.
 - [x] Three INA219 monitors, live charts and overload alarms.
-- [x] Motor test mode with a duty ceiling and a time limit.
+- [x] Motor test mode with a duty ceiling and a time limit (raw WebSocket only; the panel card was removed).
+- [x] Soft start for the drive ramp.
 - [x] HC-SR04 distance sensor and its 60 s chart (a gauge: it never touches the motors).
 - [x] KY-006 buzzer: warning signal while LB/RB is held, horn with priority, failsafe timeouts.
 - [ ] Confirm the buzzer's pitch and loudness on the real board, and that its LEDC channel never disturbs the motor PWM.
