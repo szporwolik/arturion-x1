@@ -764,6 +764,12 @@ function wireSignature(frame) {
 
 function wireAppend(frame) {
   if (!els.debugLog) return;
+  // A closed debug window costs nothing. Building a row here means a dozen DOM
+  // elements, a `toLocaleTimeString` (ICU formatting, not cheap) and a scroll
+  // measurement — at 10–35 frames a second that is real work for a window nobody
+  // is looking at. The ring buffer above keeps every frame either way, and
+  // opening the dialog re-renders the log from it.
+  if (!els.debugDialog || !els.debugDialog.open) return;
   const signature = wireSignature(frame);
   const collapsed = wire.onlyChanges && signature === wire.lastSignature && wire.lastRow;
   wire.lastSignature = signature;

@@ -697,13 +697,14 @@ that missed the `owner` frame still learns about a hand-over within 100 ms.
 
 - `heap` is `{free, total}` in bytes; the panel shows used/total.
 - `fs` is `{used, total}` for the LittleFS partition.
-- `net` is `{skip, slow, maxMs, room, div, clients}`: frames the rover did not send
-  because the socket had no room or because its client was resting after a slow
-  write, writes that took longer than `TELEMETRY_SLOW_SEND_MS` (40 ms), the
-  longest such write since boot, the last `availableForWrite()` answer (0 means
-  the core does not report it), the current telemetry divider (1 = 10 Hz, 5 =
-  2 Hz) and the number of connected panels. It is the number to look at when a
-  panel falls into its offline frame: a healthy link keeps `slow` and `maxMs`
+- `net` is `{skip, slow, maxMs, room, div, stall, clients}`: frames the rover did
+  not send because the socket had no room or because its client was resting after
+  a slow write, writes that took longer than `TELEMETRY_SLOW_SEND_MS` (40 ms),
+  the longest such write since boot, the last `availableForWrite()` answer (0
+  means the core does not report it), the current telemetry divider (1 = 10 Hz, 5
+  = 2 Hz), control passes that were blocked for longer than the 300 ms command
+  watchdog, and the number of connected panels. It is the number to look at when
+  a panel falls into its offline state: a healthy link keeps `slow` and `maxMs`
   near zero.
 - `cpu` is the share of wall time spent inside the control loop, sampled once a
   second — a cheap load estimate, not an idle-task measurement. The panel labels
@@ -751,6 +752,13 @@ appear as red `✕` rows, so a saturated link is visible instead of silent.
 Everything the panel sends goes through one `send()` helper that records the
 frame, so the log cannot disagree with reality. `window.arturion` exposes
 `state`, `wire`, `send`, `connect` and the servo helpers for console work.
+
+A closed debug window costs nothing: frames go into the in-memory ring, but DOM
+rows are only built while the dialog is open (a dozen elements, a
+`toLocaleTimeString` and a scroll measurement per frame is real work for a window
+nobody is looking at), and opening it renders the ring again. Measured in the
+browser on a live rover: with the log open and 270 rows churning at 10 Hz, zero
+long tasks over 50 ms, frame interval 7 ms median and 21 ms worst, heap flat.
 
 ## Planned: per-servo PID
 
