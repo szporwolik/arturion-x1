@@ -206,11 +206,11 @@ are read from `config.h` and printed at boot together with a full bus scan.
 **Three devices are mandatory; everything else is not.** The INA219 monitors are
 the rover's only sense of what its motors, servos and camera are drawing, and the
 overload protection is built on them — so a rover that cannot see its own current
-is not driven. If any of the three does not answer at boot the panel shows a
-full-screen **CHECK ENGINE** card naming the missing addresses, the drive refuses
-to arm (`power monitors missing`), and nothing else in the panel is usable until
-the rover is repaired and restarted. The check runs once, at boot; a monitor that
-comes back to life needs a restart, which is exactly what the card says.
+is not driven. If any of the three does not answer the panel shows a full-screen
+**CHECK ENGINE** card naming the missing addresses, the drive refuses to arm
+(`power monitors missing`), and nothing else in the panel is usable until the
+monitors come back. A monitor is re-probed every three seconds, so a repaired
+connection is picked up by the card's own "Sprawdź ponownie" — no restart needed.
 
 **Optional sensors announce themselves, and silence means gone.** Every device on
 this bus that is not one of the three monitors is looked for **once, at boot**:
@@ -593,6 +593,29 @@ the same ping measures **5–13 ms**, telemetry 10.0 Hz with a worst gap of 153 
 and with the camera streaming at 320×240 it still manages 7.4 Hz with no slow
 writes at all. It is a rover with a 10 W power bank: the savings were never worth
 the latency.
+
+## The access point must sit on the router's channel
+
+The rover is an access point **and** a station at the same time: the camera joins
+`ARTURION-X1` while the rover itself is a client of the home router. There is one
+radio in the ESP32, and it can only be on one channel. The access point used to be
+started on channel 6 before the router was even scanned; the router here is on
+channel 1, so the driver served the two in turns. Measured on 2026-12-03 with
+nothing else running: a 74 kB panel download took **5–11 s** instead of 0.3 s,
+telemetry fell to **0.4–3 Hz** in multi-second bursts, `net.stallMs` stayed at
+27 ms (the rover was fine — the radio was not), and the panel kept announcing a
+weak link and reconnecting. Getting a 74 kB file in eleven seconds and the same
+file in a third of a second from the same rover, minutes apart, is what gave it
+away; the boot log then showed `home-network ch=1` next to `AP ... channel 6`.
+
+The access point now starts on `AP_DEFAULT_CHANNEL` and is moved to the router's
+channel as soon as the station link is up (`alignAccessPoint()`), and only while
+nobody is joined to it, because restarting the AP drops its clients. `wifiMaintain`
+does the same after a reconnect, in case the router comes back on another channel.
+After the fix, from the same laptop: panel in **0.27–0.33 s (222–265 kB/s)**,
+telemetry at **9.85 Hz with a worst gap of 165 ms**, and a panel session with no
+reconnect at all. The radio being on the wrong channel is the kind of fault that
+looks exactly like a weak signal while RSSI is a comfortable −52 dBm.
 
 ## When the rover stops by itself
 

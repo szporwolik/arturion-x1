@@ -44,6 +44,14 @@ void PowerMonitor::begin() {
   for (Limits& limit : limits_) {
     limit.warnMa = static_cast<uint16_t>(limit.tripMa * POWER_WARN_FRACTION);
   }
+
+  // Probe once here, before anything reads the health mask: without this the
+  // boot log announced "MISSING 0x41 0x44 0x45 - drive refused" on every start
+  // (2026-12-03, three reboots in a row) and the panel's CHECK ENGINE appeared
+  // for the first three seconds, because `present_` only becomes true inside the
+  // first poll() of the loop.
+  const uint32_t nowMs = millis();
+  for (Ina219& device : devices_) device.poll(nowMs);
 }
 
 Ina219& PowerMonitor::device(Section section) { return devices_[indexOf(section)]; }

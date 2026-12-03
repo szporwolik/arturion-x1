@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.3.2"
+#define FW_VERSION "0.3.3"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 #define AP_SSID "ARTURION-X1"
 
@@ -10,6 +10,10 @@
 #define WS_PORT 81
 #define WIFI_CONNECT_TIMEOUT_MS 15000UL
 #define WIFI_RETRY_INTERVAL_MS 20000UL
+// The channel the access point starts on, before the router link tells us which
+// one to use. One radio serves one channel: leaving the AP on a different channel
+// than the router made every transfer on 2026-12-03 stall for seconds.
+#define AP_DEFAULT_CHANNEL 6
 
 // Over the air --------------------------------------------------------------
 // ArduinoOTA listens on this UDP port; the password comes from secrets.h.

@@ -141,8 +141,15 @@ Never commit `include/secrets.h`; it is listed in the repository `.gitignore`.
    on the access point the panel lives at `http://192.168.4.1/`.
 
 The ESP32 cannot see 5 GHz networks. An SSID that only exists on the 5 GHz
-radio never appears in the scan and is skipped. The access point follows the
-station channel, because both share one radio.
+radio never appears in the scan and is skipped.
+
+The access point follows the station channel, because both share one radio:
+`startAccessPoint()` opens it on `AP_DEFAULT_CHANNEL` and `alignAccessPoint()`
+moves it to `WiFi.channel()` the moment the station link is up, and again from
+`wifiMaintain()` if the router comes back on another channel. It refuses to do
+that while a station is joined to the AP, because restarting the AP drops its
+clients. This is not cosmetic: on 2026-12-03 the AP sat on channel 6 while the
+router was on 1, and every transfer stalled for 5–11 s — see the README.
 
 ## Mission control panel
 
@@ -1166,12 +1173,15 @@ every frame:
 "health": {"ok": false, "missing": "0x44 0x45"}
 ```
 
-`PowerMonitor::missingList()` renders the addresses that did not answer at boot.
+`PowerMonitor::missingList()` renders the addresses that did not answer.
 With `health.ok = false` the panel shows its full-screen CHECK ENGINE card
 (`#health`, amber rather than red: a repair, not an emergency in progress) naming
 those addresses, and `arm`, `test_arm` and therefore every drive frame are refused
-with `power monitors missing`. The check happens once, at boot — the hardware is
-not re-probed while the rover runs, and the card says so by asking for a restart.
+with `power monitors missing`. `PowerMonitor::begin()` probes once before anything
+reads the mask — without that the boot log announced three missing monitors on
+every start while the first poll three milliseconds later found all three — and a
+device that is absent is re-probed every `POWER_RETRY_PERIOD_MS` (3 s), so a
+repaired connector is picked up without a restart.
 
 Calibration is `current_lsb = 100 µA` and `calibration = 4096`, with the PGA at
 /8 (±320 mV) and 4-sample averaging on both channels. That gives a 3.2 A window
