@@ -65,6 +65,26 @@ void PowerMonitor::poll(uint32_t nowMs) {
   evaluate(nowMs);
 }
 
+uint8_t PowerMonitor::missingMask() const {
+  uint8_t mask = 0;
+  for (uint8_t i = 0; i < static_cast<uint8_t>(Section::Count); i += 1) {
+    if (!devices_[i].present()) mask |= static_cast<uint8_t>(1U << i);
+  }
+  return mask;
+}
+
+String PowerMonitor::missingList() const {
+  String out;
+  for (uint8_t i = 0; i < static_cast<uint8_t>(Section::Count); i += 1) {
+    if (devices_[i].present()) continue;
+    if (out.length()) out += ' ';
+    char item[8];
+    snprintf(item, sizeof(item), "0x%02X", devices_[i].address());
+    out += item;
+  }
+  return out;
+}
+
 void PowerMonitor::blank(Section section, uint32_t nowMs) {
   const uint8_t i = indexOf(section);
   blankUntilMs_[i] = nowMs + limits_[i].blankMs;

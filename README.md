@@ -192,20 +192,28 @@ control loop.
 
 | Device | Address | Purpose | State |
 |---|---|---|---|
-| INA219 DRIVE | 0x41 | both drive motors, through the TB6612 | fitted |
-| INA219 ARM | 0x44 | four arm servos | fitted |
-| INA219 NAVCAM | 0x45 | two camera servos | fitted |
-| AHT20 | 0x38 | air temperature and humidity | fitted |
-| BMP280 | 0x76 or 0x77 | barometric pressure | fitted |
+| INA219 DRIVE | 0x41 | both drive motors, through the TB6612 | **required** |
+| INA219 ARM | 0x44 | four arm servos | **required** |
+| INA219 NAVCAM | 0x45 | two camera servos | **required** |
+| AHT20 | 0x38 | air temperature and humidity | optional |
+| BMP280 | 0x76 or 0x77 | barometric pressure | optional |
 | PCA9685 | 0x40 | arm, camera and lighting PWM | planned |
 | MPU6050 | 0x68 | orientation | planned |
 
 The addresses match the solder jumpers on the modules; `0x41`, `0x44` and `0x45`
-are read from `config.h` and printed at boot together with a full bus scan. A
-missing device shows up as `offline` in one card and changes nothing else.
+are read from `config.h` and printed at boot together with a full bus scan.
+
+**Three devices are mandatory; everything else is not.** The INA219 monitors are
+the rover's only sense of what its motors, servos and camera are drawing, and the
+overload protection is built on them — so a rover that cannot see its own current
+is not driven. If any of the three does not answer at boot the panel shows a
+full-screen **CHECK ENGINE** card naming the missing addresses, the drive refuses
+to arm (`power monitors missing`), and nothing else in the panel is usable until
+the rover is repaired and restarted. The check runs once, at boot; a monitor that
+comes back to life needs a restart, which is exactly what the card says.
 
 **Optional sensors announce themselves, and silence means gone.** Every device on
-this bus that is not part of the rover's core is looked for **once, at boot**:
+this bus that is not one of the three monitors is looked for **once, at boot**:
 what answers gets a card in the panel, what does not answer is simply not
 mentioned — no dashes, no "sensor missing" warning, no card to scroll past. The
 AHT20/BMP280 module is the first of these (its card says `AHT20 + BMP280` and

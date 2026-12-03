@@ -55,6 +55,13 @@ class PowerMonitor {
   bool protectionActive(Section section, uint32_t nowMs) const;
   bool driveTripLatched() const { return alarms_[0].active; }
 
+  // The three monitors are not optional: they are the only thing that knows how
+  // much current the motors and servos are pulling, so a rover without them has
+  // no overload protection at all. `missingMask()` says which ones are absent
+  // (bit 0 drive, bit 1 arm, bit 2 navcam); zero means the rover is fit to run.
+  uint8_t missingMask() const;
+  String missingList() const;
+
   // Manual resets; false when the section has no device to reset.
   bool resetAlarm(Section section);
   bool resetPeak(Section section);

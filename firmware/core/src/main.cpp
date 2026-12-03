@@ -83,6 +83,12 @@ void setup() {
   Serial.printf("[ina219] drive=0x%02X arm=0x%02X navcam=0x%02X, shunt=%u mOhm\n",
                 INA219_ADDR_DRIVE, INA219_ADDR_ARM, INA219_ADDR_NAVCAM,
                 INA219_SHUNT_MILLI_OHM);
+  if (g_power.missingMask() != 0) {
+    // The three monitors are the only overload protection there is: a rover
+    // without them is reported as unfit instead of being driven blind.
+    Serial.printf("[ina219] MISSING %s - panel will show CHECK ENGINE, drive refused\n",
+                  g_power.missingList().c_str());
+  }
   // Optional sensors are looked for once, here: what is not on the bus at boot
   // is simply not reported, and the panel keeps its card out of the way.
   g_env.begin();

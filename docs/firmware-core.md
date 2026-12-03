@@ -1112,6 +1112,21 @@ carry:
 | ARM | 0x44 | four arm servos | 2500 mA |
 | NAVCAM | 0x45 | two camera servos | 1500 mA |
 
+**All three are mandatory.** They are what the overload protection is made of, so
+`PowerMonitor::missingMask()` is checked on every arm request and published on
+every frame:
+
+```json
+"health": {"ok": false, "missing": "0x44 0x45"}
+```
+
+`PowerMonitor::missingList()` renders the addresses that did not answer at boot.
+With `health.ok = false` the panel shows its full-screen CHECK ENGINE card
+(`#health`, amber rather than red: a repair, not an emergency in progress) naming
+those addresses, and `arm`, `test_arm` and therefore every drive frame are refused
+with `power monitors missing`. The check happens once, at boot — the hardware is
+not re-probed while the rover runs, and the card says so by asking for a restart.
+
 Calibration is `current_lsb = 100 µA` and `calibration = 4096`, with the PGA at
 /8 (±320 mV) and 4-sample averaging on both channels. That gives a 3.2 A window
 and a 2 mW power LSB. **3.2 A is the measurement ceiling, not a rating**; a
@@ -1181,7 +1196,6 @@ the card is gone, the commands remain for a scripted session):
   script can watch it; the panel simply ignores it now.
 
 ## Air sensor (AHT20 + BMP280)
-
 The combo module on the I²C bus: AHT20 at `0x38` for temperature and humidity,
 BMP280 at `0x76` or `0x77` for pressure. `EnvironmentSensor`
 (`src/environment_sensor.{h,cpp}`) is the whole driver, and it is also the pattern

@@ -35,6 +35,25 @@
     </div>
   </div>
 </div>
+<!-- The rover is not fit to run: one of the three power monitors did not answer
+     at boot. Shown over everything and with no way past it, because the panel is
+     the rover's only dashboard and a dashboard without its instruments is a
+     guess. -->
+<div class="takeover health" id="health" role="alertdialog" aria-labelledby="health-title" hidden>
+  <div class="takeover-card">
+    <p class="takeover-eyebrow" data-i18n="health.eyebrow">CHECK ENGINE</p>
+    <h2 id="health-title" data-i18n="health.title">Naprawa jest potrzebna</h2>
+    <p class="takeover-who">
+      <span data-i18n="health.missingLabel">Nie odpowiadają monitory prądu:</span>
+      <b id="health-missing">—</b>
+    </p>
+    <p class="takeover-help" data-i18n="health.help">Trzy układy INA219 mierzą prąd napędu, ramienia i kamery. Bez nich łazik nie wie, ile ciągną silniki, więc panel się nie uruchamia, a napęd odmawia uzbrojenia. Sprawdź złącza I²C i zasilanie modułów, potem zrestartuj łazika.</p>
+    <p class="takeover-help" data-i18n="health.addresses">0x41 napęd · 0x44 ramię · 0x45 kamera</p>
+    <div class="takeover-actions">
+      <button class="primary" id="health-retry" type="button" data-i18n="health.retry">Sprawdź ponownie</button>
+    </div>
+  </div>
+</div>
 
 <div class="top-stack">
 <header class="topbar">

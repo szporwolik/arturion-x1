@@ -233,6 +233,15 @@ void WebController::handleStatus() {
   doc["freeHeap"] = ESP.getFreeHeap();
   doc["wsPort"] = WS_PORT;
 
+  // The three power monitors are the rover's only idea of how much current is
+  // flowing. Missing one is not a degraded mode, it is a machine that must not
+  // be driven: `health.ok = false` is what makes the panel show CHECK ENGINE and
+  // what makes `arm` refuse.
+  JsonObject health = doc["health"].to<JsonObject>();
+  const bool powerOk = power_.missingMask() == 0;
+  health["ok"] = powerOk;
+  if (!powerOk) health["missing"] = power_.missingList();
+
   // What is actually on the bus, and whether the three monitors answered. A
   // scan pokes every address, so it only runs when asked for (?scan=1) or at
   // boot; the rest of the time this reports the cached list.
@@ -582,6 +591,10 @@ void WebController::handleTestArm(uint8_t client, JsonVariantConst doc) {
     sendError(client, "fault latched, clear first");
     return;
   }
+  if (power_.missingMask() != 0) {
+    sendError(client, "power monitors missing");
+    return;
+  }
   // Normal driving gives way rather than being refused: the diagnostic is what
   // an operator asks for, and one armed mode at a time is the point.
   if (armed_) {
@@ -837,6 +850,13 @@ void WebController::handleCommand(uint8_t client, const char* type,
         sendError(client, "fault latched, clear first");
         return;
       }
+      // No power monitors, no drive: they are what notices a stalled motor or a
+      // jammed servo, and a rover that cannot see its own current is a rover
+      // that must not be handed to a child.
+      if (power_.missingMask() != 0) {
+        sendError(client, "power monitors missing");
+        return;
+      }
       if (testArmed_) stopTest("normal drive armed");
       armed_ = true;
       drive_.enable(true);
@@ -1036,6 +1056,12 @@ void WebController::broadcastTelemetry() {
   doc["apIp"] = wifiStatus().apIp.toString();
   doc["ssid"] = wifiStatus().ssid;
   doc["clients"] = static_cast<int>(ws_.connectedClients());
+  // Every frame carries the verdict, so a panel that connects to a rover with a
+  // missing monitor finds out in 100 ms instead of after a round of commands.
+  JsonObject health = doc["health"].to<JsonObject>();
+  const bool powerOk = power_.missingMask() == 0;
+  health["ok"] = powerOk;
+  if (!powerOk) health["missing"] = power_.missingList();
   doc["control"] = controlOwner_ == 255 ? -1 : static_cast<int>(controlOwner_);
   // Who that is, so a panel that is only watching can name the one that drives.
   doc["controlName"] = controlOwner_ == 255 ? "" : clientName_[controlOwner_];

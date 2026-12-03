@@ -96,6 +96,7 @@ const els = {
   cardEnv: el('card-env'), envStatus: el('env-status'), envTemp: el('env-temp'), envHum: el('env-hum'),
   envPress: el('env-press'), envAlt: el('env-alt'), scopeEnv: el('scope-env'), envCaption: el('cap-env'),
   envP0: el('env-p0'), envP0Std: el('env-p0-std'),
+  health: el('health'), healthMissing: el('health-missing'), healthRetry: el('health-retry'),
   camState: el('cam-state'), cam: el('cam'), camCanvas: el('cam-canvas'), camEmpty: el('cam-empty'),
   camFrame: document.querySelector('.frame'),
   camEmptyTitle: el('cam-empty-title'), camSetup: el('cam-setup'),
@@ -240,6 +241,7 @@ const state = {
   capture: null,
   deadman: { pad: false, key: false, pointer: false },
   padStick: { t: 0, s: 0 },
+  healthOk: true,
   padVector: { t: 0, s: 0 },
   lights: { front: false, rear: false, beacon: false },
   input: { t: 0, s: 0, source: 'none' },
@@ -419,9 +421,14 @@ function normalizeHost(raw) {
  */
 
 const CONFIG_PATH = '/api/config';
+const STATUS_PATH = '/api/status';
 
 function configUrl() {
   return state.host ? `http://${state.host}${CONFIG_PATH}` : '';
+}
+
+function statusUrl() {
+  return state.host ? `http://${state.host}${STATUS_PATH}` : '';
 }
 
 async function fetchConfig() {
@@ -1404,6 +1411,7 @@ function applyTelemetry(tm, lateBy = 0) {
   // the video is costing the control channel.
   if (lateBy > 0 && lateBy < LINK_SILENCE_MS) noteTelemetryGap(lateBy);
   state.telemetry = tm;
+  applyHealth(tm.health);
   state.armed = !!tm.armed;
   state.fault = tm.fault || '';
   state.lights = tm.lights || state.lights;
@@ -1559,6 +1567,40 @@ function startCamTelemetry() {
   if (state.passive) return;   // a watching panel leaves the camera alone
   camTeleTimer = setInterval(pollCamTelemetry, CAM_STATUS_PERIOD_MS);
   pollCamTelemetry();
+}
+
+/* ---------------------------------------------------------------- health
+ * The three INA219 monitors are not optional equipment: they are how the rover
+ * knows what its motors and servos are pulling, which is what its overload
+ * protection is made of. A rover that cannot see its own current does not get a
+ * dashboard and does not get armed - it gets CHECK ENGINE, and this overlay has
+ * no way past it, because there is nothing behind it worth reaching.
+ */
+
+function applyHealth(health) {
+  if (!health || health.ok === undefined) return;
+  const ok = !!health.ok;
+  state.healthOk = ok;
+  if (els.health) els.health.hidden = ok;
+  if (!ok && els.healthMissing) {
+    els.healthMissing.textContent = String(health.missing || '—');
+  }
+}
+
+function setupHealth() {
+  if (!els.healthRetry) return;
+  els.healthRetry.addEventListener('click', async () => {
+    // The rover probes the bus once, at boot, so this can only re-ask the rover
+    // what it already knows; a monitor that came back needs a restart, and the
+    // overlay says so.
+    try {
+      const res = await fetch(statusUrl(), { cache: 'no-store' });
+      if (res.ok) applyHealth((await res.json()).health);
+    } catch {
+      /* still offline: the overlay stays, which is correct */
+    }
+    if (!state.healthOk) log(t('log.healthStillMissing'), 'bad');
+  });
 }
 
 /* ------------------------------------------------------------- analog stick
@@ -1966,6 +2008,12 @@ function applyRefusal(message) {
     state.armed = false;
     state.telemetry = state.telemetry ? { ...state.telemetry, armed: false } : state.telemetry;
     renderStatus();
+    return;
+  }
+  if (text === 'power monitors missing') {
+    // The rover refused to arm because one of the three INA219 did not answer at
+    // boot: that is the CHECK ENGINE screen, not a log line.
+    applyHealth({ ok: false, missing: t('health.unknown') });
     return;
   }
   // Anything else (a latched fault, an out-of-range value) is already reported
@@ -6153,6 +6201,7 @@ function boot() {
   setupPower();
   setupProximity();
   setupEnv();
+  setupHealth();
   setupHorn();
   setupStick();
   renderStick();

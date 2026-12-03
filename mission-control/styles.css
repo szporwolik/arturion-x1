@@ -57,6 +57,14 @@ body {
   backdrop-filter: blur(7px);
 }
 .takeover[hidden] { display: none; }
+/* The CHECK ENGINE screen: the same overlay, in warning-amber rather than red,
+   because a missing monitor is a repair job, not an emergency in progress. */
+.takeover.health .takeover-eyebrow { color: var(--warn); }
+.takeover.health .takeover-card {
+  border-color: rgba(242, 193, 78, 0.55);
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.7), inset 0 0 30px rgba(242, 193, 78, 0.07);
+}
+.takeover.health .takeover-who b { color: var(--warn); }
 .takeover-card {
   max-width: 520px;
   width: 100%;
