@@ -34,9 +34,7 @@ const uint32_t kPanelRestartDelayMs = 800;
 
 const char* modeName() {
   const WifiStatus& net = wifiStatus();
-  if (net.sta && net.connected && net.ap) return "sta+ap";
-  if (net.ap) return "ap";
-  return "sta";
+  return net.connected ? "sta" : "offline";
 }
 
 }  // namespace
@@ -232,7 +230,6 @@ void WebController::handleStatus() {
   doc["fw"] = FW_VERSION;
   doc["host"] = HOSTNAME;
   doc["ip"] = wifiStatus().ip.toString();
-  doc["apIp"] = wifiStatus().apIp.toString();
   doc["mode"] = modeName();
   doc["ssid"] = wifiStatus().ssid;
   doc["rssi"] = wifiStatus().rssi;
@@ -1092,7 +1089,6 @@ void WebController::broadcastTelemetry() {
   doc["rssi"] = wifiStatus().rssi;
   doc["mode"] = modeName();
   doc["ip"] = wifiStatus().ip.toString();
-  doc["apIp"] = wifiStatus().apIp.toString();
   doc["ssid"] = wifiStatus().ssid;
   doc["clients"] = static_cast<int>(ws_.connectedClients());
   // Every frame carries the verdict, so a panel that connects to a rover with a

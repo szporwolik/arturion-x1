@@ -126,30 +126,23 @@ Never commit `include/secrets.h`; it is listed in the repository `.gitignore`.
 1. Drive outputs are initialised safe: motor direction pins low, PWM duty 0,
    TB6612 `STBY` low (standby), no arming.
 2. LittleFS is mounted and the panel is served on port 80.
-3. The access point `AP_SSID` / `AP_PASSWORD` comes up **first**, at
-   192.168.4.1, and stays up. The rover works as a station and as an access
-   point at the same time (`WiFi.mode(WIFI_AP_STA)`), because the camera has to
-   be able to join even when no router is in range.
-4. The Wi-Fi station then scans only 2.4 GHz channels and logs every visible
-   SSID with RSSI and channel. It tries the SSIDs listed in `secrets.h` in
-   order, followed by any other SSID sharing the primary name prefix, strongest
-   signal first (maximum four attempts, 15 s each).
-5. If no candidate connects, nothing else happens: the access point is already
-   serving the panel and the camera. `/api/status` reports `mode` as `sta+ap`
-   when both are up, `ap` when only the access point is.
-6. `http://arturion-x1.local/` is advertised over mDNS for the station side;
-   on the access point the panel lives at `http://192.168.4.1/`.
+3. `WiFi.mode(WIFI_STA)`: the rover is a plain client, with no access point of
+   its own. One radio doing one job — an AP on a different channel than the
+   router made every transfer stall for seconds (see the README).
+4. The Wi-Fi station scans only 2.4 GHz channels and logs every visible SSID
+   with RSSI and channel. It tries the SSIDs listed in `secrets.h` in order,
+   followed by any other SSID sharing the primary name prefix, strongest signal
+   first (maximum four attempts, 15 s each). A phone hotspot for the yard is one
+   more entry in `kSsidCandidates`, with the shared `WIFI_PASS`.
+5. If no candidate connects the rover simply keeps looking: `wifiMaintain()`
+   retries the remembered network every 20 s and rescans every 60 s, so a hotspot
+   switched on after the rover booted is still found. `/api/status` reports `mode`
+   as `sta`, or `offline` while there is no link.
+6. `http://arturion-x1.local/` is advertised over mDNS; the address itself comes
+   from the router or the hotspot, so the panel's settings dialog holds it.
 
 The ESP32 cannot see 5 GHz networks. An SSID that only exists on the 5 GHz
 radio never appears in the scan and is skipped.
-
-The access point follows the station channel, because both share one radio:
-`startAccessPoint()` opens it on `AP_DEFAULT_CHANNEL` and `alignAccessPoint()`
-moves it to `WiFi.channel()` the moment the station link is up, and again from
-`wifiMaintain()` if the router comes back on another channel. It refuses to do
-that while a station is joined to the AP, because restarting the AP drops its
-clients. This is not cosmetic: on 2026-12-03 the AP sat on channel 6 while the
-router was on 1, and every transfer stalled for 5–11 s — see the README.
 
 ## Mission control panel
 
@@ -1003,23 +996,21 @@ servers, each in its own task, so a long-lived response never blocks a short one
 | `:80/settings` | picture settings as JSON, and the way to change them (including size and zoom) |
 | `:80/` | a small page: stream, addresses, live mic level |
 
-The camera itself decides which network it joins: it tries the home network for
-12 s and falls back to the rover's access point with the fixed address
-192.168.4.2. At home it is reached directly by name —
-`http://arturion-x1-cam01.local` — so the panel talks to it at full speed and
-the rover never touches the video; in the yard a phone joined to `ARTURION-X1`
-reaches the same camera at 192.168.4.2.
+The camera is a plain client of the same network as the rover, so it is reached
+directly by name — `http://arturion-x1-cam01.local` — and the panel talks to it at
+full speed while the rover never touches the video. Away from home both the rover
+and the camera join the phone hotspot, and the panel's camera field (stored on the
+rover) holds whatever address that network gives it.
 
 The name is one constant, `NAVCAM_HOSTNAME` in the camera's `src/config.h`, and
 it drives both the DHCP hostname (so a router's client list reads `arturion-x1`
 and `arturion-x1-cam01` side by side rather than a nameless `espressif`) and the
 mDNS name the panel resolves. `/status` echoes it as `"host"`.
 
-**Forwarding through the rover was measured and rejected.** With the camera on
-the rover's access point and the rover piping its ports to the home network, the
-single radio had to carry every frame twice: 4 fps instead of 15, and sessions
-died on a stale socket. The camera preferring the home network gives 14.6 fps at
-the same place, so that is what the firmware does.
+**Forwarding through the rover was measured and rejected.** With the rover piping
+the camera's ports to the rest of the network, the single radio had to carry every
+frame twice: 4 fps instead of 15, and sessions died on a stale socket. The camera
+being a plain client of the same network gives 14.6 fps at the same place.
 
 Every answer carries `Access-Control-Allow-Origin: *`. The panel therefore reads
 pixels and sound **directly** from the camera: the brightness histogram, the

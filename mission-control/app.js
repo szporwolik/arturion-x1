@@ -14,9 +14,9 @@ const WS_PORT = 81;
 const SEND_PERIOD_MS = 40;
 const UI_PERIOD_MS = 100;
 const TELEMETRY_STALE_MS = 3000;
-// A socket can stay "open" while nothing arrives: the access point dropped the
-// client, the rover lost the router, the laptop went to sleep. Six seconds of
-// silence with an open socket is a dead link, whatever the socket thinks.
+// A socket can stay "open" while nothing arrives: the rover lost the router or
+// the hotspot, the laptop went to sleep. Six seconds of silence with an open
+// socket is a dead link, whatever the socket thinks.
 const LINK_SILENCE_MS = 6000;
 const MAX_RECONNECT_ATTEMPTS = 4;
 
@@ -276,20 +276,16 @@ const applyDeadzone = (v, dz) => (Math.abs(v) < dz ? 0 : (v - Math.sign(v) * dz)
 const pct = (v) => `${Math.round(v * 100)}%`;
 const signed = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
 
-// The camera is a device of its own. It tries the home network first and falls
-// back to the rover's access point, so the panel addresses it by name — the
-// same name resolves at home and in the yard. If the name does not resolve
-// (no mDNS on this device), the address the camera keeps on the rover's access
-// point is the fallback. Anything typed into the camera settings overrides all
-// of this.
+// The camera is a device of its own on the same network as the rover, so the
+// panel addresses it by name — the same name resolves at home and on the phone
+// hotspot, because both the rover and the camera are plain clients. Anything
+// typed into the camera settings overrides it.
 const CAM_HOST_NAME = 'arturion-x1-cam01.local';
-const CAM_AP_ADDRESS = '192.168.4.2';
 
 function camCandidateUrls() {
   const proto = location.protocol === 'https:' ? 'https:' : 'http:';
   return [
-    { host: CAM_HOST_NAME, stream: `${proto}//${CAM_HOST_NAME}:81/stream`, still: `${proto}//${CAM_HOST_NAME}/capture`, audio: `${proto}//${CAM_HOST_NAME}:82/audio.wav` },
-    { host: CAM_AP_ADDRESS, stream: `${proto}//${CAM_AP_ADDRESS}:81/stream`, still: `${proto}//${CAM_AP_ADDRESS}/capture`, audio: `${proto}//${CAM_AP_ADDRESS}:82/audio.wav` }
+    { host: CAM_HOST_NAME, stream: `${proto}//${CAM_HOST_NAME}:81/stream`, still: `${proto}//${CAM_HOST_NAME}/capture`, audio: `${proto}//${CAM_HOST_NAME}:82/audio.wav` }
   ];
 }
 

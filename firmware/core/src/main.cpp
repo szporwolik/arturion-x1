@@ -94,16 +94,19 @@ void setup() {
   g_env.begin();
 
   const bool station = wifiBegin(Serial);
-  Serial.printf("[wifi] ap=%s sta=%s\n", wifiStatus().apIp.toString().c_str(),
-                station ? wifiStatus().ip.toString().c_str() : "brak routera");
+  if (!station) {
+    Serial.println("[wifi] no link yet - the rover keeps scanning for a known network");
+  }
 
   g_web.begin();
   otaBegin(g_drive, Serial);
 
-  const WifiStatus& net = wifiStatus();
-  Serial.printf("[web] mission control: http://%s/  (AP: http://%s/)\n",
-                station ? net.ip.toString().c_str() : net.apIp.toString().c_str(),
-                net.apIp.toString().c_str());
+  if (station) {
+    Serial.printf("[web] mission control: http://%s/  (or http://%s.local/)\n",
+                  wifiStatus().ip.toString().c_str(), HOSTNAME);
+  } else {
+    Serial.println("[web] mission control: waiting for a network (see kSsidCandidates)");
+  }
 }
 
 void loop() {

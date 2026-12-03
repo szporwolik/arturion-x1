@@ -11,10 +11,12 @@
 // ESP32-WROOM-32D cannot see 5 GHz networks, so a 5 GHz-only SSID will be
 // skipped automatically. Any scanned SSID starting with "home-network" is also tried
 // as a fallback, strongest signal first.
+//
+// The rover has no access point of its own: away from home it joins a hotspot
+// from a phone, so that hotspot's SSID and its password belong in these two
+// defines. WIFI_PASS is shared by every candidate, so use the same password for
+// the home router and the hotspot, or add a second build for the yard.
 static const char* const kSsidCandidates[] = {"home-network", "home-network-2", "home-network-5g"};
-
-// Fallback access point password (WPA2 requires at least 8 characters).
-#define AP_PASSWORD "replace-me-too"
 
 // Firmware updates over Wi-Fi (ArduinoOTA / espota, UDP 3232). Leave this out
 // and the OTA listener stays off, so nobody on the network can replace the

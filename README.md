@@ -47,8 +47,8 @@ hardware.
 flowchart TD
   G[Gamepad / keyboard / touch] --> B[Browser: Mission Control]
   B <-->|WebSocket commands and telemetry| C[ESP32-WROOM-32D Core]
-  V[XIAO ESP32-S3 Sense] -->|HTTP MJPEG via rover Wi-Fi| B
-  C -. Wi-Fi access point .- V
+  V[XIAO ESP32-S3 Sense] -->|HTTP MJPEG| B
+  C -. same Wi-Fi network .- V
   C -->|LEDC 20 kHz| D[TB6612FNG motor driver]
   D --> M[Two N20 gearmotors]
   I1[INA219 0x41] -.measures.- D
@@ -545,12 +545,12 @@ It serves the panel directly:
 | `:80/status` | firmware, address, RSSI, fps, microphone level |
 | `:80/settings` | picture settings: presets, brightness, contrast, saturation, sharpness, colour effect, mirror, flip and stream size (`zoom` is accepted but unused — the panel zooms in the browser) |
 
-The camera picks its own network: it tries the home Wi-Fi for 12 seconds and
-falls back to the rover's access point at `192.168.4.2`. At home the panel finds
-it by name (`http://arturion-x1-cam01.local`) and the video never goes through
-the rover; in the yard a phone joined to `ARTURION-X1` reaches the same camera on
-the access point. The rover itself is a station *and* an access point at the same
-time (`sta+ap`), so both ways of driving work without changing anything.
+The camera is a plain client of the same network as the rover: it joins the home
+Wi-Fi, and away from home it joins the same phone hotspot the rover uses. The
+panel finds it by name (`http://arturion-x1-cam01.local`) and the video never goes
+through the rover, so the core's radio carries only telemetry and commands. A name
+that does not resolve or ends up on a different address is handled by the camera
+field in the panel settings, which is stored on the rover.
 
 All answers carry `Access-Control-Allow-Origin: *`, so the panel reads pixels
 and sound straight from the camera — the brightness histogram, the motion trace
@@ -594,28 +594,41 @@ and with the camera streaming at 320×240 it still manages 7.4 Hz with no slow
 writes at all. It is a rover with a 10 W power bank: the savings were never worth
 the latency.
 
-## The access point must sit on the router's channel
+## No rover access point: the network is somebody else's
 
-The rover is an access point **and** a station at the same time: the camera joins
-`ARTURION-X1` while the rover itself is a client of the home router. There is one
-radio in the ESP32, and it can only be on one channel. The access point used to be
-started on channel 6 before the router was even scanned; the router here is on
-channel 1, so the driver served the two in turns. Measured on 2026-12-03 with
-nothing else running: a 74 kB panel download took **5–11 s** instead of 0.3 s,
-telemetry fell to **0.4–3 Hz** in multi-second bursts, `net.stallMs` stayed at
-27 ms (the rover was fine — the radio was not), and the panel kept announcing a
-weak link and reconnecting. Getting a 74 kB file in eleven seconds and the same
-file in a third of a second from the same rover, minutes apart, is what gave it
-away; the boot log then showed `home-network ch=1` next to `AP ... channel 6`.
+The rover is a plain Wi-Fi **client**. The access point it used to run is gone —
+the camera and the panel join the home router, and away from home they join the
+hotspot of a phone. That is one radio doing one job, and it removes a whole class
+of faults:
 
-The access point now starts on `AP_DEFAULT_CHANNEL` and is moved to the router's
-channel as soon as the station link is up (`alignAccessPoint()`), and only while
-nobody is joined to it, because restarting the AP drops its clients. `wifiMaintain`
-does the same after a reconnect, in case the router comes back on another channel.
-After the fix, from the same laptop: panel in **0.27–0.33 s (222–265 kB/s)**,
-telemetry at **9.85 Hz with a worst gap of 165 ms**, and a panel session with no
-reconnect at all. The radio being on the wrong channel is the kind of fault that
-looks exactly like a weak signal while RSSI is a comfortable −52 dBm.
+- **Two channels on one radio.** The ESP32 ran `WIFI_AP_STA` with its own AP on
+  channel 6 while the router was on channel 1, so the driver served the two in
+  turns. Measured on 2026-12-03 with nothing else running: a 74 kB panel download
+  took **5–11 s** instead of 0.3 s, telemetry fell to **0.4–3 Hz** in multi-second
+  bursts, `net.stallMs` stayed at 27 ms (the rover was fine, the radio was not),
+  and the panel kept announcing a weak link and reconnecting — all at a
+  comfortable −52 dBm.
+- **An AP nobody asked for.** `ARTURION-X1` was beaconing in the living room,
+  open to anyone in range who knew the password, for the sake of a camera that is
+  not built yet.
+
+Now `wifiBegin()` sets `WiFi.mode(WIFI_STA)`, joins the best candidate from
+`kSsidCandidates` in [secrets.h](./firmware/core/include/secrets.h) and advertises
+`arturion-x1.local` over mDNS. A hotspot for the yard is one more SSID in that
+list — the password is shared by all candidates (`WIFI_PASS`), so the phone
+hotspot has to use the same one. `wifiMaintain()` retries the remembered network
+every 20 s and scans again every 60 s, which is what picks the rover up when the
+hotspot is switched on *after* the rover has booted.
+
+The rover's address is whatever the router or the phone hands out, so the panel's
+settings dialog keeps a rover-address field (`arturion-x1.local` at home,
+`arturion-x1.local`, or the address the phone lists for its client). With no
+network there is nothing to connect to and the status LED stays dark: the rover
+is fine, it is just alone.
+
+Measured after the change, from the same laptop: panel in **0.27–0.33 s
+(222–265 kB/s)**, telemetry at **9.85 Hz with a worst gap of 165 ms**, and a 30 s
+panel session with no reconnect at all.
 
 ## When the rover stops by itself
 
