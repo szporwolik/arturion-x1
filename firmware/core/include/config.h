@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.2.9"
+#define FW_VERSION "0.2.10"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 #define AP_SSID "ARTURION-X1"
 
@@ -36,7 +36,10 @@
 // which is still enough to watch a gauge move while a weak link recovers.
 #define TELEMETRY_MAX_DIVIDER 5
 
-// Drive: TB6612FNG, wired on the 90 x 150 mm board (2026-12-02)
+// Drive: TB6612FNG, wired on the 90 x 150 mm board (2026-12-02).
+// Channel A reaches the RIGHT wheel and channel B the LEFT, because the motor
+// leads land on the bridge that way round; Drive::applyOutputs() does the
+// mapping, so `left` and `right` in the protocol still mean the rover's own.
 #define PIN_PWMA 25
 #define PIN_AIN1 26
 #define PIN_AIN2 27

@@ -122,12 +122,12 @@ flowchart LR
 
 | GPIO | Function | Status |
 |---|---|---|
-| 25 | TB6612 PWMA (left, LEDC 20 kHz) | wired |
-| 26 | TB6612 AIN1 | wired |
-| 27 | TB6612 AIN2 | wired |
-| 32 | TB6612 PWMB (right, LEDC 20 kHz) | wired |
-| 18 | TB6612 BIN1 | wired |
-| 19 | TB6612 BIN2 | wired |
+| 25 | TB6612 PWMA (**right** wheel, LEDC 20 kHz) | wired |
+| 26 | TB6612 AIN1 (right) | wired |
+| 27 | TB6612 AIN2 (right) | wired |
+| 32 | TB6612 PWMB (**left** wheel, LEDC 20 kHz) | wired |
+| 18 | TB6612 BIN1 (left) | wired |
+| 19 | TB6612 BIN2 (left) | wired |
 | 23 | TB6612 STBY (10 kΩ pull-down) | wired |
 | 21 | I²C SDA | wired |
 | 22 | I²C SCL | wired |
@@ -148,6 +148,12 @@ flowchart LR
 GPIO 34–39 are input-only and have no internal pull-ups: every switch there
 needs an external resistor. No pin in the table is assigned twice; the pin map
 lives in one place, `firmware/core/include/config.h`.
+
+Channel A of the TB6612 is the **right** wheel and channel B the **left**: the
+motor leads reach the bridge that way round. `Drive::applyOutputs()` is the only
+place that knows it, so `left` and `right` in the protocol, in telemetry and in
+the panel keep meaning the rover's own left and right — a positive steering
+value still turns the rover the same way whichever channel is which.
 
 GPIO4 is a strapping pin: it is sampled at reset. A passive buzzer is a coil that
 draws nothing on its own, so it cannot hold the pin at an unwanted level, but the

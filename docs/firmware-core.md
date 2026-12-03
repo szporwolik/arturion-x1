@@ -1047,6 +1047,11 @@ that needs an operator and a bench.
 - **PWM**: LEDC on GPIO 25 and 32, 20 kHz, 10-bit compare (0–1023). 10 bits at
   20 kHz is the most the peripheral allows from the 80 MHz APB clock, and 20 kHz
   keeps the motors out of the audible range.
+- **Which channel is which wheel**: A (25/26/27) drives the **right** wheel and B
+  (32/18/19) the **left**, because the motor leads reach the bridge that way
+  round. `Drive::applyOutputs()` swaps them there and nowhere else: the protocol,
+  the telemetry (`left`/`right` and `bridge.rawLeft`/`rawRight`), the test
+  sliders and the panel all keep speaking about the rover's own left and right.
 - **Ramp**: duty moves towards the command at `DRIVE_SLEW_PER_SEC` (3.0 per
   second), so a full-scale request takes about a third of a second. The same
   ramp is the soft stop.

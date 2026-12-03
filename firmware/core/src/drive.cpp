@@ -189,17 +189,20 @@ void Drive::applyOutputs() {
     return;
   }
 
-  const int8_t leftSign = directionOf(left_.duty);
-  const int8_t rightSign = directionOf(right_.duty);
-  digitalWrite(PIN_AIN1, leftSign > 0 ? HIGH : LOW);
-  digitalWrite(PIN_AIN2, leftSign < 0 ? HIGH : LOW);
-  digitalWrite(PIN_BIN1, rightSign > 0 ? HIGH : LOW);
-  digitalWrite(PIN_BIN2, rightSign < 0 ? HIGH : LOW);
+  // Channel A is the right wheel on this harness and channel B the left: that is
+  // the way the motor leads reach the bridge. The mapping stops here — commands,
+  // telemetry and the panel keep talking about the rover's own left and right.
+  const int8_t aSign = directionOf(right_.duty);
+  const int8_t bSign = directionOf(left_.duty);
+  digitalWrite(PIN_AIN1, aSign > 0 ? HIGH : LOW);
+  digitalWrite(PIN_AIN2, aSign < 0 ? HIGH : LOW);
+  digitalWrite(PIN_BIN1, bSign > 0 ? HIGH : LOW);
+  digitalWrite(PIN_BIN2, bSign < 0 ? HIGH : LOW);
 
   leftRaw_ = toDuty(fabsf(left_.duty));
   rightRaw_ = toDuty(fabsf(right_.duty));
-  pwmWrite(PIN_PWMA, 0, leftRaw_);
-  pwmWrite(PIN_PWMB, 1, rightRaw_);
+  pwmWrite(PIN_PWMA, 0, rightRaw_);
+  pwmWrite(PIN_PWMB, 1, leftRaw_);
 }
 
 int8_t Drive::directionOf(float value) {
