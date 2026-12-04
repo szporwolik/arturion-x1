@@ -207,10 +207,28 @@ function loadMappingFrom(raw) {
   return {
     version: MAPPING_VERSION,
     deadzone: Number.isFinite(raw.deadzone) ? raw.deadzone : DEFAULT_MAPPING.deadzone,
-    axes: { ...DEFAULT_MAPPING.axes, ...(raw.axes || {}) },
+    axes: sanitiseAxes({ ...DEFAULT_MAPPING.axes, ...(raw.axes || {}) }),
     invert: { ...DEFAULT_MAPPING.invert, ...(raw.invert || {}) },
     buttons,
   };
+}
+
+// A stored profile can bind two roles to one physical axis - the right stick then
+// looks as if up/down and left/right did the same thing, because they do: both
+// roles read the same number. No pad works that way on purpose, so the duplicate
+// is put back to the default rather than trusted.
+function sanitiseAxes(axes) {
+  const seen = new Set();
+  const out = { ...axes };
+  for (const role of Object.keys(DEFAULT_MAPPING.axes)) {
+    const value = out[role];
+    if (!Number.isInteger(value) || value < 0 || seen.has(value)) {
+      out[role] = DEFAULT_MAPPING.axes[role];
+      mappingMigrated = true;
+    }
+    seen.add(out[role]);
+  }
+  return out;
 }
 
 function loadMapping() {
@@ -2298,14 +2316,17 @@ function pollPad() {
     // is left free - the gripper lives on the triggers, RT closes and LT opens, so a
     // hand can hold the jaw while the other stick keeps aiming. The D-pad stays as a
     // second base axis for fine work.
+    // Direction is decided in one place only: the firmware's SERVO_INVERT_* flags.
+    // The panel used to bake extra minus signs in here, so the shoulder was inverted
+    // twice (once here, once by SERVO_INVERT_1) and came out moving the wrong way.
     const lx = applyDeadzone(axisValue(pad, map.axes.steer), map.deadzone);
     const ly = applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
-    if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, lx * JOINT_RATE * dt);
-    if (Math.abs(ly) > 0) adjustServo(SERVO_SHOULDER, -ly * JOINT_RATE * dt);
+    if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, -lx * JOINT_RATE * dt);
+    if (Math.abs(ly) > 0) adjustServo(SERVO_SHOULDER, ly * JOINT_RATE * dt);
     if (Math.abs(rx) > 0) adjustServo(SERVO_ELBOW, rx * JOINT_RATE * dt);
     const d = dpad(pad);
-    if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
-    if (d.right) adjustServo(SERVO_BASE, JOINT_RATE * dt);
+    if (d.left) adjustServo(SERVO_BASE, JOINT_RATE * dt);
+    if (d.right) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
     // RT closes, LT opens: separate rates so the jaw can be squeezed slowly.
     const { lt, rt } = triggers(pad);
     if (Math.abs(rt) > 0.05) adjustServo(SERVO_GRIPPER, rt * GRIPPER_RATE * dt);
