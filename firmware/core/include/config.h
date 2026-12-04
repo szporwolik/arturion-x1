@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.24"
+#define FW_VERSION "0.4.25"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -136,17 +136,17 @@
 // 1050-1500 window came from a sweep taken with a weak servo supply and it cut 18
 // degrees off each end. Below ~1000 and above ~2000 us this servo simply stops moving
 // (peak 17 mA, no strain), so 180 degrees fits inside 1000-2000 on the base only.
-// CORRECTION 2026-12-05, from the rover's own telemetry: the 0.4.12 windows came from
-// measurements taken on the servos that were later found never to position at all
-// (commanded 500 us then 1500 us, no jump back to the middle, only a slow 14-20 mA
-// creep). Restoring them made it worse and the log proved it - channel 1 received
-// every value from 1000 to 1401 us across a whole window and the arm did not move.
-// So the windows below are the ranges found by eye on the replacement servos, and the
-// base alone is the measured 1000-2000 us range where that servo still travels (below
-// ~1000 and above ~2000 it stops moving; 600-2400 left dead zones at both ends of the
-// slider, which is the "most of the setting is off screen" the operator reported).
-#define SERVO_WINDOW_0_MIN 1000
-#define SERVO_WINDOW_0_MAX 2000
+// CALIBRATION OF 2026-12-04 RESTORED 2026-12-05, by the operator's instruction. This
+// file held a full night of by-eye calibration - base 600-2400, shoulder and elbow
+// 400-2700, both with their inversions - and I replaced three of those values with
+// 0.4.12 numbers that had been measured on servos which never positioned at all. The
+// diff against the calibration commit is exactly three lines: the base window and the
+// two inversion flags. Everything else here was never touched.
+// The two flags are now BOTH set: the base was confirmed wrong by sliding its own
+// slider (which bypasses the pad), and the shoulder was inverted in the calibration
+// and should have kept its flag. Nothing else in this block is a guess.
+#define SERVO_WINDOW_0_MIN 600
+#define SERVO_WINDOW_0_MAX 2400
 // Channel 1 (shoulder), calibrated by eye on 2026-12-04 with the owner watching and
 // the console stepping the pulse: true 0 degrees at 400 us, true 180 degrees at 2700.
 // Both ends were found by bracketing - 500 was short of zero, 340 overshot it, 380/400
@@ -179,7 +179,7 @@
 // put this flag on channel 1, believing 1 was the base - which left the base
 // unmirrored and inverted the shoulder that the operator actually drives as PWM 1.
 #define SERVO_INVERT_0 1
-#define SERVO_INVERT_1 0
+#define SERVO_INVERT_1 1
 #define SERVO_INVERT_2 0
 #define SERVO_INVERT_3 0
 #define SERVO_INVERT_4 0
