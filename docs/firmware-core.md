@@ -1126,8 +1126,28 @@ real-time 32 kB/s. The link quality dominates everything above: the same code
 measured 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
 ## Drive control (TB6612FNG)
 
-The board is wired and the firmware drives it; nothing has turned yet, because
-that needs an operator and a bench.
+- **The seven signals, verified against the harness on 2026-12-04.** Every one of
+  them is needed, and a direction input is not interchangeable with a PWM one:
+
+  | TB6612 | ESP32 | carries |
+  |---|---:|---|
+  | `PWMA` | 25 | right wheel speed (20 kHz PWM) |
+  | `AIN1` | 26 | right wheel forward (static level) |
+  | `AIN2` | 27 | right wheel reverse (static level) |
+  | `PWMB` | 32 | left wheel speed (20 kHz PWM) |
+  | `BIN1` | 18 | left wheel forward (static level) |
+  | `BIN2` | 19 | left wheel backward (static level) |
+  | `STBY` | 23 | out of standby |
+
+  Two halves of that cost an evening: with `AIN1` and `BIN2` wired but `AIN2` and
+  `BIN1` missing, each motor turned in one direction only, and the drive rail said
+  so — the right wheel measured **1 mA** in reverse and the left **15 mA** forward
+  while the other two directions drew 41–52 mA. Worse, `AIN2` was landed on
+  GPIO 32, which this firmware drives as `PWMB`: a direction input fed with the
+  *other* wheel's PWM is high only while that wheel is moving, so the failure
+  looked intermittent. Measured after the two wires were added, all eight cases:
+  left ±0.6 → 48/44 mA, right ±0.6 → 41/47 mA, both forward 58 mA, both reverse
+  79 mA, spins 81/36 mA (max 81). A direction input belongs on a digital pin.
 
 - **PWM**: LEDC on GPIO 25 and 32, 20 kHz, 10-bit compare (0–1023). 10 bits at
   20 kHz is the most the peripheral allows from the 80 MHz APB clock, and 20 kHz
