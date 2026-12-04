@@ -5824,6 +5824,24 @@ function setupHorn() {
   chip.addEventListener('lostpointercapture', () => press(false));
 }
 
+// The rover powers the arm only while somebody is asking it to: every servo frame in
+// this file carries hold:true and refreshes a 400 ms timer on the rover, and the frame
+// sent when the button is released carries hold:false so the joints go slack at once
+// instead of humming against gravity. A joint that holds itself at 500 mA is how one
+// servo was destroyed on the bench.
+const ARM_SERVO_COUNT = 4;
+const SERVO_HOLD_MS = 40;
+let armHoldActive = false;
+let lastServoHoldMs = 0;
+
+function sendServoHold(on) {
+  armHoldActive = on;
+  for (let id = 0; id < ARM_SERVO_COUNT; id += 1) {
+    send({ type: 'servo', id, value: Number(state.servos[id].toFixed(3)), hold: on });
+  }
+  lastServoHoldMs = performance.now();
+}
+
 function sendDriveLoop() {
   const armMode = isArmModeHeld();
   const input = computeInput(armMode);
@@ -5834,6 +5852,17 @@ function sendDriveLoop() {
   if (state.passive) {
     renderStatus();
     return;
+  }
+
+  // Keep the arm energised while the button is held, let go the moment it is not.
+  if (state.status === 'online' && !state.fault) {
+    if (armMode) {
+      if (performance.now() - lastServoHoldMs >= SERVO_HOLD_MS) sendServoHold(true);
+    } else if (armHoldActive) {
+      sendServoHold(false);
+    }
+  } else if (armHoldActive) {
+    sendServoHold(false);
   }
 
   const live = state.armed && activeDeadman();

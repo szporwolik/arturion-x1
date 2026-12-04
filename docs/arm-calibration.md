@@ -160,9 +160,11 @@ frame carrying `hold:false` releases it immediately. This is the same rule the b
 uses for its horn, and it exists because a joint that hums against gravity at 500 mA is
 how tonight's servo died.
 
-Raw console commands still work without `hold`, so the bench can pose a joint and watch
-it, but they are subject to the same timeout: a joint posed from the console goes slack
-400 ms later unless the console keeps asking.
+Raw console commands (`servo`, `pct`, `sb`) deliberately bypass this: they write the
+pulse straight to the chip so the bench can pose a joint and watch it, which is what the
+calibration above needed. A joint posed from the console therefore stays energised until
+`off` is sent. The timeout governs the operator's path - the panel and the pad - where a
+dropped frame must not leave a servo humming.
 
 ## Still open
 
