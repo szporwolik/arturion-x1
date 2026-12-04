@@ -32,7 +32,7 @@ const SERVO_TILT = 5;
 // joint state carry the unit that was commanded, while the firmware mirrors any
 // channel flagged here before it becomes a pulse - so every drawing has to mirror
 // it too, or the picture moves one way while the arm moves the other.
-const SERVO_INVERTED = [1, 0, 0, 0, 0, 0];
+const SERVO_INVERTED = [0, 0, 0, 0, 0, 0];
 
 function servoUnit(id) {
   const unit = state.servos[id];

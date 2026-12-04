@@ -37,6 +37,7 @@ void printHelp() {
   Serial.println("[con]                             step one joint, print the arm current per step");
   Serial.println("[con]   arm <x> <y>               reach for x mm forward, y mm up (shoulder+elbow)");
   Serial.println("[con]   where                     the point the arm is at right now");
+  Serial.println("[con]   same <src> <dst>          put one channel where another one is right now");
 }
 
 void printWindows() {
@@ -180,8 +181,7 @@ void handleLine(char* line) {
     }
     return;
   }
-  if (strcmp(line, "where") == 0) {
-    float wx = 0.0f;
+  if (strcmp(line, "where") == 0) {    float wx = 0.0f;
     float wy = 0.0f;
     if (armForward(&wx, &wy)) {
       Serial.printf("[con] arm is at x=%.0f mm, y=%.0f mm (reach %.0f mm/%.0f mm)\n", wx, wy,
@@ -189,6 +189,23 @@ void handleLine(char* line) {
     } else {
       Serial.println("[con] cannot read the arm pulses back");
     }
+    return;
+  }
+  int src = -1;
+  int dst = -1;
+  if (sscanf(line, "same %d %d", &src, &dst) == 2) {
+    if (src < 0 || src >= PCA9685_CHANNELS || dst < 0 || dst >= PCA9685_CHANNELS) {
+      Serial.println("[con] same needs two channel numbers 0..5");
+      return;
+    }
+    const uint16_t us = pca9685().lastMicros(static_cast<uint8_t>(src));
+    if (us == 0) {
+      Serial.printf("[con] ch%d has no pulse on it, nothing copied\n", src);
+      return;
+    }
+    pca9685().setPulse(static_cast<uint8_t>(dst), us);
+    Serial.printf("[con] ch%d is at %u us -> ch%d now %u us\n", src, us, dst,
+                  pca9685().lastMicros(static_cast<uint8_t>(dst)));
     return;
   }
   Serial.printf("[con] unknown: %s (try help)\n", line);
