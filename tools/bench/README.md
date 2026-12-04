@@ -69,6 +69,31 @@ the pair.
 Average the `done=1` rows of each phase, ignoring the blank power cells, to get
 the steady state; join them with the numbers read off the rig.
 
+## lift-test.js
+
+A hanging load instead of a free-spinning wheel: the duty ramps continuously
+(default 2 % per second) and the person at the rig presses **Enter** the moment
+the load starts to move, so the exact duty and current of that moment are marked
+in the CSV. A second Enter stops early; 900 mA, a fault or a released drive stop
+it too, because a stalled motor at 100 % is not a measurement.
+
+```powershell
+node lift-test.js --side=right --load=575 --radius=0.0625
+```
+
+`--load` is the hanging mass in grams, `--radius` the radius in metres where the
+string acts, so the tool prints the torque that mass needs and, at the mark, the
+torque the motor delivered. One run per mass: the lowest duty that lifts a known
+load *is* the motor's output at that duty.
+
+Two things it taught us about the rig, worth knowing before the next session: a
+string on a bare rim slides off, and the bottle needs ~40 cm of travel, or it
+passes over the top of the wheel and the load turns into an assistant. The
+current is still readable when that happens — a stalled motor draws a straight
+line in duty, a turning one does not — but the torque is not, so this gives a
+bound and [the lever on a kitchen scale](../../docs/bench-tests.md) is the
+measurement.
+
 ## Results so far
 
 See [docs/bench-tests.md](../../docs/bench-tests.md) for the run of 2026-12-04:

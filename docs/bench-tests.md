@@ -96,6 +96,59 @@ moment the window closes. Thermals peaked at 65.6 °C, the rail stayed inside
 disarming) plus the deliberate `operator stop`. The firmware change that removed
 that trap is the 0.4.5 one above.
 
+## 2026-12-04 03:00, hanging-load tests on the right wheel
+
+With both motors now geared, `node lift-test.js --side=right` hung a 555 ml
+bottle from a string wound on the **Ø125 mm rim** of the right wheel
+(r = 62.5 mm), so the load torque was `m · g · 0.0625`:
+
+| load | force | torque at the shaft | rail in that run |
+|---|---:|---:|---:|
+| 575 g (full) | 5.64 N | 0.353 N·m | 4921–5172 mV |
+| 315 g (300 ml) | 3.09 N | 0.197 N·m | 5136–5204 mV |
+
+Current against duty, right wheel only, the left held at 0.00 — two ramp rates
+for the same load, and the third run with the lighter bottle:
+
+| duty | 0.10 | 0.20 | 0.30 | 0.40 | 0.50 | 0.60 | 0.70 | 0.80 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 575 g, 0.02/s | 14 mA | 36 | 68 | 111 | 170 | 228 | 301 | 259 |
+| 575 g, 0.01/s | 17 mA | 39 | 72 | 118 | 174 | 231 | 307 | 312 |
+| 315 g, 0.01/s | 19 mA | 38 | 74 | 115 | 176 | 185 | 124 | — |
+
+Free-running right wheel for comparison, from the same bench: 13 mA at 0.10,
+17 mA at 0.25, 39 mA at 1.00.
+
+What the data shows:
+
+- **The current is a straight line in duty, about 4.4 mA per 1 %** (575 g, both
+  ramp rates agree within 2 %). A straight line means no back-EMF: the motor was
+  not turning, it was stalled against the load for the whole ramp. A motor that
+  had begun to lift would show the current flatten or fall as speed came up.
+- **575 g never lifted**, up to 0.80 duty and 312 mA, with the rail at 5.12–5.17 V.
+- **315 g engaged the string at duty 0.26** (52 → 74 mA; below that the wheel spun
+  free at 19–38 mA while the slack was taken up) and the curve is again linear up
+  to 185 mA at 0.55 — so that load stalled the motor too.
+- Above 0.6 the operator saw the bottle rise and then pass over the top of the
+  rim; from that point the string stops pulling and the current drops to the
+  free-running figure (34–40 mA at 0.75–1.00). That is the fixture running out of
+  travel, not the motor finding power.
+- **Nothing here hurt the driver**: the worst peak was 349 mA at 0.75 duty, and the
+  INA219 drive trip sits at 2000 mA for 250 ms.
+
+What it does not show, and why: the rig had no flanges on the rim and only about
+20 cm of travel, so the string slid and the load left the wheel before the motor
+could reach a steady lifting speed. **No torque was measured.** For a real number
+the rig needs either a 100 mm lever pressing on a kitchen scale (torque read
+directly, no string, no travel) or the rover on its wheels dragging a known mass
+across the table.
+
+The engineering reading, stated as a hypothesis and not a measurement: at
+r = 62.5 mm the motor spends its whole duty range stalled against 0.2–0.35 N·m,
+so on Ø125 mm wheels it has no torque reserve for a ~2 kg rover. That is
+consistent with the 2:1–4:1 external reduction already in the design notes, and
+the next bench session should settle it with the lever and the scale.
+
 ## What these numbers do not say
 
 - No load was on the wheels, so nothing here is torque, efficiency or vehicle
@@ -106,3 +159,6 @@ that trap is the 0.4.5 one above.
   differently, and that is worth measuring before the rover leaves the bench.
 - Duty is what the bridge is told, not what the wheel does: there are no encoders
   yet.
+- The hanging-load runs (2026-12-04 03:00) bound the motor from below but do not
+  quantify its torque: the string slipped off the bare rim before the motor ever
+  reached a steady lifting speed. A lever on a kitchen scale is the next rig.
