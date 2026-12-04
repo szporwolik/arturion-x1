@@ -1156,6 +1156,50 @@ void WebController::handleCommand(uint8_t client, const char* type,
     return;
   }
 
+  if (strcmp(type, "servo_cfg") == 0) {
+    const int id = doc["id"] | -1;
+    if (id < 0 || id > 5) {
+      sendError(client, "servo id out of range");
+      return;
+    }
+    const uint16_t minUs = doc["minUs"] | SERVO_MIN_US;
+    const uint16_t maxUs = doc["maxUs"] | SERVO_MAX_US;
+    if (!pca9685().present()) {
+      sendError(client, "servo driver missing");
+      return;
+    }
+    // Narrowing a joint's window is always allowed; widening it is what a
+    // calibration is for, so the answer says what was set rather than "ok".
+    if (!pca9685().setRange(static_cast<uint8_t>(id), minUs, maxUs)) {
+      sendError(client, "servo range rejected");
+      return;
+    }
+    Serial.printf("[pca] channel %d window %u-%u us\n", id, pca9685().minUs(id),
+                  pca9685().maxUs(id));
+    sendAck(client, "servo_cfg");
+    return;
+  }
+
+  if (strcmp(type, "servo_us") == 0) {
+    const int id = doc["id"] | -1;
+    if (id < 0 || id > 5) {
+      sendError(client, "servo id out of range");
+      return;
+    }
+    if (!pca9685().present()) {
+      sendError(client, "servo driver missing");
+      return;
+    }
+    // Raw microseconds, inside the hard window: this is what the sweep tool uses
+    // to find where a joint actually moves.
+    if (!pca9685().setPulse(static_cast<uint8_t>(id), doc["us"] | SERVO_CENTER_US)) {
+      sendError(client, "servo write failed");
+      return;
+    }
+    sendAck(client, "servo_us");
+    return;
+  }
+
   if (strcmp(type, "light") == 0) {
     const char* id = doc["id"] | "";
     const bool on = doc["on"] | false;
@@ -1323,6 +1367,14 @@ void WebController::broadcastTelemetry() {
   for (uint8_t ch = 0; ch < 6; ++ch) {
     uint16_t us = 0;
     readback.add(pca9685().readBackUs(ch, &us) ? us : -1);
+  }
+  // Per-channel windows, so a calibration done from the bench can be seen (and
+  // later stored) instead of living only in the session that set it.
+  JsonArray lows = servoDriver["rangeMinUs"].to<JsonArray>();
+  JsonArray highs = servoDriver["rangeMaxUs"].to<JsonArray>();
+  for (uint8_t ch = 0; ch < 6; ++ch) {
+    lows.add(pca9685().minUs(ch));
+    highs.add(pca9685().maxUs(ch));
   }
 
   JsonObject lights = doc["lights"].to<JsonObject>();

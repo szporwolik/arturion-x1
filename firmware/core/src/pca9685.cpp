@@ -58,7 +58,22 @@ bool Pca9685::writeChannel(uint8_t channel, uint16_t offCounts) {
 
 void Pca9685::begin() {
   present_ = false;
-  for (uint8_t i = 0; i < PCA9685_CHANNELS; ++i) micros_[i] = 0;
+  // The measured windows, channel by channel: a slider at 0.0 or 1.0 must not be
+  // able to push a joint into its stop, which is what the per-channel range is for.
+  const uint16_t defaultMin[4] = {SERVO_WINDOW_0_MIN, SERVO_WINDOW_1_MIN,
+                                  SERVO_WINDOW_2_MIN, SERVO_WINDOW_3_MIN};
+  const uint16_t defaultMax[4] = {SERVO_WINDOW_0_MAX, SERVO_WINDOW_1_MAX,
+                                  SERVO_WINDOW_2_MAX, SERVO_WINDOW_3_MAX};
+  for (uint8_t i = 0; i < PCA9685_CHANNELS; ++i) {
+    micros_[i] = 0;
+    if (i < 4) {
+      minUs_[i] = defaultMin[i];
+      maxUs_[i] = defaultMax[i];
+    } else {
+      minUs_[i] = SERVO_MIN_US;
+      maxUs_[i] = SERVO_MAX_US;
+    }
+  }
 
   if (!i2cBus().ping(PCA9685_ADDR)) {
     Serial.printf("[pca] no answer at 0x%02X, servo outputs unavailable\n", PCA9685_ADDR);
@@ -102,8 +117,10 @@ bool Pca9685::off(uint8_t channel) {
 bool Pca9685::setPulse(uint8_t channel, uint16_t micros) {
   if (!present_) return false;
   if (channel >= PCA9685_CHANNELS) return false;
-  const uint16_t clamped = constrain(micros, static_cast<uint16_t>(SERVO_MIN_US),
-                                     static_cast<uint16_t>(SERVO_MAX_US));
+  // Raw writes (servo_us, the sweep tool) are bounded by the hard window rather
+  // than by the calibration, because finding the calibration is their job.
+  const uint16_t clamped = constrain(micros, static_cast<uint16_t>(SERVO_HARD_MIN_US),
+                                     static_cast<uint16_t>(SERVO_HARD_MAX_US));
   // Microseconds to counts, rounded: period is 1/50 Hz = 20000 us.
   const uint32_t periodUs = 1000000UL / PCA9685_PWM_HZ;
   const uint16_t counts = static_cast<uint16_t>((static_cast<uint32_t>(clamped) * STEPS +
@@ -114,10 +131,33 @@ bool Pca9685::setPulse(uint8_t channel, uint16_t micros) {
 }
 
 bool Pca9685::setUnit(uint8_t channel, float value) {
+  if (channel >= PCA9685_CHANNELS) return false;
   const float unit = constrain(value, 0.0f, 1.0f);
-  const uint16_t us = static_cast<uint16_t>(SERVO_MIN_US +
-                                            unit * (SERVO_MAX_US - SERVO_MIN_US));
+  const uint16_t lo = minUs_[channel];
+  const uint16_t hi = maxUs_[channel];
+  const uint16_t us = static_cast<uint16_t>(lo + unit * (hi - lo));
   return setPulse(channel, us);
+}
+
+bool Pca9685::setRange(uint8_t channel, uint16_t minUs, uint16_t maxUs) {
+  if (channel >= PCA9685_CHANNELS) return false;
+  const uint16_t lo = constrain(minUs, static_cast<uint16_t>(SERVO_HARD_MIN_US),
+                                static_cast<uint16_t>(SERVO_HARD_MAX_US));
+  const uint16_t hi = constrain(maxUs, static_cast<uint16_t>(SERVO_HARD_MIN_US),
+                                static_cast<uint16_t>(SERVO_HARD_MAX_US));
+  // A window narrower than 100 us is a typo, not a calibration.
+  if (hi < lo + 100) return false;
+  minUs_[channel] = lo;
+  maxUs_[channel] = hi;
+  return true;
+}
+
+uint16_t Pca9685::minUs(uint8_t channel) const {
+  return channel < PCA9685_CHANNELS ? minUs_[channel] : SERVO_MIN_US;
+}
+
+uint16_t Pca9685::maxUs(uint8_t channel) const {
+  return channel < PCA9685_CHANNELS ? maxUs_[channel] : SERVO_MAX_US;
 }
 
 uint16_t Pca9685::lastMicros(uint8_t channel) const {

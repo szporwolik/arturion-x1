@@ -994,6 +994,30 @@ nor `OE` (measured 0 V, outputs enabled) was at fault. And a telemetry frame tha
 carries no `servo` object leaves the reader looking at the previous readback: the
 display lags, the chip does not.
 
+### Measured travel, and the two joints that need the bench
+
+`tools/bench/servo-sweep.js` steps one channel and records the arm rail current
+at every step, which is the only way to find a joint's real window without a
+scope. 2026-12-04, one servo per channel, arm free to move:
+
+| channel | what the current said | usable window |
+|---|---|---|
+| 0 base | a stop at 1000 us (332 mA mean, **845 mA peak**) and no movement above about 1550 | **1050-1500 us** |
+| 1 shoulder | quiet to 1400 us, then 606-628 mA against a stop all the way to 2000 | **1000-1400 us** |
+| 2 elbow | 19 mA flat across the whole range, no bursts at all | not moving: signal, a dead servo or a continuous-rotation unit |
+| 3 gripper | 126-155 mA at every width | bound at all times, or a damaged feedback pot |
+
+0.4.12 ships the first two as per-channel defaults in `config.h`; 2 and 3 stay
+at 1000-2000 because narrowing them would be a guess dressed as a measurement.
+`servo_cfg {id, minUs, maxUs}` sets a window at runtime, `servo_us {id, us}`
+writes raw microseconds for the sweep, and telemetry publishes the windows as
+`servo.rangeMinUs` / `servo.rangeMaxUs`.
+
+What this proves about the design: one INA219 covers the whole arm, so a stall is
+visible only as a rise in the total - 606 mA for two seconds was one joint against
+a stop. Per-servo protection needs per-servo sensing, or a window tight enough
+that the stop is never reached. The windows are that second thing.
+
 ## Why the link dies when nobody is driving it
 
 The access point's own log answers the question that no amount of measuring from

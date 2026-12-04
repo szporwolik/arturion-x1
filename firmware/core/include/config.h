@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.11"
+#define FW_VERSION "0.4.12"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -123,6 +123,25 @@
 #define SERVO_MIN_US 1000
 #define SERVO_CENTER_US 1500
 #define SERVO_MAX_US 2000
+// Per-channel defaults, measured with tools/bench/servo-sweep.js on 2026-12-04.
+// A window is where the joint actually moves: channel 0 hit a stop at 1000 us
+// (845 mA peak) and stopped moving above ~1500, channel 1 sat at 600 mA against a
+// stop from 1450 us upwards. Channels 2 and 3 are left wide until the mechanism
+// is fixed - channel 2 drew 19 mA flat across the whole range (no movement at
+// all) and channel 3 drew 126 mA everywhere (a permanent bind), so narrowing them
+// would be a guess dressed up as a measurement.
+#define SERVO_WINDOW_0_MIN 1050
+#define SERVO_WINDOW_0_MAX 1500
+#define SERVO_WINDOW_1_MIN 1000
+#define SERVO_WINDOW_1_MAX 1400
+#define SERVO_WINDOW_2_MIN 1000
+#define SERVO_WINDOW_2_MAX 2000
+#define SERVO_WINDOW_3_MIN 1000
+#define SERVO_WINDOW_3_MAX 2000
+// The hard window: no command, calibrated or not, may leave it. 500-2500 us is
+// what these servos accept at all; the calibration above is what a joint may use.
+#define SERVO_HARD_MIN_US 500
+#define SERVO_HARD_MAX_US 2500
 // A pulse write is a step: the joint is told to be somewhere else in one frame and
 // pulls whatever current closing that error needs. Two joints stepping together is
 // what lifts the ARM rail towards its trip, so every channel is walked to its

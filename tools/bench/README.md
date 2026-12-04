@@ -94,6 +94,25 @@ line in duty, a turning one does not — but the torque is not, so this gives a
 bound and [the lever on a kitchen scale](../../docs/bench-tests.md) is the
 measurement.
 
+## servo-sweep.js
+
+Steps one PCA9685 channel in raw microseconds and records the arm rail current at
+every step, so a joint's real window can be found by measurement instead of by
+ear:
+
+```powershell
+node servo-sweep.js --id=0 --from=1000 --to=2000 --step=50 --dwell=400
+```
+
+Read the table like this: small bursts mean the servo is moving; a steady high
+current (hundreds of mA) means it is pressed against a stop and will cook; a flat
+low current across the whole range means it is not moving at all. Watch the
+mechanism while it runs — nothing in the tool knows where a stop is.
+
+Result for the four arm joints on 2026-12-04 is in
+[docs/bench-tests.md](../../docs/bench-tests.md) and in the servo section of
+[firmware-core.md](../../docs/firmware-core.md).
+
 ## Results so far
 
 See [docs/bench-tests.md](../../docs/bench-tests.md) for the run of 2026-12-04:

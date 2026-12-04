@@ -19,9 +19,15 @@ class Pca9685 {
   void begin();
 
   bool present() const { return present_; }
-  // Value 0..1 across the safe pulse window from config.h.
+  // Value 0..1 across this channel's own pulse window, set by servo_cfg.
   bool setUnit(uint8_t channel, float value);
   bool setPulse(uint8_t channel, uint16_t micros);
+  // Per-channel window. Two servos of the same model are never quite the same,
+  // and an arm joint often needs less travel than the servo offers, so the window
+  // lives per channel rather than in one constant.
+  bool setRange(uint8_t channel, uint16_t minUs, uint16_t maxUs);
+  uint16_t minUs(uint8_t channel) const;
+  uint16_t maxUs(uint8_t channel) const;
   // No pulse at all: the joint goes slack instead of holding.
   bool off(uint8_t channel);
   void allOff();
@@ -38,6 +44,8 @@ class Pca9685 {
   bool present_ = false;
   uint8_t failures_ = 0;
   uint16_t micros_[PCA9685_CHANNELS] = {0};
+  uint16_t minUs_[PCA9685_CHANNELS] = {0};
+  uint16_t maxUs_[PCA9685_CHANNELS] = {0};
 };
 
 Pca9685& pca9685();
