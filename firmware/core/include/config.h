@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.7"
+#define FW_VERSION "0.4.8"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -184,13 +184,16 @@
 // frequency change here unable to retune the 20 kHz motor PWM.
 #define BUZZER_LEDC_CHANNEL 8
 #define BUZZER_LEDC_BITS 10
-// The warning pattern: 150 ms of tone, 350 ms of silence, repeating.
-#define BUZZER_WARNING_HZ 2000
-#define BUZZER_WARNING_ON_MS 150
-#define BUZZER_WARNING_OFF_MS 350
-// The horn is a steady tone at a different pitch, so the two are distinguishable
-// with the eyes on the rover and not on the panel.
-#define BUZZER_HORN_HZ 2800
+// The reversing beep: 250 ms of tone, 750 ms of silence, once a second, which is
+// the cadence of a lorry backing up rather than a metronome. Its pitch is the
+// one this element plays quietly, and it is gated at a quarter duty as well.
+#define BUZZER_WARNING_HZ 2800
+#define BUZZER_WARNING_ON_MS 250
+#define BUZZER_WARNING_OFF_MS 750
+// The horn is a steady tone at the pitch the ear picked as the loud one, at half
+// duty: it has to carry across a room, and it has to be tellable apart from the
+// beep with the eyes on the rover and not on the panel.
+#define BUZZER_HORN_HZ 2000
 // A sound request that is not refreshed is dropped. The panel repeats it five
 // times a second while a button is held, so a lost release cannot leave the horn
 // howling.

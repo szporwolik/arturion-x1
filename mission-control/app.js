@@ -4432,6 +4432,18 @@ function powerScale(maxMa) {
   return POWER_SCALES.find((step) => step >= wanted) || 8000;
 }
 
+// The threshold is not part of the scale unless the data comes close to it: a
+// chart that always ends at 2 A draws a 40 mA motor as a flat line along the
+// bottom, which is what the operator complained about. The dashed trip line
+// simply stays off the top (and the card still names the threshold in words)
+// until the current gets within ~half of it.
+function powerScaleFor(peakMa, tripMa) {
+  const peak = Math.max(0, Number(peakMa) || 0);
+  const trip = Number(tripMa) || 0;
+  const nearTrip = trip > 0 && peak > trip * 0.55;
+  return powerScale(nearTrip ? Math.max(trip, peak) : peak * 1.15);
+}
+
 function pushPowerSample(key, ma) {
   const history = powerView.sample[key];
   if (!history) return;
@@ -4486,7 +4498,8 @@ function applyPowerTelemetry(power) {
       cell.limit.textContent = `${threshold} · ${t(active ? 'power.protectionOn' : 'power.noProtection')}`;
     }
     if (cell.caption) {
-      const scale = powerScale(Math.max(trip, ...powerView.sample[section.key].slice(-powerView.rangeSec * POWER_HZ).map((s) => s.ma || 0)));
+      const peakInWindow = Math.max(0, ...powerView.sample[section.key].slice(-powerView.rangeSec * POWER_HZ).map((s) => s.ma || 0));
+      const scale = powerScaleFor(peakInWindow, trip);
       cell.caption.textContent = `${powerView.rangeSec} s · ${t('power.scaleTo', { ma: scale })}`;
     }
     const offline = kind === 'offline';
@@ -4550,7 +4563,7 @@ function drawPowerChart(key) {
   for (const sample of visible) {
     if (sample.ma !== null && sample.ma > peakInWindow) peakInWindow = sample.ma;
   }
-  const scale = powerScale(Math.max(trip, peakInWindow));
+  const scale = powerScaleFor(peakInWindow, trip);
 
   const top = 4;
   const bottom = h - 4;

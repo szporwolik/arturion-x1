@@ -7,6 +7,12 @@ namespace {
 // After ledcWriteTone the channel runs at BUZZER_LEDC_BITS, so half duty is
 // 2^(bits-1). Writing that duty gates the tone without retuning the timer.
 const uint32_t kHalfDuty = 1UL << (BUZZER_LEDC_BITS - 1);
+// A passive buzzer is loudest at half duty and at whatever frequency sits near
+// its resonance, so loudness is bought with the pitch and the duty together: the
+// horn gets the pitch the ear called loud at full duty, the reversing beep gets
+// the other one at a quarter duty. Measured by the operator on 2026-12-04: with
+// both at half duty and 2 kHz vs 2.8 kHz, the 2 kHz tone was the loud one.
+const uint32_t kQuietDuty = 1UL << (BUZZER_LEDC_BITS - 2);
 
 }  // namespace
 
@@ -57,7 +63,10 @@ bool Buzzer::applyTone(uint16_t hz) {
 
 void Buzzer::gate(bool on) {
   if (!attached_) return;
-  ledcWrite(PIN_BUZZER, on ? kHalfDuty : 0);
+  // The reversing beep is deliberately quieter than the horn: same element, so
+  // the only lever is duty, and a quarter duty is roughly 6 dB down.
+  const uint32_t duty = state_ == State::WarningBeep ? kQuietDuty : kHalfDuty;
+  ledcWrite(PIN_BUZZER, on ? duty : 0);
   toneOn_ = on;
 }
 
