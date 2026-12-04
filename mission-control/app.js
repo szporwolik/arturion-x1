@@ -434,12 +434,23 @@ function normalizeHost(raw) {
 const CONFIG_PATH = '/api/config';
 const STATUS_PATH = '/api/status';
 
+// The panel is served by the rover itself, so a relative path always reaches the
+// machine that owns these files — and it has to be relative: the moment the saved
+// address falls back to the mDNS name (see MDNS_NAME) an absolute URL becomes a
+// cross-origin request, and the rover answers without CORS headers, so the browser
+// blocks it and the settings card quietly stops working (seen in the console on
+// 2026-12-04: "Access to fetch at 'http://arturion-x1.local/api/config' from origin
+// 'http://arturion-x1.local' has been blocked by CORS policy").
+function roverHttpBase() {
+  return location.protocol === 'file:' ? `http://${state.host}` : '';
+}
+
 function configUrl() {
-  return state.host ? `http://${state.host}${CONFIG_PATH}` : '';
+  return state.host ? `${roverHttpBase()}${CONFIG_PATH}` : '';
 }
 
 function statusUrl() {
-  return state.host ? `http://${state.host}${STATUS_PATH}` : '';
+  return state.host ? `${roverHttpBase()}${STATUS_PATH}` : '';
 }
 
 async function fetchConfig() {
