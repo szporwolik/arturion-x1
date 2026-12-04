@@ -1169,7 +1169,11 @@ void WebController::handleCommand(uint8_t client, const char* type,
       servoDriven_[id] = true;
       servoOut_[id] = servos_[id];
     }
-    sendAck(client, "servo");
+    // A hold frame arrives 25 times a second per joint; acknowledging each one would
+    // put four acks per tick on the same narrow link that carries the video. The
+    // panel knows the frame landed because the next telemetry carries the value.
+    const bool holdFrame = doc["hold"].is<bool>() && (doc["hold"] | false);
+    if (!holdFrame) sendAck(client, "servo");
     return;
   }
 
