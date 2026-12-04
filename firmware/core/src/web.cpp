@@ -5,11 +5,28 @@
 #include <LittleFS.h>
 #include <WiFiClient.h>
 #include <errno.h>
+#include <esp_system.h>
 #include <lwip/sockets.h>
 
 #include "config.h"
 #include "net_wifi.h"
 #include "secrets.h"
+
+const char* resetReasonName() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power-on";
+    case ESP_RST_EXT: return "external pin";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "task watchdog";
+    case ESP_RST_WDT: return "other watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_SDIO: return "sdio";
+    default: return "unknown";
+  }
+}
 
 namespace {
 
@@ -142,7 +159,7 @@ void WebController::loop() {
     controlOwner_ = 255;
     // The operator is not there any more, so the rover has nothing to announce.
     buzzer_.silence("control link lost");
-    if (armed_) stopAll("control link lost");
+    if (armed_) releaseDrive("control link lost");
     Serial.printf("[ctrl] client %u went silent\n", silent);
     if (next != 255) grantControl(next, "silent owner");
     else tellOthersWhoHasControl(255);
@@ -225,6 +242,30 @@ void WebController::stopAll(const char* reason) {
   sendEveryone(out, true);
 }
 
+// The same stop, without the latch. A control link that dropped is not a fault
+// the operator caused: the wheels stop and the drive is disarmed, and holding the
+// deadman again is all it takes to go on. Latching instead meant a Wi-Fi hiccup
+// left the rover refusing to arm until somebody cleared it - or, in the yard,
+// until the power was cycled (frame log of 2026-12-04 23:52: two "control link
+// lost" faults in two minutes).
+void WebController::releaseDrive(const char* reason) {
+  stopTest("release drive");
+  buzzer_.silence(reason);
+  armed_ = false;
+  throttle_ = 0.0f;
+  steer_ = 0.0f;
+  drive_.stop();
+  drive_.enable(false);
+  Serial.printf("[ctrl] drive released: %s\n", reason);
+
+  JsonDocument doc;
+  doc["type"] = "disarmed";
+  doc["reason"] = reason;
+  String out;
+  serializeJson(doc, out);
+  sendEveryone(out, true);
+}
+
 void WebController::handleStatus() {
   JsonDocument doc;
   doc["fw"] = FW_VERSION;
@@ -234,6 +275,7 @@ void WebController::handleStatus() {
   doc["ssid"] = wifiStatus().ssid;
   doc["rssi"] = wifiStatus().rssi;
   doc["uptime"] = millis() / 1000UL;
+  doc["reset"] = resetReasonName();
   doc["armed"] = armed_;
   doc["testArmed"] = testArmed_;
   doc["fault"] = fault_ ? faultText_ : "";
@@ -538,6 +580,9 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
       doc["host"] = HOSTNAME;
       doc["wsPort"] = WS_PORT;
       doc["armed"] = armed_;
+      // How the board last restarted, so a reboot in the middle of a drive can be
+      // named instead of guessed: a brownout is power, a panic is firmware.
+      doc["reset"] = resetReasonName();
       String out;
       serializeJson(doc, out);
       queueFrame(client, out, true);
@@ -559,7 +604,7 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
       }
       if (client == controlOwner_) {
         controlOwner_ = 255;
-        if (armed_) stopAll("control link lost");
+        if (armed_) releaseDrive("control link lost");
         // Hand the sticks to the most recently opened panel that is still here.
         const uint8_t next = newestClient(255);
         if (next != 255) grantControl(next, "previous owner left");
@@ -797,6 +842,7 @@ void WebController::handleCommand(uint8_t client, const char* type,
     reply["host"] = HOSTNAME;
     reply["wsPort"] = WS_PORT;
     reply["armed"] = armed_;
+    reply["reset"] = resetReasonName();
     String out;
     serializeJson(reply, out);
     queueFrame(client, out, true);

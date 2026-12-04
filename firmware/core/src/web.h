@@ -30,6 +30,11 @@ class RoverWebSockets : public WebSocketsServer {
   }
 };
 
+// Which way the board last restarted, straight from the ROM: "brownout" during a
+// drive is a power problem, "panic" or a watchdog is a firmware one, and the
+// difference is invisible from the panel unless the rover says it.
+const char* resetReasonName();
+
 // Serves the mission-control panel from LittleFS and owns the control socket.
 //
 // Protocol (JSON over WebSocket, port WS_PORT):
@@ -87,6 +92,9 @@ class WebController {
   }
   void updateDrive();
   void stopAll(const char* reason);
+  // Stop and disarm without latching a fault: a dropped control link is not an
+  // operator error and must not need a manual clear before driving again.
+  void releaseDrive(const char* reason);
   void sendError(uint8_t client, const char* message);
   void sendAck(uint8_t client, const char* what);
   void grantControl(uint8_t client, const char* why);

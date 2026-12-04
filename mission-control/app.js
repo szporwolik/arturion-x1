@@ -1162,6 +1162,10 @@ function handleMessage(raw) {
     case 'hello':
       if (msg.fw) els.tFw.textContent = msg.fw;
       log(t('log.fw', { fw: msg.fw || '?' }));
+      // How the rover last restarted. "brownout" during a drive is a power
+      // problem, "panic" or a watchdog is a firmware one - and from the panel
+      // alone an unexplained reboot looks like a lost link.
+      if (msg.reset && msg.reset !== 'power-on') log(t('log.bootReason', { reason: msg.reset }), 'warn');
       break;
     case 'claimed':
       if (!state.claimed) log(t('log.claimed'));
@@ -1182,6 +1186,17 @@ function handleMessage(raw) {
     case 'fault':
       state.fault = msg.reason || 'fault';
       log(t('log.fault', { reason: faultReason(state.fault) }), 'bad');
+      renderAll();
+      break;
+    case 'disarmed':
+      // The rover stopped the wheels without latching a fault: a dropped
+      // control link, a stale deadman. Nothing to clear, hold the deadman and
+      // drive on.
+      state.armed = false;
+      state.deadman.pad = false;
+      state.deadman.key = false;
+      state.deadman.pointer = false;
+      log(t('log.released', { reason: faultReason(msg.reason || '') }), 'warn');
       renderAll();
       break;
     case 'error':
