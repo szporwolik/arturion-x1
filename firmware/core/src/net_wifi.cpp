@@ -269,20 +269,17 @@ void wifiMaintain(Stream& log) {
 
 const WifiStatus& wifiStatus() { return g_status; }
 
-void wifiIdleRejoin(Stream& log, uint32_t lastInboundMs, bool expectTraffic) {
+void wifiIdleRejoin(Stream& log, uint32_t lastInboundMs) {
   if (!g_status.connected) return;
-  // An idle rover is silent by design and the keep-alive in wifiMaintain() is
-  // what holds the link up, so the zombie check only applies while somebody is
-  // actually supposed to be talking to us.
-  if (!expectTraffic) return;
   const uint32_t now = millis();
   // A link can be associated, carry beacons and move its RSSI while not carrying
   // a single packet - 2026-12-03 the board printed a healthy ip=arturion-x1.local over
   // the cable while ping, HTTP and OTA were all dead, and on 2026-12-04 the
   // router showed why: "Disassociated due to inactivity (4)", after which the
-  // driver kept claiming the link for ten more minutes. A panel is connected and
-  // nothing at all has reached the rover for this long: rejoin, which is the only
-  // cure that needs no sockets and cannot stall the loop.
+  // driver kept claiming the link. Silence has to be judged **without** asking
+  // whether anybody is connected: with a dead link no panel can connect, so a
+  // check gated on clients never fires and the rover stays offline for ever.
+  // The price is one cheap rejoin per interval while the rover sits idle.
   if (now - lastInboundMs < WIFI_IDLE_REJOIN_MS) return;
   if (g_lastRejoinMs != 0 && now - g_lastRejoinMs < WIFI_IDLE_REJOIN_MS) return;
   const String ssid = g_lastSsid.length() > 0 ? g_lastSsid : WiFi.SSID();

@@ -20,6 +20,6 @@ void wifiMaintain(Stream& log);
 
 // Rejoins when the link claims to be up but nothing has reached the rover for
 // WIFI_IDLE_REJOIN_MS. Call from loop() with WebController::lastInboundMs().
-void wifiIdleRejoin(Stream& log, uint32_t lastInboundMs, bool expectTraffic);
+void wifiIdleRejoin(Stream& log, uint32_t lastInboundMs);
 
 const WifiStatus& wifiStatus();
