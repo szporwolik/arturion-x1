@@ -28,15 +28,12 @@ const SERVO_GRIPPER = 3;
 const SERVO_PAN = 4;
 const SERVO_TILT = 5;
 
-// Mirrors SERVO_INVERT_* in firmware/core/include/config.h. Telemetry and the
-// joint state carry the unit that was commanded, while the firmware mirrors any
-// channel flagged here before it becomes a pulse - so every drawing has to mirror
-// it too, or the picture moves one way while the arm moves the other.
-const SERVO_INVERTED = [1, 0, 0, 0, 0, 0];
-
+// The firmware owns which channels are mounted the other way round and reports the
+// table in every telemetry frame; the panel draws from it and keeps no copy. A copy
+// is how the picture and the arm ended up moving in opposite directions.
 function servoUnit(id) {
   const unit = state.servos[id];
-  return SERVO_INVERTED[id] ? 1 - unit : unit;
+  return state.servoInvert && state.servoInvert[id] ? 1 - unit : unit;
 }
 
 const JOINT_RATE = 0.55;      // units per second for arm joints
@@ -1518,6 +1515,7 @@ function applyTelemetry(tm, lateBy = 0) {
   // the video is costing the control channel.
   if (lateBy > 0 && lateBy < LINK_SILENCE_MS) noteTelemetryGap(lateBy);
   state.telemetry = tm;
+  if (tm.servo && Array.isArray(tm.servo.invert)) state.servoInvert = tm.servo.invert;
   applyHealth(tm.health);
   state.armed = !!tm.armed;
   state.fault = tm.fault || '';

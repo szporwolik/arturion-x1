@@ -145,6 +145,10 @@ bool Pca9685::setUnit(uint8_t channel, float value) {
   return setPulse(channel, us);
 }
 
+bool Pca9685::inverted(uint8_t channel) const {
+  return channel < PCA9685_CHANNELS && kInvert[channel] != 0;
+}
+
 bool Pca9685::setRange(uint8_t channel, uint16_t minUs, uint16_t maxUs) {
   if (channel >= PCA9685_CHANNELS) return false;
   const uint16_t lo = constrain(minUs, static_cast<uint16_t>(SERVO_HARD_MIN_US),
@@ -166,8 +170,7 @@ uint16_t Pca9685::maxUs(uint8_t channel) const {
   return channel < PCA9685_CHANNELS ? maxUs_[channel] : SERVO_MAX_US;
 }
 
-uint16_t Pca9685::lastMicros(uint8_t channel) const {
-  if (channel >= PCA9685_CHANNELS) return 0;
+uint16_t Pca9685::lastMicros(uint8_t channel) const {  if (channel >= PCA9685_CHANNELS) return 0;
   return micros_[channel];
 }
 

@@ -1397,6 +1397,11 @@ void WebController::broadcastTelemetry() {
     lows.add(pca9685().minUs(ch));
     highs.add(pca9685().maxUs(ch));
   }
+  // Which channels are mounted the other way round. The panel draws the arm from the
+  // commanded 0..100 %, so it needs this table to draw it truthfully - and it must be
+  // the firmware's table, not a copy, or the picture and the arm will disagree again.
+  JsonArray invert = servoDriver["invert"].to<JsonArray>();
+  for (uint8_t ch = 0; ch < 6; ++ch) invert.add(pca9685().inverted(ch) ? 1 : 0);
 
   JsonObject lights = doc["lights"].to<JsonObject>();
   lights["front"] = lightFront_;

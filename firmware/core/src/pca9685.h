@@ -32,8 +32,10 @@ class Pca9685 {
   bool off(uint8_t channel);
   void allOff();
 
-  uint16_t lastMicros(uint8_t channel) const;
-  // Reads the pulse width back out of the chip, so "the command was accepted" can
+  // True when this channel's normalised value is mirrored before it becomes a pulse.
+  // The panel needs the answer to draw the arm the way the hardware moves it.
+  bool inverted(uint8_t channel) const;
+  uint16_t lastMicros(uint8_t channel) const;  // Reads the pulse width back out of the chip, so "the command was accepted" can
   // be told apart from "the chip is really generating it".
   bool readBackUs(uint8_t channel, uint16_t* micros) const;
 
