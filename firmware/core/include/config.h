@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.8"
+#define FW_VERSION "0.4.9"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -110,9 +110,19 @@
 #define INA219_ADDR_ARM 0x44
 #define INA219_ADDR_NAVCAM 0x45
 #define INA219_SHUNT_MILLI_OHM 100
-// 0x41/0x44/0x45 are set by the breakout's solder jumpers; PCA9685 and MPU6050
-// keep their factory addresses and are not read yet.
+// 0x41/0x44/0x45 are set by the breakout's solder jumpers; the PCA9685 keeps its
+// factory address and answers twice: 0x40 for itself and 0x70 for its "all call"
+// address. The MPU6050 is not read yet.
 #define PCA9685_ADDR 0x40
+#define PCA9685_CHANNELS 16
+#define PCA9685_PWM_HZ 50
+// The pulse window every servo value is clamped to. 1000-2000 us around 1500 is
+// deliberately narrower than the 500-2500 us these servos claim: the firmware does
+// not know where a joint's mechanical stop is, and a wide pulse can stall a servo
+// against it. Widen only after measuring one.
+#define SERVO_MIN_US 1000
+#define SERVO_CENTER_US 1500
+#define SERVO_MAX_US 2000
 #define MPU6050_ADDR 0x68
 
 // Power sampling ------------------------------------------------------------

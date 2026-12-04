@@ -931,6 +931,41 @@ drives, the parent wants to watch. Exactly one panel holds the sticks:
   own, which covers the case where the panel lost the release event rather than
   the whole link.
 
+## Servos (PCA9685)
+
+The four arm joints and the two camera axes are driven by a PCA9685 at 0x40 on
+the same 100 kHz bus, 50 Hz, 12-bit. It is optional hardware with the same rule
+as the air sensor: probed once at boot, absent means servo.present: false and a
+servo command is refused with servo driver missing instead of being swallowed.
+
+- **Ids are channels.** servo id 0 is the arm base on PCA channel 0, 1 shoulder,
+  2 elbow, 3 gripper, 4 camera pan, 5 tilt — the panel's SERVO_BASE…SERVO_TILT
+  constants and PCA_ARM_BASE…PCA_CAM_TILT in config.h agree, so the handler
+  writes channel = id with no translation table to drift.
+- **50 Hz** comes from PRESCALE = 25 MHz / (4096 x 50 Hz) - 1 = 121, written
+  while MODE1 has the oscillator asleep, then MODE2 = OUTDRV (totem pole) and
+  MODE1 = auto-increment. [pca] 0x40 ready: 16 channels at 50 Hz (prescale 121),
+  all outputs off is the line that proves it.
+- **The pulse window is 1000-2000 us**, not the 500-2500 us the servos claim:
+  the firmware does not know where a joint's mechanical stop is, and a wider pulse
+  can stall a servo against it. Widen only after measuring one joint with the arm
+  free.
+- **Every output is off at boot**, which is a decision, not an omission: a servo
+  driver that energises all sixteen channels and parks them at 1500 us makes the
+  arm jump the moment the rover is powered. The first servo command energises
+  its channel and it holds from then on — including through an emergency stop,
+  which stops *sending* targets rather than cutting the pulses.
+- **A value is 0..1** across that window, so 0.5 is 1500 us. The watchdog is
+  deliberately not applied to servos: a joint that lets go because the panel
+  hiccuped is worse than one that holds.
+- Telemetry carries servo: {present, minUs, maxUs} and /api/status the same,
+  so a rover without the driver looks normal and a rover with it can be told apart.
+
+Verified on the board 2026-12-04: servo.present: true, all writes accepted, and
+four servos on channels 0-3 answered ck. The arm rail behind INA219 0x44 read
+5000 mV and **0 mA** throughout, which says those servos are not fed through that
+monitor — the branch is wired but unused.
+
 ## Why the link dies when nobody is driving it
 
 The access point's own log answers the question that no amount of measuring from

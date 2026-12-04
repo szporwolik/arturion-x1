@@ -1,0 +1,126 @@
+#include "pca9685.h"
+
+#include "i2c_bus.h"
+
+namespace {
+
+// Register map (PCA9685 datasheet, section 7.3).
+const uint8_t REG_MODE1 = 0x00;
+const uint8_t REG_MODE2 = 0x01;
+const uint8_t REG_LED0_ON_L = 0x06;
+const uint8_t REG_PRESCALE = 0xFE;
+
+const uint8_t MODE1_RESTART = 0x80;
+const uint8_t MODE1_AI = 0x20;      // register auto-increment
+const uint8_t MODE1_SLEEP = 0x10;
+const uint8_t MODE2_OUTDRV = 0x04;  // totem-pole outputs, not open drain
+
+// The chip's own oscillator is 25 MHz and it counts 4096 steps per period:
+// prescale = round(25e6 / (4096 * f)) - 1, so 50 Hz lands on 121.
+const uint32_t OSCILLATOR_HZ = 25000000UL;
+const uint16_t STEPS = 4096;
+
+// A write that fails three times in a row means the module is gone rather than a
+// glitch on the bus, and pretending otherwise would keep a stale pulse on a joint.
+const uint8_t MAX_WRITE_FAILURES = 3;
+
+}  // namespace
+
+Pca9685& pca9685() {
+  static Pca9685 instance;
+  return instance;
+}
+
+bool Pca9685::write8(uint8_t reg, uint8_t value) {
+  return i2cBus().writeRegister(PCA9685_ADDR, reg, value);
+}
+
+bool Pca9685::writeChannel(uint8_t channel, uint16_t offCounts) {
+  if (channel >= PCA9685_CHANNELS) return false;
+  const uint8_t reg = static_cast<uint8_t>(REG_LED0_ON_L + 4 * channel);
+  // ON = 0 always: the pulse starts at the beginning of the period and ends at
+  // OFF. OFF = 0 is a channel that never goes high, which is how a joint is left
+  // with no holding torque at all.
+  const uint8_t data[4] = {0x00, 0x00,
+                           static_cast<uint8_t>(offCounts & 0xFF),
+                           static_cast<uint8_t>(offCounts >> 8)};
+  if (i2cBus().writeRegisters(PCA9685_ADDR, reg, data, sizeof(data))) {
+    failures_ = 0;
+    return true;
+  }
+  if (++failures_ >= MAX_WRITE_FAILURES && present_) {
+    present_ = false;
+    Serial.printf("[pca] 0x%02X stopped answering (%u writes in a row) - servo outputs unavailable\n",
+                  PCA9685_ADDR, static_cast<unsigned>(failures_));
+  }
+  return false;
+}
+
+void Pca9685::begin() {
+  present_ = false;
+  for (uint8_t i = 0; i < PCA9685_CHANNELS; ++i) micros_[i] = 0;
+
+  if (!i2cBus().ping(PCA9685_ADDR)) {
+    Serial.printf("[pca] no answer at 0x%02X, servo outputs unavailable\n", PCA9685_ADDR);
+    return;
+  }
+
+  // Sleep first: PRESCALE only accepts a write while the oscillator is stopped.
+  // prescale = 25 MHz / (4096 * 50 Hz) - 1 = 122 - 1 = 121.
+  const uint16_t prescale = static_cast<uint16_t>(
+      OSCILLATOR_HZ / (STEPS * static_cast<uint32_t>(PCA9685_PWM_HZ)) - 1);
+  bool ok = write8(REG_MODE2, MODE2_OUTDRV);
+  ok = ok && write8(REG_MODE1, MODE1_SLEEP);
+  ok = ok && write8(REG_PRESCALE, static_cast<uint8_t>(prescale));
+  ok = ok && write8(REG_MODE1, MODE1_AI);
+  if (!ok) {
+    Serial.printf("[pca] 0x%02X answered but did not accept its setup\n", PCA9685_ADDR);
+    return;
+  }
+  present_ = true;
+  allOff();
+  Serial.printf("[pca] 0x%02X ready: %u channels at %u Hz (prescale %u), all outputs off\n",
+                PCA9685_ADDR, static_cast<unsigned>(PCA9685_CHANNELS),
+                static_cast<unsigned>(PCA9685_PWM_HZ), static_cast<unsigned>(prescale));
+}
+
+void Pca9685::allOff() {
+  for (uint8_t i = 0; i < PCA9685_CHANNELS; ++i) {
+    writeChannel(i, 0);
+    micros_[i] = 0;
+  }
+}
+
+bool Pca9685::off(uint8_t channel) {
+  if (!present_) return false;
+  if (channel >= PCA9685_CHANNELS) return false;
+  if (!writeChannel(channel, 0)) return false;
+  micros_[channel] = 0;
+  return true;
+}
+
+bool Pca9685::setPulse(uint8_t channel, uint16_t micros) {
+  if (!present_) return false;
+  if (channel >= PCA9685_CHANNELS) return false;
+  const uint16_t clamped = constrain(micros, static_cast<uint16_t>(SERVO_MIN_US),
+                                     static_cast<uint16_t>(SERVO_MAX_US));
+  // Microseconds to counts, rounded: period is 1/50 Hz = 20000 us.
+  const uint32_t periodUs = 1000000UL / PCA9685_PWM_HZ;
+  const uint16_t counts = static_cast<uint16_t>((static_cast<uint32_t>(clamped) * STEPS +
+                                                 periodUs / 2) / periodUs);
+  if (!writeChannel(channel, counts)) return false;
+  micros_[channel] = clamped;
+  return true;
+}
+
+bool Pca9685::setUnit(uint8_t channel, float value) {
+  const float unit = constrain(value, 0.0f, 1.0f);
+  const uint16_t us = static_cast<uint16_t>(SERVO_MIN_US +
+                                            unit * (SERVO_MAX_US - SERVO_MIN_US));
+  return setPulse(channel, us);
+}
+
+uint16_t Pca9685::lastMicros(uint8_t channel) const {
+  if (channel >= PCA9685_CHANNELS) return 0;
+  return micros_[channel];
+}

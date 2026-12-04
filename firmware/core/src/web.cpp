@@ -10,6 +10,7 @@
 
 #include "config.h"
 #include "net_wifi.h"
+#include "pca9685.h"
 #include "secrets.h"
 
 const char* resetReasonName() {
@@ -304,6 +305,13 @@ void WebController::handleStatus() {
   doc["clients"] = static_cast<int>(ws_.connectedClients());
   doc["freeHeap"] = ESP.getFreeHeap();
   doc["wsPort"] = WS_PORT;
+
+  // The servo driver is optional in the same way the air sensor is: absent means
+  // the panel says so, not that the rover is broken.
+  JsonObject servoStatus = doc["servo"].to<JsonObject>();
+  servoStatus["present"] = pca9685().present();
+  servoStatus["minUs"] = SERVO_MIN_US;
+  servoStatus["maxUs"] = SERVO_MAX_US;
 
   // The three power monitors are the rover's only idea of how much current is
   // flowing. Missing one is not a degraded mode, it is a machine that must not
@@ -1067,6 +1075,17 @@ void WebController::handleCommand(uint8_t client, const char* type,
       return;
     }
     servos_[id] = constrain(doc["value"] | 0.5f, 0.0f, 1.0f);
+    // Ids 0..3 are the arm (base, shoulder, elbow, gripper) on PCA channels 0..3,
+    // id 4 and 5 are camera pan and tilt on 4 and 5 — the same numbers, which is
+    // why this is a lookup and not a mapping table.
+    if (!pca9685().present()) {
+      sendError(client, "servo driver missing");
+      return;
+    }
+    if (!pca9685().setUnit(static_cast<uint8_t>(id), servos_[id])) {
+      sendError(client, "servo write failed");
+      return;
+    }
     sendAck(client, "servo");
     return;
   }
@@ -1224,6 +1243,10 @@ void WebController::broadcastTelemetry() {
 
   JsonArray servos = doc["servos"].to<JsonArray>();
   for (float value : servos_) servos.add(value);
+  JsonObject servoDriver = doc["servo"].to<JsonObject>();
+  servoDriver["present"] = pca9685().present();
+  servoDriver["minUs"] = SERVO_MIN_US;
+  servoDriver["maxUs"] = SERVO_MAX_US;
 
   JsonObject lights = doc["lights"].to<JsonObject>();
   lights["front"] = lightFront_;

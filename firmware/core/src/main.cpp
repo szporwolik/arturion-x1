@@ -6,6 +6,7 @@
 #include "drive.h"
 #include "environment_sensor.h"
 #include "i2c_bus.h"
+#include "pca9685.h"
 #include "net_wifi.h"
 #include "ota.h"
 #include "power_monitor.h"
@@ -76,6 +77,10 @@ void setup() {
   // Optional sensors are looked for once, here: what is not on the bus at boot
   // is simply not reported, and the panel keeps its card out of the way.
   g_env.begin();
+  // Same rule for the servo driver: found means the four arm joints and the two
+  // camera axes can be commanded, missing means a servo command is refused
+  // instead of being swallowed.
+  pca9685().begin();
 
   const bool station = wifiBegin(Serial);
   if (!station) {

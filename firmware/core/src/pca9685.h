@@ -1,0 +1,40 @@
+#pragma once
+
+#include <Arduino.h>
+
+#include "config.h"
+
+// PCA9685 16-channel PWM driver: the arm, the camera and the lighting.
+//
+// Only the servo part is used so far: 50 Hz, 12-bit, one pulse per channel. The
+// chip is optional hardware in the same sense as the air sensor — a rover
+// without it logs `[pca] absent`, publishes `present: false` and keeps driving,
+// but a servo command is answered with an error instead of being swallowed.
+//
+// The board answers at two addresses on this bus: 0x40 (its own) and 0x70 (the
+// factory-enabled "all call" address, which is how one write can stop all sixteen
+// outputs at once).
+class Pca9685 {
+ public:
+  void begin();
+
+  bool present() const { return present_; }
+  // Value 0..1 across the safe pulse window from config.h.
+  bool setUnit(uint8_t channel, float value);
+  bool setPulse(uint8_t channel, uint16_t micros);
+  // No pulse at all: the joint goes slack instead of holding.
+  bool off(uint8_t channel);
+  void allOff();
+
+  uint16_t lastMicros(uint8_t channel) const;
+
+ private:
+  bool write8(uint8_t reg, uint8_t value);
+  bool writeChannel(uint8_t channel, uint16_t offCounts);
+
+  bool present_ = false;
+  uint8_t failures_ = 0;
+  uint16_t micros_[PCA9685_CHANNELS] = {0};
+};
+
+Pca9685& pca9685();
