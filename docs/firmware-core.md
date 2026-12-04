@@ -638,7 +638,8 @@ Client to core:
 | `drive` | `t`, `s`, `seq` | throttle and steering in [-1, 1] |
 | `stop` | – | immediate stop, disarm and latch a fault; **allowed from any panel** |
 | `clear` | – | clear a latched fault without arming |
-| `servo` | `id` (0–5), `value` (0–1) | servo target; refused while a fault is latched |
+| `servo` | `id` (0–5), `value` (0–1) | servo target; the joint walks to it at `servo.slewPerSec`, refused while a fault is latched |
+| `servo_cfg` | `slew` (0.2–20 /s) | how fast a joint may travel towards its target; the ack carries the rate in force |
 | `light` | `id` (`front`/`rear`/`beacon`), `on` | light state, stored only for now |
 | `sound` | `warning`, `horn` | hold-to-sound request for the buzzer; the panel repeats it five times a second while a button is down, and anything not refreshed within 400 ms stops |
 | `test_arm` | `armed`, `max` (0.05–0.60) | arm/disarm the bench diagnostic; disarms normal driving |
@@ -958,8 +959,26 @@ servo command is refused with servo driver missing instead of being swallowed.
 - **A value is 0..1** across that window, so 0.5 is 1500 us. The watchdog is
   deliberately not applied to servos: a joint that lets go because the panel
   hiccuped is worse than one that holds.
-- Telemetry carries servo: {present, minUs, maxUs} and /api/status the same,
-  so a rover without the driver looks normal and a rover with it can be told apart.
+- **Joints are ramped, not stepped.** A frame sets the target only; `rampServos()`
+  walks each channel towards its own target at `SERVO_SLEW_PER_SEC` (2.0/s, a full
+  sweep in half a second), one write per `SERVO_RAMP_MS` (20 ms) and only when the
+  change is worth a pulse (`SERVO_WRITE_EPSILON`). A slider jump is otherwise one
+  frame asking for the servo's stall current until the joint arrives, and the INA219
+  on the arm rail is the part that notices. The rate is tunable at runtime with
+  `servo_cfg` and reported as `servo.slewPerSec`.
+- **The ramp budget is per channel, not global.** Two joints commanded at once both
+  travel at the full rate — the arm and the camera together included — because
+  nothing here takes turns; the panel sends one frame per joint and each channel
+  ramps on its own. What the ramp removes is the step, which is the part that spikes
+  the rail, not the movement.
+- **The first command to a joint is not ramped**: a channel that has never been
+  given a pulse is slack, so it has no position to ramp from. It is written where
+  the operator asked and ramped from there.
+- Telemetry carries servo: {present, minUs, maxUs, slewPerSec} and /api/status the
+  same, so a rover without the driver looks normal and a rover with it can be told
+  apart. `servos[]` is the pulse the joints are being *driven* with, not the last
+  target: mid-ramp the two differ, and a panel that reconnects should start from
+  the truth.
 
 Verified on the board 2026-12-04: `servo.present: true`, and the readback is the
 proof that matters — commanding id 0 to 0.50 / 0.25 / 0.75 made the chip report

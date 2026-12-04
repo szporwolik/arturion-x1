@@ -106,6 +106,7 @@ void WebController::loop() {
   // telemetry speed.
   pumpSends();
   updateDrive();
+  rampServos();
 
   // A replaced panel is only picked up by a boot (LittleFS caches handles), and
   // the reply has to leave the socket first, so the restart is scheduled.
@@ -235,6 +236,42 @@ void WebController::updateDrive() {
   drive_.update();
 }
 
+// The panel steps the joints, it does not slide them: a slider jump or a stick
+// deflected is one new target, and handing that to the PCA9685 unchanged asks the
+// servo for its stall current until the joint arrives. Two joints doing that in the
+// same frame is what the ARM rail notices, so each channel walks towards its own
+// target here at SERVO_SLEW_PER_SEC. Per channel on purpose - the operator may move
+// two joints at the full rate at once, or the camera on top of the arm, without the
+// second one waiting for the first to arrive.
+void WebController::rampServos() {
+  const uint32_t now = millis();
+  if (now - lastServoRampMs_ < SERVO_RAMP_MS) return;
+  float dt = (now - lastServoRampMs_) / 1000.0f;
+  lastServoRampMs_ = now;
+  if (dt <= 0.0f) return;
+  if (dt > 0.5f) dt = 0.5f;   // after a stall, do not jump the whole way at once
+  if (!pca9685().present()) return;
+
+  const float maxStep = servoSlewPerSec_ * dt;
+  for (uint8_t id = 0; id < 6; id += 1) {
+    if (!servoDriven_[id]) continue;
+    const float target = servos_[id];
+    float out = servoOut_[id];
+    const float delta = target - out;
+    if (fabsf(delta) <= maxStep) {
+      out = target;
+    } else {
+      out += (delta > 0.0f ? maxStep : -maxStep);
+    }
+    servoOut_[id] = out;
+    // A channel with no pulse yet has to be written whatever the ramp says, and
+    // after that only a change the chip can actually express is worth a transfer.
+    const bool never = servoApplied_[id] < 0.0f;
+    if (!never && fabsf(out - servoApplied_[id]) < SERVO_WRITE_EPSILON) continue;
+    if (pca9685().setUnit(id, out)) servoApplied_[id] = out;
+  }
+}
+
 void WebController::stopAll(const char* reason) {
   stopTest("stop all");
   buzzer_.silence(reason);
@@ -312,6 +349,7 @@ void WebController::handleStatus() {
   servoStatus["present"] = pca9685().present();
   servoStatus["minUs"] = SERVO_MIN_US;
   servoStatus["maxUs"] = SERVO_MAX_US;
+  servoStatus["slewPerSec"] = servoSlewPerSec_;
 
   // The three power monitors are the rover's only idea of how much current is
   // flowing. Missing one is not a degraded mode, it is a machine that must not
@@ -830,6 +868,25 @@ void WebController::handleDriveConfig(uint8_t client, JsonVariantConst doc) {
   sendAck(client, "drive config");
 }
 
+// The ramp rate is a feel, not a limit: too slow and the arm lags the stick, too
+// fast and two joints step again. It is tunable while the rover is on the bench so
+// the number can be found by moving the joints rather than by reflashing, exactly
+// like the drive slew above it.
+void WebController::handleServoConfig(uint8_t client, JsonVariantConst doc) {
+  if (doc["slew"].is<float>()) {
+    servoSlewPerSec_ = constrain(doc["slew"] | servoSlewPerSec_, 0.2f, 20.0f);
+  }
+  Serial.printf("[servo] cfg slew=%.1f/s\n", servoSlewPerSec_);
+  JsonDocument out;
+  out["type"] = "ack";
+  out["what"] = "servo config";
+  out["slew"] = servoSlewPerSec_;
+  String frame;
+  serializeJson(out, frame);
+  queueFrame(client, frame, true);
+  pumpSends();
+}
+
 void WebController::handleSoundCommand(uint8_t client, JsonVariantConst doc) {
   // Hold-to-sound, like the drive: the panel repeats the request while a button
   // is down, and the buzzer drops it 400 ms after the last one. A press whose
@@ -1030,6 +1087,11 @@ void WebController::handleCommand(uint8_t client, const char* type,
     return;
   }
 
+  if (strcmp(type, "servo_cfg") == 0) {
+    handleServoConfig(client, doc);
+    return;
+  }
+
   if (strcmp(type, "sound") == 0) {
     handleSoundCommand(client, doc);
     return;
@@ -1082,9 +1144,13 @@ void WebController::handleCommand(uint8_t client, const char* type,
       sendError(client, "servo driver missing");
       return;
     }
-    if (!pca9685().setUnit(static_cast<uint8_t>(id), servos_[id])) {
-      sendError(client, "servo write failed");
-      return;
+    // The frame only sets the target; rampServos() walks the joint there, so a
+    // single command is no longer a step. A joint nobody has asked anything of is
+    // slack and has no position to ramp from, so the first command is also its
+    // starting point.
+    if (!servoDriven_[id]) {
+      servoDriven_[id] = true;
+      servoOut_[id] = servos_[id];
     }
     sendAck(client, "servo");
     return;
@@ -1242,11 +1308,14 @@ void WebController::broadcastTelemetry() {
   doc["volt"] = nullptr;
 
   JsonArray servos = doc["servos"].to<JsonArray>();
-  for (float value : servos_) servos.add(value);
+  // What the joints are being driven with, not what was asked for: mid-ramp those
+  // differ, and a panel that reconnects should start from the truth.
+  for (float value : servoOut_) servos.add(value);
   JsonObject servoDriver = doc["servo"].to<JsonObject>();
   servoDriver["present"] = pca9685().present();
   servoDriver["minUs"] = SERVO_MIN_US;
   servoDriver["maxUs"] = SERVO_MAX_US;
+  servoDriver["slewPerSec"] = servoSlewPerSec_;
   // Pulse widths read back from the chip itself for the six joints: this is the
   // only way to tell "the write was accepted" from "the chip is really
   // generating it" without a scope.

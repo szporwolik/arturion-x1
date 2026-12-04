@@ -79,6 +79,7 @@ class WebController {
   void handleTestDrive(uint8_t client, JsonVariantConst doc);
   void handlePowerCommand(uint8_t client, JsonVariantConst doc);
   void handleDriveConfig(uint8_t client, JsonVariantConst doc);
+  void handleServoConfig(uint8_t client, JsonVariantConst doc);
   void handleSoundCommand(uint8_t client, JsonVariantConst doc);
   void stopTest(const char* reason);
   void broadcastTelemetry();
@@ -99,6 +100,8 @@ class WebController {
   // Stop and disarm without latching a fault: a dropped control link is not an
   // operator error and must not need a manual clear before driving again.
   void releaseDrive(const char* reason);
+  // Walks every driven joint towards its target, one pulse per SERVO_RAMP_MS.
+  void rampServos();
   void sendError(uint8_t client, const char* message);
   void sendAck(uint8_t client, const char* what);
   void grantControl(uint8_t client, const char* why);
@@ -191,6 +194,15 @@ class WebController {
   uint8_t cpuPercent_ = 0;
 
   float servos_[6] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
+  // `servos_` is where the operator wants the joint, `servoOut_` where it is being
+  // driven now and `servoApplied_` the value the chip was last given (-1 = no pulse
+  // yet, so the joint is slack). A joint is only ramped once something has been
+  // asked of it: nothing may move on boot.
+  float servoOut_[6] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
+  float servoApplied_[6] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
+  bool servoDriven_[6] = {false, false, false, false, false, false};
+  float servoSlewPerSec_ = SERVO_SLEW_PER_SEC;
+  uint32_t lastServoRampMs_ = 0;
   bool lightFront_ = false;
   bool lightRear_ = false;
   bool lightBeacon_ = false;

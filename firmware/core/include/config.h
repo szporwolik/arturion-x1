@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.10"
+#define FW_VERSION "0.4.11"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -123,6 +123,21 @@
 #define SERVO_MIN_US 1000
 #define SERVO_CENTER_US 1500
 #define SERVO_MAX_US 2000
+// A pulse write is a step: the joint is told to be somewhere else in one frame and
+// pulls whatever current closing that error needs. Two joints stepping together is
+// what lifts the ARM rail towards its trip, so every channel is walked to its
+// target at this rate instead. Normalized units per second, and the budget is per
+// channel - two joints may travel at the full rate at the same time, they do not
+// take turns. 2.0/s is a full 1000-2000 us sweep in half a second, near what these
+// servos can do unloaded, so the ramp stays out of the way of the operator.
+#define SERVO_SLEW_PER_SEC 2.0f
+// How often the ramp is allowed to write. A joint sees a new pulse every 20 ms at
+// 50 Hz anyway, and six I2C transfers cost ~3 ms, so a finer tick would only spend
+// bus time the servos cannot use.
+#define SERVO_RAMP_MS 20UL
+// One PCA count is 4.88 us at 50 Hz: a smaller change is not a different pulse,
+// and writing it would be a transfer that moves nothing.
+#define SERVO_WRITE_EPSILON 0.005f
 #define MPU6050_ADDR 0x68
 
 // Power sampling ------------------------------------------------------------
