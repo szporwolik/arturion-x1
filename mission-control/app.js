@@ -1494,7 +1494,11 @@ function usageText(value) {
 }
 
 function applyTelemetry(tm, lateBy = 0) {
-  const first = state.telemetry === null;
+  // A frame that arrives on a link that was down is a reconnection, and it is the
+  // one moment the panel must not trust its own numbers: the arm has been sitting
+  // where the rover left it, so the rover's targets are read back and adopted
+  // instead of the panel snapping the joints to whatever it remembered.
+  const first = state.telemetry === null || state.status !== 'online';
   if (state.status !== 'online') {
     // The first frame is what makes a link: until it arrives the numbers on
     // screen are the panel's own, and the toast says so.
@@ -1511,9 +1515,11 @@ function applyTelemetry(tm, lateBy = 0) {
   state.lights = tm.lights || state.lights;
 
   if (first && Array.isArray(tm.servos) && tm.servos.length === SERVO_COUNT) {
-    // Adopt the rover's positions once so a reload does not reset the arm.
+    // Adopt the rover's positions on every (re)connect, so neither a reload nor a
+    // dropped link resets the arm to the panel's own idea of where it is.
     state.servos = tm.servos.map((v) => clamp(Number(v) || 0, 0, 1));
     state.servoSent = state.servos.slice();
+    armTouched.fill(false);
     syncSliders();
   }
 
