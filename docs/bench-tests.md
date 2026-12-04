@@ -158,6 +158,26 @@ rim per wheel is not enough for two wheels. That is consistent with the 2:1–4:
 external reduction already in the design notes, and the lever-and-scale session
 should settle it with a torque figure.
 
+### 03:20, the same bottle on the ground, string on the hub
+
+Last run of the night: the string moved to the hub (r = 27.5 mm, so 315 g asks for
+only 0.087 N·m) and the bottle put on the floor, ramp 0.05 → 0.75 at 1 %/s.
+
+| duty | 0.10 | 0.20 | 0.30 | 0.40 | 0.50 | 0.60 | 0.65 | 0.70 | 0.75 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| current | 15 mA | 17 | 31 | 43 | 52 | 59 | 78 | 142 | **314** (peak 410) |
+
+Free-running currents up to 0.60 duty (10–59 mA) mean the wheel was winding in
+slack for the first minute — on a 27.5 mm hub one turn takes only 173 mm of
+string — and the load only became taut at about 0.65. From there the motor
+stalled: 314 mA at 0.75 with 379–387 mA held steady for two seconds and the rail
+at 5112–5128 mV, nothing tripping.
+
+So this run says nothing about torque either, and it says why: **the string must
+be taut before the ramp starts**, otherwise the first half of the ramp measures a
+free wheel. The number it did add: the drive holds 0.39 A at 0.75 duty without
+complaint, which is still five times below the INA219 trip.
+
 ## What these numbers do not say
 
 - No load was on the wheels, so nothing here is torque, efficiency or vehicle
