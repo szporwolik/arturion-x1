@@ -158,6 +158,37 @@ rim per wheel is not enough for two wheels. That is consistent with the 2:1–4:
 external reduction already in the design notes, and the lever-and-scale session
 should settle it with a torque figure.
 
+### 03:22, taut string on the hub — the bottle lifts
+
+Same bottle, same hub (r = 27.5 mm, 0.085 N·m for 315 g), string pulled taut
+before the ramp, 0.05 → 0.75 at 1 %/s. This is the run that answers the question:
+
+| duty | 0.10 | 0.20 | 0.30 | 0.40 | 0.50 | 0.60 | 0.65 | 0.70 | 0.75 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| current | 15 mA | 24 | 33 | 41 | 51 | 60 | 166¹ | 325¹ | 227 → 53¹ |
+
+¹ the bottle rose as soon as the ramp started and jammed at the top of its travel
+at about 0.65 duty: 325 mA of stall, the string tight around the hub, then free
+again (53 mA) once the load came off. The operator watched it happen.
+
+So the currents at 0.10–0.60 (15–60 mA, barely above the free-running 13–39 mA)
+are a motor **turning under load**, not stalled. Combine that with the rim runs
+and the motor is bracketed:
+
+| load | shaft torque | result |
+|---|---:|---|
+| 315 g on the hub (r 27.5 mm) | 0.085 N·m | **lifts**, current stays near free-running |
+| 315 g on the rim (r 62.5 mm) | 0.193 N·m | never turns, straight-line stall current |
+| 575 g on the rim (r 62.5 mm) | 0.353 N·m | never turns, straight-line stall current |
+
+This motor at ~5 V therefore delivers **more than 0.085 N·m and less than
+0.19 N·m** from rest. That is a bound, not a curve, and it needs the lever and the
+kitchen scale to become a number — but it is enough to size the drive: on Ø125 mm
+wheels it means 1.4–3.1 N of force per wheel, 2.7–6.2 N for the pair, against
+~0.4–1 N of rolling resistance for a 2 kg rover on a smooth floor and ~2 N per
+10 % of slope. Flat floor yes, hill no — which is exactly what the 2:1–4:1
+external reduction in the design notes is for.
+
 ### 03:20, the same bottle on the ground, string on the hub
 
 Last run of the night: the string moved to the hub (r = 27.5 mm, so 315 g asks for
