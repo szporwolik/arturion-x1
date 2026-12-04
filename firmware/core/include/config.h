@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.22"
+#define FW_VERSION "0.4.23"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -178,7 +178,7 @@
 // round, so it is the one channel that has to be mirrored. An earlier calibration
 // put this flag on channel 1, believing 1 was the base - which left the base
 // unmirrored and inverted the shoulder that the operator actually drives as PWM 1.
-#define SERVO_INVERT_0 0
+#define SERVO_INVERT_0 1
 #define SERVO_INVERT_1 0
 #define SERVO_INVERT_2 0
 #define SERVO_INVERT_3 0
