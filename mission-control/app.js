@@ -2333,7 +2333,9 @@ function pollPad() {
     const lx = applyDeadzone(axisValue(pad, map.axes.steer), map.deadzone);
     const ly = applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
     if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, lx * JOINT_RATE * dt);
-    if (Math.abs(ly) > 0) adjustServo(SERVO_SHOULDER, ly * JOINT_RATE * dt);
+    // The stick reports negative when pushed forward, and channel 1 no longer carries
+    // an inversion of its own, so the sign lives here: forward raises the arm.
+    if (Math.abs(ly) > 0) adjustServo(SERVO_SHOULDER, -ly * JOINT_RATE * dt);
     if (Math.abs(rx) > 0) adjustServo(SERVO_ELBOW, rx * JOINT_RATE * dt);
     const d = dpad(pad);
     if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
