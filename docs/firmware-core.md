@@ -901,9 +901,13 @@ drives, the parent wants to watch. Exactly one panel holds the sticks:
 
 - Boot state is disarmed with the driver in standby.
 - `drive` commands older than 300 ms release the drive (`command timeout`): the
-  wheels stop and the bridge goes to standby, but nothing latches, because a gap
-  in the stream is a Wi-Fi problem and not a decision by the operator. Holding
-  the deadman again arms it.
+  duty is cut and the bridge brakes, but nothing latches, because a gap in the
+  stream is a Wi-Fi problem and not a decision by the operator. Holding the
+  deadman again arms it.
+- Releasing the deadman brakes the rover where it is instead of letting it coast:
+  the wheels must be stopped by the time the operator's thumb is off the button,
+  which is what "I am not controlling it any more" has to mean for a machine that
+  drives itself into a fence otherwise.
 - Losing the control client while armed stops the drive, and so does a control
   hand-over: the newest panel takes the sticks, and the previous one's "hold the
   deadman" no longer means anything.
@@ -1210,9 +1214,9 @@ measured 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
 
 | Mode | STBY | AIN1/AIN2 | Outputs | When |
 |---|---|---|---|---|
-| `standby` | LOW | low | high-Z, logic reset | after boot, disarm, fault, emergency stop |
+| `standby` | LOW | low | high-Z, logic reset | after boot |
 | `coast` | HIGH | low/low | high-Z, wheels free | bench work, pushing the rover by hand |
-| `brake` | HIGH | high/high | windings shorted (short brake) | holding still on a slope, brake test |
+| `brake` | HIGH | high/high | windings shorted (short brake) | deadman released, stop, fault, control hand-over |
 | `run` | HIGH | direction | driven | armed |
 
 - **Differential mix**: `left = throttle + steering`, `right = throttle −

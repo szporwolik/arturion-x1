@@ -240,6 +240,7 @@ const state = {
   mapping: loadMapping(),
   capture: null,
   deadman: { pad: false, key: false, pointer: false },
+  disarmTimer: null,
   padStick: { t: 0, s: 0 },
   healthOk: true,
   padVector: { t: 0, s: 0 },
@@ -399,6 +400,19 @@ let reconnectAttempt = 0;
 let reconnectSlow = false;   // settled into the slow retry beat
 let hostFellBack = false;    // already tried the address this page was loaded from
 let linkCheck = null;        // silent-socket watchdog
+
+// A rover on DHCP gets a new address whenever its lease changes (2026-12-03:
+// 192.168.1.50 saved, answering at arturion-x1.local; 2026-12-04: arturion-x1.local). The name it
+// advertises over mDNS survives that, so a saved IP that has never answered on
+// this page falls back to it instead of sitting on a dead address.
+const MDNS_NAME = 'arturion-x1.local';
+const MDNS_RETRY_MS = 45000;
+let sessionOnline = false;   // a telemetry frame arrived on the current host
+let mdnsTriedMs = 0;
+
+function isRawIp(host) {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(host || '');
+}
 
 function wsUrlFor(host) {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -593,6 +607,9 @@ function connect(host) {
 
   state.status = 'connecting';
   state.claimed = false;
+  // A fresh address starts unproven: until a telemetry frame arrives the panel
+  // cannot tell a rover from a dead lease.
+  sessionOnline = false;
   // The silence watchdog measures from here, not from the last frame: a fresh
   // socket gets its six seconds to prove itself before it is torn down again.
   state.lastTelemetryMs = Date.now();
@@ -668,6 +685,14 @@ function connect(host) {
         hostFellBack = true;
         log(t('log.hostFallback', { saved: state.host, host: own }), 'warn');
         connect(own);
+        return;
+      }
+      // Nothing ever answered on this address: it is a stale lease, not a link
+      // that dropped. Ask the name instead of the number.
+      if (!sessionOnline && isRawIp(state.host) && Date.now() - mdnsTriedMs > MDNS_RETRY_MS) {
+        mdnsTriedMs = Date.now();
+        log(t('log.hostFallbackMdns', { saved: state.host, host: MDNS_NAME }), 'warn');
+        connect(MDNS_NAME);
         return;
       }
       scheduleReconnect();
@@ -1156,6 +1181,7 @@ function handleMessage(raw) {
       // How late this frame is has to be measured before the stamp moves.
       const lateBy = state.lastTelemetryMs ? Date.now() - state.lastTelemetryMs : 0;
       state.lastTelemetryMs = Date.now();
+      sessionOnline = true;
       applyTelemetry(msg, lateBy);
       break;
     }
@@ -2065,7 +2091,7 @@ function setDeadman(source, held) {
     else log(t('log.simArmed'), 'warn');
     state.armed = true;
   } else {
-    if (state.status === 'online') send({ type: 'arm', armed: false });
+    if (state.status === 'online') sendDisarm();
     state.armed = false;
     state.padVector = { t: 0, s: 0 };
     state.input = { t: 0, s: 0, source: 'none' };
@@ -2073,6 +2099,22 @@ function setDeadman(source, held) {
     renderDuty(0, 0);
   }
   renderAll();
+}
+
+// A release that never arrives leaves the rover armed and rolling, so the disarm
+// is repeated: the frame is idempotent and cheap, and the alternative is a rover
+// that keeps going after the operator's thumb came off the button.
+function sendDisarm() {
+  send({ type: 'arm', armed: false });
+  clearTimeout(state.disarmTimer);
+  let repeats = 2;
+  const again = () => {
+    if (repeats-- <= 0) return;
+    if (state.armed || activeDeadman()) return;   // the operator grabbed it back
+    send({ type: 'arm', armed: false });
+    state.disarmTimer = setTimeout(again, 70);
+  };
+  state.disarmTimer = setTimeout(again, 70);
 }
 
 /* --------------------------------------------------------------- input state */
