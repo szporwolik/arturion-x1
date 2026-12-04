@@ -1,0 +1,13 @@
+{
+  "name": "arturion-x1-bench",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Bench harnesses for the ARTURION-X1 drive: a cyclic drive test and a duty sweep for the dynamometer.",
+  "scripts": {
+    "drive": "node drive-test.js --minutes=20",
+    "sweep": "node duty-sweep.js --side=both --from=0.05 --to=1 --step=0.05 --hold=5"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

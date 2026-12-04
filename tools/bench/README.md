@@ -1,0 +1,72 @@
+# Bench harnesses for the drive
+
+Two Node.js scripts that talk to the rover's WebSocket on port 81, hold the
+deadman the way the panel does, and record what the rover reports. They are for
+the bench: on blocks, upside down, or on the dynamometer — never for driving.
+
+```powershell
+cd tools\bench
+npm install          # one dependency: ws
+node drive-test.js --minutes=20
+node duty-sweep.js --side=both --from=0.05 --to=1 --step=0.05 --hold=5
+```
+
+## What the rover expects from any client
+
+- `{"type":"claim","name":"…"}` — the newest panel takes the sticks.
+- `{"type":"clear"}` — drops a latched fault.
+- `{"type":"arm","armed":true}` — arms **only** with no latched fault and all
+  three INA219 answering.
+- `{"type":"drive","t":-1…1,"s":-1…1,"seq":n}` at least every 300 ms while armed.
+  Stop sending and the rover stops the wheels and releases the drive within a
+  third of a second — the deadman. Nothing latches, so holding the deadman again
+  is all it takes to go on; every phase here sends drive frames at 25 Hz and
+  disarms *before* the frames stop.
+- `{"type":"arm","armed":false}` — disarms.
+
+`left = t + s`, `right = t − s`, both scaled by the same factor when the pair
+leaves −1…1. So `--side=left` is `t=duty/2, s=−duty/2`.
+
+## drive-test.js
+
+Cycles through every direction — forward 30/60/90 %, reverse 30/60 %, spin left
+and right, both arcs (one wheel at a time), creep at 5/10/20 % and a coast — with
+arm/disarm between phases, then once per run exercises the stop latch and the
+deadman. Prints one line per phase and a summary, and writes `report.json`
+(`%TEMP%\bench\report.json` on Windows).
+
+Each line is `phase  commanded  measured duty / wanted  mean mA (max)  mV`:
+the measured duty is the mean of the rover's own `left`/`right` over the settled
+half of the phase, so the soft start and the slew limit are not counted as error.
+
+Flags worth reading:
+
+- `NEVER ARMED` — the arm was refused; the log says why (`fault latched, clear
+  first`, `power monitors missing`, `not the control owner`).
+- `duty off by x` — the settled duty differs from the command by more than 0.06.
+- `FAULT in n frames` — a latched fault during the phase; the wheels were stopped
+  by the rover, not by the harness.
+
+## duty-sweep.js
+
+Holds one duty at a time (default 5 % steps, 5 s each, 1.2 s to settle) so a
+person can read force, speed or temperature off a dynamometer, and writes every
+telemetry frame to CSV:
+
+| column | meaning |
+|---|---|
+| `at`, `ms`, `uptime` | wall clock, rover milliseconds, rover seconds since boot |
+| `phase`, `done` | which step this frame belongs to; `done=1` is the settled hold, `done=0` the ramps |
+| `commanded`, `side` | the duty asked for and which wheel |
+| `left`, `right` | the rover's own duty |
+| `armed`, `fault` | state, and the reason if it latched |
+| `mv`, `ma`, `mw` | drive-rail voltage and current from INA219 0x41 (blank on the frames that carry no power sample) |
+| `driveMax`, `temp`, `rssi`, `heap` | bridge limit, die temperature, signal, free heap |
+
+Average the `done=1` rows of each phase, ignoring the blank power cells, to get
+the steady state; join them with the numbers read off the rig.
+
+## Results so far
+
+See [docs/bench-tests.md](../../docs/bench-tests.md) for the run of 2026-12-04:
+29 cycles, 319 phases, currents, voltages, thermal and link behaviour.
