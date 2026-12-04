@@ -1,0 +1,16 @@
+{
+  "configurations": [
+    {
+      "name": "ARTURION core (ESP32)",
+      "compileCommands": "${workspaceFolder}/firmware/core/compile_commands.json",
+      "includePath": [
+        "${workspaceFolder}/firmware/core/src",
+        "${workspaceFolder}/firmware/core/include"
+      ],
+      "cStandard": "c11",
+      "cppStandard": "c++17",
+      "intelliSenseMode": "windows-gcc-x86"
+    }
+  ],
+  "version": 4
+}

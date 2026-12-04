@@ -2289,21 +2289,23 @@ function pollPad() {
   const ry = applyDeadzone(axisValue(pad, map.axes.tilt) * (map.invert.tilt ? -1 : 1), map.deadzone);
 
   if (armMode) {
-    // Both sticks drive the arm: left X base, left Y shoulder, right X elbow,
-    // right Y gripper. LT/RT stay as fine gripper control, the D-pad as a
-    // second base axis.
+    // Both sticks drive the arm, one joint per axis and nothing doubled:
+    // left X base, left Y shoulder, right X elbow. The right stick's vertical axis
+    // is left free - the gripper lives on the triggers, RT closes and LT opens, so a
+    // hand can hold the jaw while the other stick keeps aiming. The D-pad stays as a
+    // second base axis for fine work.
     const lx = applyDeadzone(axisValue(pad, map.axes.steer), map.deadzone);
     const ly = applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
     if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, lx * JOINT_RATE * dt);
     if (Math.abs(ly) > 0) adjustServo(SERVO_SHOULDER, -ly * JOINT_RATE * dt);
     if (Math.abs(rx) > 0) adjustServo(SERVO_ELBOW, rx * JOINT_RATE * dt);
-    if (Math.abs(ry) > 0) adjustServo(SERVO_GRIPPER, -ry * GRIPPER_RATE * dt);
     const d = dpad(pad);
     if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
     if (d.right) adjustServo(SERVO_BASE, JOINT_RATE * dt);
+    // RT closes, LT opens: separate rates so the jaw can be squeezed slowly.
     const { lt, rt } = triggers(pad);
-    const grip = rt - lt;
-    if (Math.abs(grip) > 0.05) adjustServo(SERVO_GRIPPER, grip * GRIPPER_RATE * dt);
+    if (Math.abs(rt) > 0.05) adjustServo(SERVO_GRIPPER, rt * GRIPPER_RATE * dt);
+    if (Math.abs(lt) > 0.05) adjustServo(SERVO_GRIPPER, -lt * GRIPPER_RATE * dt);
     return;
   }
 
