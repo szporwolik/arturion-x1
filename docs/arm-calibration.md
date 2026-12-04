@@ -48,9 +48,20 @@ floor was 500 us (raised to 200) and the hard ceiling was 2500 us (raised to 270
 `servo` command beyond either was clamped and the console reported the clamped value,
 so the joint looked like it had stopped.
 
-The base is inverted relative to the other two (`SERVO_INVERT_1`), because it is
+The base is inverted relative to the other two (`SERVO_INVERT_0`), because it is
 mounted the other way round. Inverting in firmware is the right fix: moving the horn a
 tooth along the spline would shift the zero as well.
+
+Correction (2026-12-04, after the operator drove it): this flag was first written on
+channel 1, because an early reading of the photographs had channel 1 turning the whole
+machine and channel 0 raising the arm. The operator, who has the arm in front of him,
+says the opposite - PWM 0 is the base and PWM 1 the shoulder - and the symptoms agreed
+with him: the shoulder moved against the stick, the base moved against the D-pad, and
+the panel's side view ran opposite to the real arm because it drew the commanded unit
+while the firmware mirrored it. So the flag moved to `SERVO_INVERT_0`, channel 1 lost
+it, and `SERVO_INVERTED` in `mission-control/app.js` mirrors the table for the
+drawings. If a future measurement proves the channel roles were right the first time,
+these three places have to change together.
 
 ## What the arm current can and cannot say
 

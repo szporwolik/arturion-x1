@@ -28,6 +28,17 @@ const SERVO_GRIPPER = 3;
 const SERVO_PAN = 4;
 const SERVO_TILT = 5;
 
+// Mirrors SERVO_INVERT_* in firmware/core/include/config.h. Telemetry and the
+// joint state carry the unit that was commanded, while the firmware mirrors any
+// channel flagged here before it becomes a pulse - so every drawing has to mirror
+// it too, or the picture moves one way while the arm moves the other.
+const SERVO_INVERTED = [1, 0, 0, 0, 0, 0];
+
+function servoUnit(id) {
+  const unit = state.servos[id];
+  return SERVO_INVERTED[id] ? 1 - unit : unit;
+}
+
 const JOINT_RATE = 0.55;      // units per second for arm joints
 const CAMERA_RATE = 0.7;      // units per second for camera pan/tilt
 const GRIPPER_RATE = 0.9;     // units per second for the gripper
@@ -1976,9 +1987,9 @@ function sonarCone(reach) {
 const ARM_SIDE = { x: 128, y: 56, upper: 40, fore: 30 };
 
 function renderArmSide() {
-  const shoulder = state.servos[SERVO_SHOULDER];
-  const elbow = state.servos[SERVO_ELBOW];
-  const grip = state.servos[SERVO_GRIPPER];
+  const shoulder = servoUnit(SERVO_SHOULDER);
+  const elbow = servoUnit(SERVO_ELBOW);
+  const grip = servoUnit(SERVO_GRIPPER);
 
   // Angles are measured from "straight up" and grow clockwise, matching the
   // step() helper used by the top view: 90 deg points to the right. The
@@ -2034,10 +2045,10 @@ function renderRover() {
   els.cameraMarker.setAttribute('transform', `rotate(${panDeg.toFixed(1)} 160 218)`);
   if (els.hudCam) els.hudCam.textContent = cameraPoseText();
 
-  const base = state.servos[SERVO_BASE];
-  const shoulder = state.servos[SERVO_SHOULDER];
-  const elbow = state.servos[SERVO_ELBOW];
-  const grip = state.servos[SERVO_GRIPPER];
+  const base = servoUnit(SERVO_BASE);
+  const shoulder = servoUnit(SERVO_SHOULDER);
+  const elbow = servoUnit(SERVO_ELBOW);
+  const grip = servoUnit(SERVO_GRIPPER);
 
   // Seen from above the arm is a plan projection: only the base servo swings
   // it sideways, while the shoulder and elbow merely shorten the outline (a
@@ -2321,12 +2332,12 @@ function pollPad() {
     // twice (once here, once by SERVO_INVERT_1) and came out moving the wrong way.
     const lx = applyDeadzone(axisValue(pad, map.axes.steer), map.deadzone);
     const ly = applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
-    if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, -lx * JOINT_RATE * dt);
+    if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, lx * JOINT_RATE * dt);
     if (Math.abs(ly) > 0) adjustServo(SERVO_SHOULDER, ly * JOINT_RATE * dt);
     if (Math.abs(rx) > 0) adjustServo(SERVO_ELBOW, rx * JOINT_RATE * dt);
     const d = dpad(pad);
-    if (d.left) adjustServo(SERVO_BASE, JOINT_RATE * dt);
-    if (d.right) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
+    if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
+    if (d.right) adjustServo(SERVO_BASE, JOINT_RATE * dt);
     // RT closes, LT opens: separate rates so the jaw can be squeezed slowly.
     const { lt, rt } = triggers(pad);
     if (Math.abs(rt) > 0.05) adjustServo(SERVO_GRIPPER, rt * GRIPPER_RATE * dt);

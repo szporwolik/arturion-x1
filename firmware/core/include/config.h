@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.19"
+#define FW_VERSION "0.4.20"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -165,8 +165,12 @@
 // rather than moving the horn a tooth along the spline, which would shift the zero as
 // well. Raw pulse commands (`servo <id> <us>` in the bench console, the sweeps) are
 // deliberately NOT mirrored: finding the calibration is their job.
-#define SERVO_INVERT_0 0
-#define SERVO_INVERT_1 1
+// Direction of travel, not of the mechanism: the base is mounted the other way
+// round, so it is the one channel that has to be mirrored. An earlier calibration
+// put this flag on channel 1, believing 1 was the base - which left the base
+// unmirrored and inverted the shoulder that the operator actually drives as PWM 1.
+#define SERVO_INVERT_0 1
+#define SERVO_INVERT_1 0
 #define SERVO_INVERT_2 0
 #define SERVO_INVERT_3 0
 #define SERVO_INVERT_4 0
