@@ -2319,6 +2319,7 @@ function pollPad() {
 
 function adjustServo(id, delta) {
   if (!Number.isFinite(delta) || delta === 0) return;
+  if (armHoldActive && id < ARM_SERVO_COUNT) armTouched[id] = true;
   setServo(id, clamp(state.servos[id] + delta, 0, 1));
 }
 
@@ -5835,12 +5836,19 @@ const ARM_SERVO_COUNT = 4;
 const SERVO_HOLD_MS = 40;
 let armHoldActive = false;
 let lastServoHoldMs = 0;
+// Which joints the operator has actually asked for since the arm button went down.
+// A joint that was released has sagged, and the rover still remembers the target it
+// held before letting go - so waking every channel at once would snap the whole arm
+// back to positions nobody is asking for. Only the axis being worked is energised.
+let armTouched = [false, false, false, false];
 
 function sendServoHold(on) {
   armHoldActive = on;
   for (let id = 0; id < ARM_SERVO_COUNT; id += 1) {
+    if (on && !armTouched[id]) continue;
     send({ type: 'servo', id, value: Number(state.servos[id].toFixed(3)), hold: on });
   }
+  if (!on) armTouched = [false, false, false, false];
   lastServoHoldMs = performance.now();
 }
 
