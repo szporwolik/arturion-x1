@@ -45,7 +45,7 @@ const GRIPPER_RATE = 0.9;     // units per second for the gripper
 const SERVO_SEND_MS = 60;
 const SERVO_EPSILON = 0.004;
 
-const MAPPING_VERSION = 3;
+const MAPPING_VERSION = 4;
 
 const DEFAULT_MAPPING = {
   version: MAPPING_VERSION,
@@ -203,6 +203,15 @@ function autoHost() {
 function loadMappingFrom(raw) {
   mappingMigrated = false;
   if (!raw || typeof raw !== 'object') return JSON.parse(JSON.stringify(DEFAULT_MAPPING));
+  // Axis binding v4, dictated by the operator with the pad in his hands on
+  // 2026-12-05: axis 0 base left/right, axis 1 elbow, axis 2 unused, axis 3 bark.
+  // An older profile cannot be trusted to mean the same thing, so it is replaced
+  // whole rather than merged - a stale axis is exactly what made the right stick
+  // look like two elbows.
+  if (raw.version !== MAPPING_VERSION) {
+    mappingMigrated = true;
+    return JSON.parse(JSON.stringify(DEFAULT_MAPPING));
+  }
 
   let buttons = { ...DEFAULT_MAPPING.buttons, ...(raw.buttons || {}) };
   // A stored mapping that still carries a factory set is upgraded to the current
@@ -2337,13 +2346,13 @@ function pollPad() {
     // The panel used to bake extra minus signs in here, so the shoulder was inverted
     // twice (once here, once by SERVO_INVERT_1) and came out moving the wrong way.
     const lx = applyDeadzone(axisValue(pad, map.axes.steer), map.deadzone);
-    if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, -lx * JOINT_RATE * dt);
-    // Right stick carries both joints that a hand actually aims with: up/down is the
-    // shoulder (bark), left/right the elbow. The shoulder used to sit on the left
-    // stick's vertical axis, so the right stick looked like a second elbow with no
-    // bark on it at all.
+    const ly = applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
+    if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, lx * JOINT_RATE * dt);
+    // The operator's own axis map, dictated with the pad in his hands on 2026-12-05:
+    // 0 base left/right, 1 elbow, 2 unused, 3 bark. Axis 2 is deliberately not read -
+    // leaving a spare axis bound to a joint is what made one joint appear twice.
+    if (Math.abs(ly) > 0) adjustServo(SERVO_ELBOW, ly * JOINT_RATE * dt);
     if (Math.abs(ry) > 0) adjustServo(SERVO_SHOULDER, ry * JOINT_RATE * dt);
-    if (Math.abs(rx) > 0) adjustServo(SERVO_ELBOW, rx * JOINT_RATE * dt);
     const d = dpad(pad);
     if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
     if (d.right) adjustServo(SERVO_BASE, JOINT_RATE * dt);
