@@ -223,10 +223,29 @@ which of the two answered), and the rule is the one to follow for the next senso
 the young engineer plugs in: probe at boot, publish `present: false` when the
 probe fails, and let the panel hide the card.
 
+### PCA9685 jumpers and power
+
+| what | how | why |
+|---|---|---|
+| `VCC` / `V+` jumper (2- or 3-pin, next to the screw terminal) | **remove it** | fitted, it ties the servo rail to the logic rail, so six servos would run from the ESP32's 3.3 V regulator. With it off, `V+` comes only from the screw terminal |
+| address jumpers `A0…A5` | all open → **0x40** | matches `PCA9685_ADDR 0x40`. `0x41`, `0x44` and `0x45` belong to the three INA219 |
+| `OE` | **to GND** | active low, floating is undefined. Nothing drives it yet, so a wire to GND is the honest state; a GPIO can take it later for a hardware servo disable |
+| `VCC` pin | **3.3 V** from the ESP32 | logic supply and the board's I²C pull-ups, so the whole bus stays 3.3 V |
+| `V+` screw terminal | **not used** for the arm and camera | one rail on the board cannot be two monitored branches. Feed each servo's `+` from its own branch (arm behind INA219 0x44, camera behind 0x45), take `GND` from that branch, and let only the signal come from the PCA9685 |
+
+The last row is what keeps the two current monitors meaningful: with every servo
+on the board's own `V+`, the arm and camera rails would measure their sum. Common
+ground is still one node — servo `–` goes to its branch ground, and all branch
+grounds meet at the distribution star.
+
+Clones differ in header order (`GND OE SCL SDA VCC V+` is the common one), so
+read the silkscreen before powering: swapping `VCC` and `V+` puts the servo supply
+on the logic pin. Outputs are 3.3 V logic; a servo that ignores commands but
+twitches when touched is usually a signal-level or ground problem, not the PCA.
+
 ### PCA9685 channel map
 
 50 Hz, 12-bit; lighting uses full-on/full-off states.
-
 | Channel | Function | Channel | Function |
 |---|---|---|---|
 | 0 | arm base | 8 | ULN2803 B3 — camera light |
