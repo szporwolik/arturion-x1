@@ -325,7 +325,7 @@ arturion-x1/
 │   ├── electronics/    # BOM, pinout and wiring notes
 │   └── schematics/
 ├── mechanical/
-│   ├── openscad/        # Parametric source models
+│   ├── openscad/        # Parametric source models (drive-assembly-v4.7.scad)
 │   ├── stl/
 │   └── 3mf/
 ├── docs/               # Architecture and build documentation
@@ -336,7 +336,9 @@ arturion-x1/
 
 The directory layout is in place. The core firmware, the camera and the mission
 control panel contain code; the mechanical and hardware folders hold notes and
-models only.
+models only. The drive is modelled in one parametric OpenSCAD file — see
+[mechanical/README.md](mechanical/README.md) for the parts, the parameters that
+have to be measured on the real hardware, and how to export them.
 
 ## Mission control and core firmware
 
