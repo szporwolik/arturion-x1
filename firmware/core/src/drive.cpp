@@ -127,6 +127,15 @@ void Drive::stop() {
   left_.target = right_.target = 0.0f;
 }
 
+void Drive::cut() {
+  left_.duty = right_.duty = 0.0f;
+  left_.waitingAtZero = right_.waitingAtZero = false;
+  leftRaw_ = rightRaw_ = 0;
+  applyOutputs();
+}
+
+void Drive::brake() { setMode(DriveMode::Brake); }
+
 void Drive::emergencyStop() {
   left_ = Side();
   right_ = Side();

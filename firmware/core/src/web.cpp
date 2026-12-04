@@ -119,9 +119,12 @@ void WebController::loop() {
     if (stalled) {
       // The loop was blocked, not the panel: the motors stop because nobody is
       // being heard, but a fault would be a lie and would need clearing by hand.
+      // Cut instead of ramping down — while the loop was stuck nobody was
+      // watching the rover, so the shortest stop wins.
       throttle_ = 0.0f;
       steer_ = 0.0f;
       drive_.setTargets(0.0f, 0.0f);
+      drive_.cut();
       lastDriveMs_ = millis();
       loopStalls_ += 1;
       Serial.printf("[ctrl] loop stall %lu ms, drive zeroed\n",
@@ -152,6 +155,7 @@ void WebController::loop() {
     } else if (millis() - lastDriveMs_ > COMMAND_TIMEOUT_MS) {
       testLeft_ = testRight_ = 0.0f;
       drive_.setTargets(0.0f, 0.0f);
+      drive_.cut();
       if (stalled) lastDriveMs_ = millis();   // a blocked loop is not a release
     }
   }
@@ -239,7 +243,10 @@ void WebController::stopAll(const char* reason) {
   throttle_ = 0.0f;
   steer_ = 0.0f;
   drive_.stop();
-  drive_.enable(false);
+  // Brake, not standby: standby lets the wheels coast, and a rover that keeps
+  // rolling after a stop is a rover nobody is controlling.
+  drive_.brake();
+  drive_.cut();
   Serial.printf("[ctrl] STOP: %s\n", reason);
 
   JsonDocument doc;
@@ -267,7 +274,10 @@ void WebController::releaseDrive(const char* reason) {
   throttle_ = 0.0f;
   steer_ = 0.0f;
   drive_.stop();
-  drive_.enable(false);
+  // The deadman is the operator's hand: letting go must stop the rover where it
+  // is, not hand it to its own momentum.
+  drive_.brake();
+  drive_.cut();
   Serial.printf("[ctrl] drive released: %s\n", reason);
 
   JsonDocument doc;
@@ -672,7 +682,8 @@ void WebController::handleTestArm(uint8_t client, JsonVariantConst doc) {
   if (armed_) {
     armed_ = false;
     drive_.stop();
-    drive_.enable(false);
+    drive_.brake();
+    drive_.cut();
   }
   float max = doc["max"] | testMax_;
   if (!(max > 0.0f)) max = TEST_MAX_PWM_DEFAULT;
@@ -715,7 +726,8 @@ void WebController::stopTest(const char* reason) {
   testArmed_ = false;
   testLeft_ = testRight_ = 0.0f;
   drive_.stop();
-  drive_.enable(false);
+  drive_.brake();
+  drive_.cut();
   Serial.printf("[test] %s\n", reason);
   if (!was) return;
   JsonDocument doc;
@@ -937,7 +949,11 @@ void WebController::handleCommand(uint8_t client, const char* type,
     } else {
       armed_ = false;
       drive_.stop();
-      drive_.enable(false);
+      // Releasing the deadman brakes instead of coasting: the rover has to be
+      // standing still by the time the operator's thumb is off the button, not
+      // halfway down the garden.
+      drive_.brake();
+      drive_.cut();
       throttle_ = steer_ = 0.0f;
       Serial.println("[ctrl] disarmed");
     }

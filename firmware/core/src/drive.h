@@ -30,6 +30,16 @@ class Drive {
   // Zero the targets; the ramp brings the duty down.
   void stop();
 
+  // Zero the duty this instant, keeping the current mode. Used where the ramp
+  // must not be part of the answer: a stalled loop, or a release that has to be
+  // a stop and not a glide.
+  void cut();
+
+  // Short the windings (STBY high, both inputs high) so the rover stops where it
+  // is instead of rolling on. This is what a released deadman and a stop ask for;
+  // standby would let the wheels coast and the rover keep moving.
+  void brake();
+
   // Zero now, inputs low, back to standby. Used for faults and emergencies.
   void emergencyStop();
 
