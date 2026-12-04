@@ -961,10 +961,19 @@ servo command is refused with servo driver missing instead of being swallowed.
 - Telemetry carries servo: {present, minUs, maxUs} and /api/status the same,
   so a rover without the driver looks normal and a rover with it can be told apart.
 
-Verified on the board 2026-12-04: servo.present: true, all writes accepted, and
-four servos on channels 0-3 answered ck. The arm rail behind INA219 0x44 read
-5000 mV and **0 mA** throughout, which says those servos are not fed through that
-monitor — the branch is wired but unused.
+Verified on the board 2026-12-04: `servo.present: true`, and the readback is the
+proof that matters — commanding id 0 to 0.50 / 0.25 / 0.75 made the chip report
+1499 / 1250 / 1748 us, and commanding ids 1 and 2 to 0.75 moved exactly channels 1
+and 2 to 1748 us while 0 and 3 stayed at 1499. The arm rail behind INA219 0x44 then
+read **10–11 mA** with the joints holding and **130 mA** while four of them moved,
+against a 2500 mA trip: the monitor sees the servos, which is the point of that branch.
+
+Two things cost an hour and are worth remembering. On this board the servo rows are
+fed from the header's V+ pin, **not** from the screw terminal — a terminal with 5 V
+on it and dead rows looks exactly like a broken driver, and neither the register write
+nor `OE` (measured 0 V, outputs enabled) was at fault. And a telemetry frame that
+carries no `servo` object leaves the reader looking at the previous readback: the
+display lags, the chip does not.
 
 ## Why the link dies when nobody is driving it
 
