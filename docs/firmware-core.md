@@ -927,11 +927,45 @@ drives, the parent wants to watch. Exactly one panel holds the sticks:
   own, which covers the case where the panel lost the release event rather than
   the whole link.
 
+## Why the link dies when nobody is driving it
+
+The access point's own log answers the question that no amount of measuring from
+the laptop could: on 2026-12-04 the router wrote
+
+    wlceventd_proc_event(494): eth5: Deauth_ind <rover-mac>, status: 0,
+      reason: Disassociated due to inactivity (4), rssi:0
+
+at 03:51:31, and the same board only re-associated at **04:02:01** — ten and a
+half minutes later, which is exactly WIFI_IDLE_REJOIN_MS. The sequence is:
+the AP stops hearing frames from the rover, its inactivity timer expires, it
+deauthenticates the station; the ESP32 driver keeps reporting WL_CONNECTED
+because it never saw the deauth frame (the same zombie seen on 2026-12-03); the
+rover goes on sending into a link that is gone, and only the ten-minute fallback
+brings it back. Every symptom followed from that: 0.2 Hz telemetry, a 274 kB
+panel download taking 21 s or breaking off, and a perfectly healthy HTTP server
+answering in 115 ms in between.
+
+Two changes in 0.4.6, both aimed at the cause rather than the symptom:
+
+- **A keep-alive that the AP's timer can see.** Every WIFI_KEEPALIVE_MS (30 s)
+  the rover sends one byte of UDP to the gateway on port 9 (discard). No socket
+  state, no reply expected, nothing that can block the loop — but it is an
+  outgoing frame, and outgoing frames are what an inactivity timer counts. A rover
+  with no panel attached used to send nothing at all for hours, which is what
+  invited the deauthentication in the first place.
+- **The zombie check now needs a reason to expect traffic.** wifiIdleRejoin()
+  only fires while a panel is connected (hasClients()), and the threshold went
+  from ten minutes to WIFI_IDLE_REJOIN_MS = 120 s. Silence with a panel attached
+  is an outage a child notices within seconds; silence with nobody attached is a
+  rover standing on a shelf.
+
+Built but not yet verified on the board: the rover was in the zombie state the
+build was finished, so the OTA had nothing to talk to.
+
 ## Surviving a bad link
 
 The rover sits on the floor and is driven by a child, so "it just works again"
 matters more than elegance. What the panel does on its own, without a reload:
-
 | What went wrong | What happens |
 |---|---|
 | Rover reboots (power blip, update) | socket closes, panel reconnects with 1.5 s → 10 s backoff, then keeps a slow 10 s beat **for ever** instead of giving up |

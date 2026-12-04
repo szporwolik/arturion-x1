@@ -65,6 +65,9 @@ class WebController {
   // an HTTP request). net_wifi uses it to tell "nobody is using me" from "the
   // link claims to be up but carries nothing".
   uint32_t lastInboundMs() const { return lastInboundMs_; }
+  // True while any panel is attached: the rover is supposed to be talking to
+  // somebody, so silence means a broken link rather than an idle rover.
+  bool hasClients() { return ws_.connectedClients() > 0; }
 
  private:
   void handleStatic();

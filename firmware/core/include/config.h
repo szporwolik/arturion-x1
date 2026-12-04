@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.5"
+#define FW_VERSION "0.4.6"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -15,11 +15,16 @@
 // that was switched on after it booted.
 #define WIFI_SCAN_RETRY_MS 60000UL
 // Nothing has reached the rover for this long (no WebSocket frame, no HTTP
-// request) while the driver still claims the link is up: rejoin. Ten minutes is
-// long enough that a rover nobody is using costs one rejoin per ten minutes, and
-// short enough that the zombie state a router power cut leaves never survives
-// into the next driving session.
-#define WIFI_IDLE_REJOIN_MS 600000UL
+// request) *while a panel is connected* and the driver still claims the link is
+// up: rejoin. Two minutes, because that is already an outage a child notices,
+// and the keep-alive below means an idle rover no longer provokes one.
+#define WIFI_IDLE_REJOIN_MS 120000UL
+// A 1-byte UDP packet to the gateway, which is what keeps the access point's
+// inactivity timer from deauthenticating a rover that has no traffic to send.
+// The router logged "Disassociated due to inactivity (4)" on 2026-12-04 and the
+// driver kept reporting the link as up for ten minutes afterwards.
+#define WIFI_KEEPALIVE_MS 30000UL
+#define WIFI_KEEPALIVE_PORT 9      // discard: nobody listens, the frame is the point
 
 
 // Over the air --------------------------------------------------------------

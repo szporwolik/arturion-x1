@@ -3,6 +3,7 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
 
 #include <algorithm>
 #include <vector>
@@ -16,6 +17,8 @@ WifiStatus g_status;
 uint32_t g_lastRetryMs = 0;
 uint8_t g_retryCount = 0;
 uint32_t g_lastRejoinMs = 0;
+uint32_t g_lastKeepAliveMs = 0;
+WiFiUDP g_keepAlive;
 uint32_t g_lastScanMs = 0;
 // An SSID this rover has already been told about: while one is remembered a
 // reconnect is a single call, so the scan below only runs when there is nothing
@@ -221,6 +224,22 @@ void wifiMaintain(Stream& log) {
     // Refreshed every second: the panel shows rssi and the address, and the
     // rover may have roamed to another access point.
     markConnected(WiFi.SSID(), log, false);
+    // One small packet to the gateway, on a port nobody listens on. The access
+    // point counts frames *from* the station for its inactivity timer, and a
+    // rover with no panel attached sends nothing at all: on 2026-12-04 the
+    // router logged "Disassociated due to inactivity (4)" for this board and
+    // dropped it while the driver still reported the link as up. A UDP send
+    // needs no socket state and never blocks the loop.
+    const uint32_t now = millis();
+    if (now - g_lastKeepAliveMs >= WIFI_KEEPALIVE_MS) {
+      g_lastKeepAliveMs = now;
+      const IPAddress gateway = WiFi.gatewayIP();
+      if (gateway != IPAddress(0, 0, 0, 0)) {
+        g_keepAlive.beginPacket(gateway, WIFI_KEEPALIVE_PORT);
+        g_keepAlive.write(static_cast<uint8_t>(0));
+        g_keepAlive.endPacket();
+      }
+    }
     return;
   }
 
@@ -250,14 +269,20 @@ void wifiMaintain(Stream& log) {
 
 const WifiStatus& wifiStatus() { return g_status; }
 
-void wifiIdleRejoin(Stream& log, uint32_t lastInboundMs) {
+void wifiIdleRejoin(Stream& log, uint32_t lastInboundMs, bool expectTraffic) {
   if (!g_status.connected) return;
+  // An idle rover is silent by design and the keep-alive in wifiMaintain() is
+  // what holds the link up, so the zombie check only applies while somebody is
+  // actually supposed to be talking to us.
+  if (!expectTraffic) return;
   const uint32_t now = millis();
   // A link can be associated, carry beacons and move its RSSI while not carrying
   // a single packet - 2026-12-03 the board printed a healthy ip=arturion-x1.local over
-  // the cable while ping, HTTP and OTA were all dead. Nothing at all has reached
-  // the rover for this long, so nobody is driving: rejoin, which is the only cure
-  // that needs no sockets and cannot stall the loop.
+  // the cable while ping, HTTP and OTA were all dead, and on 2026-12-04 the
+  // router showed why: "Disassociated due to inactivity (4)", after which the
+  // driver kept claiming the link for ten more minutes. A panel is connected and
+  // nothing at all has reached the rover for this long: rejoin, which is the only
+  // cure that needs no sockets and cannot stall the loop.
   if (now - lastInboundMs < WIFI_IDLE_REJOIN_MS) return;
   if (g_lastRejoinMs != 0 && now - g_lastRejoinMs < WIFI_IDLE_REJOIN_MS) return;
   const String ssid = g_lastSsid.length() > 0 ? g_lastSsid : WiFi.SSID();
