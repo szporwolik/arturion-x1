@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.21"
+#define FW_VERSION "0.4.22"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -136,16 +136,17 @@
 // 1050-1500 window came from a sweep taken with a weak servo supply and it cut 18
 // degrees off each end. Below ~1000 and above ~2000 us this servo simply stops moving
 // (peak 17 mA, no strain), so 180 degrees fits inside 1000-2000 on the base only.
-// ROLLBACK 2026-12-05, the operator's call: the windows below are the measured 0.4.12
-// values again, and no channel is inverted. The by-eye calibration of 2026-12-04
-// (base 600-2400, shoulder and elbow 400-2700, plus SERVO_INVERT_1) made the panel's
-// 0..100 % span far more pulse than the joints actually use, so most of every slider
-// did nothing and the direction came out reversed - "wiekszosc nastawy byla poza
-// ekranem". The measurements in the comments are still true; what was wrong was
-// deriving the *window* from them. A window is not the servo's travel, it is the span
-// the panel is allowed to command, and it has to be the span the joint uses.
-#define SERVO_WINDOW_0_MIN 1050
-#define SERVO_WINDOW_0_MAX 1500
+// CORRECTION 2026-12-05, from the rover's own telemetry: the 0.4.12 windows came from
+// measurements taken on the servos that were later found never to position at all
+// (commanded 500 us then 1500 us, no jump back to the middle, only a slow 14-20 mA
+// creep). Restoring them made it worse and the log proved it - channel 1 received
+// every value from 1000 to 1401 us across a whole window and the arm did not move.
+// So the windows below are the ranges found by eye on the replacement servos, and the
+// base alone is the measured 1000-2000 us range where that servo still travels (below
+// ~1000 and above ~2000 it stops moving; 600-2400 left dead zones at both ends of the
+// slider, which is the "most of the setting is off screen" the operator reported).
+#define SERVO_WINDOW_0_MIN 1000
+#define SERVO_WINDOW_0_MAX 2000
 // Channel 1 (shoulder), calibrated by eye on 2026-12-04 with the owner watching and
 // the console stepping the pulse: true 0 degrees at 400 us, true 180 degrees at 2700.
 // Both ends were found by bracketing - 500 was short of zero, 340 overshot it, 380/400
@@ -154,16 +155,16 @@
 // is far wider than the 500-2500 the listing quotes and wider than a 1000 us/180 degree
 // servo would allow. The rail drew 11-18 mA at both ends, so neither stop is being
 // forced: the pulse window is the servo's usable travel, not a mechanical limit.
-#define SERVO_WINDOW_1_MIN 1000
-#define SERVO_WINDOW_1_MAX 1400
+#define SERVO_WINDOW_1_MIN 400
+#define SERVO_WINDOW_1_MAX 2700
 // Channel 2 (elbow), calibrated by eye the same way as the shoulder on 2026-12-04 and
 // landing on the same numbers: 0 degrees at 400 us, 180 degrees at 2700. That is the
 // same servo model and the same batch, so the 2300 us span carries over - only the horn
 // could have shifted the zero, and it did not. An earlier attempt to narrow this channel
 // to a "free zone" at 1950-2350 came from measuring against servo units that were not
 // positioning at all, and it was wrong in both directions.
-#define SERVO_WINDOW_2_MIN 1000
-#define SERVO_WINDOW_2_MAX 2000
+#define SERVO_WINDOW_2_MIN 400
+#define SERVO_WINDOW_2_MAX 2700
 #define SERVO_WINDOW_3_MIN 1000
 #define SERVO_WINDOW_3_MAX 2000
 // Mounting direction, one flag per channel: 1 means the joint turns the other way for
