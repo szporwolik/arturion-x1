@@ -39,6 +39,14 @@
      at boot. Shown over everything and with no way past it, because the panel is
      the rover's only dashboard and a dashboard without its instruments is a
      guess. -->
+<div class="takeover" id="link-lost" role="alertdialog" aria-labelledby="link-lost-title" hidden>
+  <div class="takeover-card">
+    <p class="takeover-eyebrow">BRAK POŁĄCZENIA</p>
+    <h2 id="link-lost-title">Łazik nie odpowiada</h2>
+    <p class="takeover-help">Panel nie odbiera telemetrii, więc nic, co pokazuje, nie jest prawdziwe. Sprawdź, czy kabel do flashowania nie jest wpięty (wtedy płytka jest na USB, nie w sieci), czy łazik ma zasilanie i czy jest w tej samej sieci co ten komputer.</p>
+    <p class="takeover-help">Panel próbuje połączyć się sam, bez przeładowania strony. Ten komunikat zniknie, gdy tylko wróci pierwsza ramka telemetrii.</p>
+  </div>
+</div>
 <div class="takeover health" id="health" role="alertdialog" aria-labelledby="health-title" hidden>
   <div class="takeover-card">
     <p class="takeover-eyebrow" data-i18n="health.eyebrow">CHECK ENGINE</p>

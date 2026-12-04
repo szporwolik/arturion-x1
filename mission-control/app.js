@@ -74,6 +74,7 @@ const els = {
   cardDrive: el('card-drive'), cardCam: el('card-cam'), cardManip: el('card-manip'), cardRover: el('card-rover'),
   estopBtn: el('btn-estop'),
   connToast: el('conn-toast'),
+  linkLost: el('link-lost'),
 
   stick: el('stick'), stickBase: el('stick-base'), stickDot: el('stick-dot'), stickHint: el('stick-hint'),
   valLeft: el('val-left'), valRight: el('val-right'),
@@ -1847,6 +1848,9 @@ function renderStatus() {
   // two-second hiccup into a mode the panel appeared to enter.
   const offline = state.status !== 'online';
   if (els.connToast) els.connToast.hidden = !offline;
+  // The same news, at full size, because a toast is easy to miss and every number
+  // on the panel is a lie until telemetry arrives.
+  if (els.linkLost) els.linkLost.hidden = !offline;
 
   const faulted = !!state.fault;
   els.estopBtn.dataset.state = faulted ? 'clear' : 'stop';
