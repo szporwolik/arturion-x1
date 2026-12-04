@@ -696,7 +696,7 @@ telemetry arrived at 1.5 Hz instead of 10 Hz, while with no client it answered i
   `TELEMETRY_SLOW_SEND_MS` gives its duration back to the drive watchdog
   (`lastDriveMs_ += tookMs`), because the loop was busy being ours, not silent
   because the operator let go. Without it, a two second write looks exactly like a
-  missing panel and latches `command timeout` for a fault nobody caused.
+  missing panel and stops the drive for a fault nobody caused.
 
 **0.3.2 replaced that whole path with a queue.** The room check above turned out
 to be insufficient: `select()` reports a socket writable as soon as it has room
@@ -900,19 +900,24 @@ drives, the parent wants to watch. Exactly one panel holds the sticks:
 ## Failsafes
 
 - Boot state is disarmed with the driver in standby.
-- `drive` commands older than 300 ms stop the drive (`command timeout`).
-- Losing the control client while armed stops the drive.
-- A control hand-over while armed stops the drive too: the newest panel takes
-  the sticks, and the previous one's "hold the deadman" no longer means anything.
+- `drive` commands older than 300 ms release the drive (`command timeout`): the
+  wheels stop and the bridge goes to standby, but nothing latches, because a gap
+  in the stream is a Wi-Fi problem and not a decision by the operator. Holding
+  the deadman again arms it.
+- Losing the control client while armed stops the drive, and so does a control
+  hand-over: the newest panel takes the sticks, and the previous one's "hold the
+  deadman" no longer means anything.
 - Duty changes ramp at 3.0 per second instead of stepping.
-- Every stop latches a fault that only `clear` releases: `arm` and `servo` are
-  refused while it stands, so a latched stop cannot be undone by simply
-  pressing the deadman again.
+- What does latch is what a person asked for: `stop`, a DRIVE overcurrent and the
+  bootloader. `clear` releases it, `arm` and `servo` are refused while it stands,
+  so a latched stop cannot be undone by simply pressing the deadman again.
 - A hidden tab closes its socket instead of going quiet with the deadman still
   held, and reconnects when it comes back, so the rover sees a clean disconnect
   rather than a client that has silently stopped talking. Either way the drive
-  stops: the command timeout latches `command timeout`, and the panel comes back
-  showing the amber "Skasuj błąd" it must be cleared with.
+  stops and the panel comes back with `napęd rozbrojony` in the log; pressing the
+  deadman drives on. Captured on the bench (2026-12-04): a 572 ms telemetry gap
+  was enough to trip the watchdog, which is why it must not latch — one gap would
+  otherwise have left a fault to clear by hand.
 - The boot log prints the reset reason (`power-on`, `brownout`, `panic`,
   `task watchdog`, …), which is the first thing worth knowing after a power
   glitch: a brownout and a panic need very different fixes.
@@ -934,7 +939,7 @@ matters more than elegance. What the panel does on its own, without a reload:
 | Camera reboots or loses power | the picture goes to "kamera nie odpowiada" and a retry runs every 2 s, growing to 10 s; the first frame that arrives restores the view **and** re-syncs the picture settings |
 | Camera stalls without closing the socket | after 4 s without a new frame the panel says `obraz stanął`, relinks, and shows the honest empty state instead of a frozen picture |
 | Camera answers only on the other address | the name is tried first, the access-point address second, and both again on every retry |
-| Tab hidden or closed | socket closed on purpose (no silent client), drive stopped by the command timeout |
+| Tab hidden or closed | socket closed on purpose (no silent client), drive released by the command timeout |
 
 On the camera side the same idea: a sensor that returns no frames for ~half a
 second gets its driver torn down and restarted (three failed recoveries in a row
@@ -1165,10 +1170,19 @@ that needs an operator and a bench.
   the values from `config.h` apply again.
 - **Failsafes**: STBY is pulled down by 10 kΩ on the board and driven LOW in
   `begin()` before the PWM pins are touched; the drive is disarmed at boot; a
-  command older than `COMMAND_TIMEOUT_MS` (300 ms) stops it and latches a fault;
-  losing the control panel, an operator STOP, a DRIVE overcurrent or a control
-  hand-over all put the bridge in standby. Telemetry never refreshes the
-  watchdog — only a `drive`/`test_drive` frame does.
+  command older than `COMMAND_TIMEOUT_MS` (300 ms) releases it — wheels stopped,
+  nothing to clear; an operator STOP, a DRIVE overcurrent or the bootloader
+  latch a fault; losing the control panel and a control hand-over release it.
+  Telemetry never refreshes the watchdog — only a `drive`/`test_drive` frame
+  does.
+
+## Bench tests
+
+`tools/bench/` holds two harnesses that drive the rover over the same WebSocket
+the panel uses: `drive-test.js` cycles every direction with arm/disarm between
+phases and exercises the stop latch and the deadman, `duty-sweep.js` holds one
+duty at a time and writes a CSV for the dynamometer. Measured results — currents,
+voltages, duty tracking, thermal, link — are in [bench-tests.md](./bench-tests.md).
 
 ## Current monitoring (INA219)
 Three monitors, one per circuit, all with the R100 (0.1 Ω) shunt the breakouts
@@ -1428,10 +1442,10 @@ WebSocket side is one command and one telemetry block.
   the timer being retuned each time.
 - **Frequencies**: warning 2 kHz, horn 2.8 kHz — different enough to tell apart
   from across the room with the eyes on the rover.
-- **Failsafe**: the buzzer is silent from boot, `stopAll()` silences it (operator
-  STOP, command timeout, drive overcurrent, control released), a silent owner
-  silences it, and a request that is not refreshed within
-  `BUZZER_COMMAND_TIMEOUT_MS` (400 ms) expires on its own. While a fault is
+- **Failsafe**: the buzzer is silent from boot, every stop silences it (operator
+  STOP and drive overcurrent through `stopAll()`, a released drive through
+  `releaseDrive()`), a silent owner silences it, and a request that is not
+  refreshed within `BUZZER_COMMAND_TIMEOUT_MS` (400 ms) expires on its own. While a fault is
   latched, `sound` frames are ignored rather than rejected — the engines are dead,
   so the rover has nothing to announce. Nothing resumes after a reconnect: a sound
   only ever exists because frames keep arriving.

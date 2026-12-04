@@ -639,9 +639,13 @@ the boot from ~7 s to under 2.
 ## When the rover stops by itself
 
 A 300 ms command watchdog is the safety net: no drive frame for a third of a
-second and the motors stop. It is meant to catch a lost panel, not a congested
-one, so the things that can make a *healthy* rover look silent are handled
-explicitly:
+second and the motors stop. It releases the drive rather than latching a fault —
+a gap in the stream is the link, not the operator, and the bench showed one 572 ms
+telemetry gap in a three-minute run was enough to trip it, so holding the deadman
+again is all it takes to go on. Only STOP, a drive overcurrent and the bootloader
+latch something to clear. The watchdog is meant to catch a lost panel, not a
+congested one, so the things that can make a *healthy* rover look silent are
+handled explicitly:
 
 - **A frame is never written into a full socket.** `NetworkClient::write` waits
   for a closed window in one-second slices, up to ten times, then drops the

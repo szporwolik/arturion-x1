@@ -12,6 +12,9 @@ secrets.h
 # --- Generated web bundle copied into firmware ---
 firmware/core/data/
 
+# --- Node packages for the bench harnesses ---
+node_modules/
+
 # --- OS / editors ---
 Thumbs.db
 .DS_Store

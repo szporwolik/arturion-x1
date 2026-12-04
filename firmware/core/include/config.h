@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.2"
+#define FW_VERSION "0.4.5"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -14,11 +14,13 @@
 // How often a rover with no link scans again, which is how it finds a hotspot
 // that was switched on after it booted.
 #define WIFI_SCAN_RETRY_MS 60000UL
-// While the driver says the link is up, the gateway is probed this often; two
-// probes that run out their timeout in a row mean the link is a zombie and the
-// rover rejoins by itself.
-#define WIFI_PROBE_INTERVAL_MS 60000UL
-#define WIFI_PROBE_TIMEOUT_MS 500UL
+// Nothing has reached the rover for this long (no WebSocket frame, no HTTP
+// request) while the driver still claims the link is up: rejoin. Ten minutes is
+// long enough that a rover nobody is using costs one rejoin per ten minutes, and
+// short enough that the zombie state a router power cut leaves never survives
+// into the next driving session.
+#define WIFI_IDLE_REJOIN_MS 600000UL
+
 
 // Over the air --------------------------------------------------------------
 // ArduinoOTA listens on this UDP port; the password comes from secrets.h.
@@ -49,7 +51,12 @@
 // frame larger than the first is refused, and a frame the peer has not taken
 // within the second is thrown away so the queue cannot grow without end.
 #define WS_SEND_MAX_BYTES 4096
-#define WS_SEND_STUCK_MS 4000UL
+// A frame the peer has not taken at all for this long is lost, and if it was part
+// way out the client is closed: half a frame on the wire cannot be repaired. It
+// used to be 4 s, which turned a merely slow link into a disconnect loop (the
+// panel reconnected every few seconds on 2026-12-04); a peer that is really gone
+// stops talking long before this and is dropped by the quiet-client timeout.
+#define WS_SEND_STUCK_MS 15000UL
 
 // Drive: TB6612FNG, wired on the 90 x 150 mm board (2026-12-02).
 // Channel A reaches the RIGHT wheel and channel B the LEFT, because the motor

@@ -61,6 +61,10 @@ class WebController {
     return false;
   }
   bool armed() const { return armed_; }
+  // The last time anything at all arrived from the network (a WebSocket frame or
+  // an HTTP request). net_wifi uses it to tell "nobody is using me" from "the
+  // link claims to be up but carries nothing".
+  uint32_t lastInboundMs() const { return lastInboundMs_; }
 
  private:
   void handleStatic();
@@ -140,6 +144,8 @@ class WebController {
   uint32_t txSkipped_ = 0;
   uint32_t txSlow_ = 0;
   uint16_t txMaxMs_ = 0;
+  uint32_t governorSlow_ = 0;      // txSlow_ at the last governor tick
+  uint32_t governorSkipped_ = 0;   // txSkipped_ at the last governor tick
   uint32_t lastLoopMs_ = 0;      // start of the previous pass, for stall detection
   uint16_t loopStalls_ = 0;
   uint16_t stallMaxMs_ = 0;      // worst pass gap since the last governor tick
@@ -154,6 +160,17 @@ class WebController {
   uint32_t sendSinceMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
   String sendNext_[WEBSOCKETS_SERVER_CLIENT_MAX];
   bool sendNextCritical_[WEBSOCKETS_SERVER_CLIENT_MAX] = {false};
+  // Closes found while flushing are done after the pass: ws_.disconnect() calls
+  // back into this class, and re-entering the send loop from inside it is how the
+  // same slot gets touched twice.
+  bool closePending_[WEBSOCKETS_SERVER_CLIENT_MAX] = {false};
+  bool pumping_ = false;
+  uint32_t lastInboundMs_ = 0;
+  // Reused by every telemetry frame: the heap on this board is one pool shared
+  // with lwIP, and rebuilding 1.4 kB of JSON ten times a second fragmented it
+  // until large TCP transfers stopped working (2026-12-04).
+  JsonDocument telemetryDoc_;
+  String telemetryOut_;
   // The last refusal sent to each client: a queue of frames the rover has
   // already said "no" to must not become a queue of blocking writes.
   uint32_t clientErrMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
@@ -161,7 +178,6 @@ class WebController {
   uint8_t telemetryDivider_ = 1;
   uint8_t telemetryTick_ = 0;
   uint32_t governorMs_ = 0;
-  uint32_t governorSlow_ = 0;
   uint32_t lastDriveMs_ = 0;
   uint32_t lastTelemetryMs_ = 0;
   uint32_t lastDriveUpdateMs_ = 0;

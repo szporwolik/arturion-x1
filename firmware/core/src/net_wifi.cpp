@@ -15,6 +15,7 @@ namespace {
 WifiStatus g_status;
 uint32_t g_lastRetryMs = 0;
 uint8_t g_retryCount = 0;
+uint32_t g_lastRejoinMs = 0;
 uint32_t g_lastScanMs = 0;
 // An SSID this rover has already been told about: while one is remembered a
 // reconnect is a single call, so the scan below only runs when there is nothing
@@ -22,8 +23,6 @@ uint32_t g_lastScanMs = 0;
 // hotspot that was switched on after the rover booted.
 bool g_haveCandidate = false;
 String g_lastSsid;
-uint32_t g_lastProbeMs = 0;
-uint8_t g_probeFails = 0;
 
 // The network that worked last time, kept in NVS so a power cycle can join it
 // without a scan: scanning plus joining used to be the slowest part of the boot.
@@ -75,54 +74,11 @@ void markConnected(const String& ssid, Stream& log, bool announce) {
   g_status.ip = ip;
   g_status.rssi = WiFi.RSSI();
   g_retryCount = 0;
-  g_probeFails = 0;
   g_lastScanMs = millis();
   if (announce && !wasConnected) {
     log.printf("[wifi] connected: ssid=\"%s\" ip=%s rssi=%ld gw=%s\n", ssid.c_str(),
                g_status.ip.toString().c_str(), static_cast<long>(g_status.rssi),
                WiFi.gatewayIP().toString().c_str());
-  }
-}
-
-// A link that is associated but carries nothing is what a router power cut leaves
-// behind: the driver reports WL_CONNECTED, RSSI keeps moving with the beacons, and
-// no packet ever comes back. Nothing in the firmware can see that from the socket
-// side, so the gateway is probed with a TCP connect: one that is refused (or
-// accepted) in a millisecond proves the IP path works, one that runs out the
-// timeout is what a dead path looks like. Two of those in a row and the rover
-// rejoins instead of waiting to be power cycled.
-void checkLinkAlive(uint32_t nowMs, Stream& log) {
-  if (!g_status.connected) {
-    g_probeFails = 0;
-    return;
-  }
-  if (nowMs - g_lastProbeMs < WIFI_PROBE_INTERVAL_MS) return;
-  g_lastProbeMs = nowMs;
-
-  const IPAddress gateway = WiFi.gatewayIP();
-  if (gateway == IPAddress(0, 0, 0, 0)) return;
-  WiFiClient probe;
-  const uint32_t started = millis();
-  const bool opened = probe.connect(gateway, 80, WIFI_PROBE_TIMEOUT_MS);
-  const uint32_t took = millis() - started;
-  probe.stop();
-
-  if (opened || took + 20 < WIFI_PROBE_TIMEOUT_MS) {
-    g_probeFails = 0;
-    return;
-  }
-  g_probeFails += 1;
-  log.printf("[wifi] gateway %s did not answer in %lu ms (probe %u)\n",
-             gateway.toString().c_str(), static_cast<unsigned long>(took),
-             static_cast<unsigned>(g_probeFails));
-  if (g_probeFails < 2) return;
-
-  g_probeFails = 0;
-  log.println("[wifi] the link looks dead while the driver says it is up - rejoining");
-  const String ssid = g_lastSsid.length() > 0 ? g_lastSsid : WiFi.SSID();
-  if (ssid.length() > 0) {
-    WiFi.disconnect(false, false);
-    WiFi.begin(ssid.c_str(), WIFI_PASS);
   }
 }
 
@@ -146,8 +102,8 @@ std::vector<Candidate> scanCandidates(Stream& log) {
   }
   WiFi.scanDelete();
 
-  // Preferred order: the explicit list from secrets.h, then any other SSID
-  // that starts with the same prefix as the primary candidate, strongest first.
+  // Preferred order: the explicit list from secrets.h, then any other SSID that
+  // starts with the same prefix as the primary candidate, strongest first.
   std::vector<Candidate> ordered;
   for (const char* wanted : kSsidCandidates) {
     for (const auto& net : seen) {
@@ -177,12 +133,13 @@ std::vector<Candidate> scanCandidates(Stream& log) {
   return ordered;
 }
 
+// Joins one candidate and waits for it. The SSID is remembered even when the
+// attempt fails: it is what a later reconnect uses.
 bool tryConnect(const Candidate& candidate, uint32_t timeoutMs, Stream& log) {
   log.printf("[wifi] connecting to \"%s\" (rssi %ld)...\n", candidate.ssid.c_str(),
              static_cast<long>(candidate.rssi));
   WiFi.disconnect(false, false);
   WiFi.begin(candidate.ssid.c_str(), WIFI_PASS);
-  // Remembered even when this attempt fails: it is what a later reconnect uses.
   g_lastSsid = candidate.ssid;
   g_haveCandidate = true;
 
@@ -202,7 +159,6 @@ bool tryConnect(const Candidate& candidate, uint32_t timeoutMs, Stream& log) {
 }
 
 // Scans and joins the best known network. Returns true when a link came up.
-
 bool joinBestCandidate(uint32_t timeoutMs, Stream& log) {
   const auto candidates = scanCandidates(log);
   if (candidates.empty()) {
@@ -265,7 +221,6 @@ void wifiMaintain(Stream& log) {
     // Refreshed every second: the panel shows rssi and the address, and the
     // rover may have roamed to another access point.
     markConnected(WiFi.SSID(), log, false);
-    checkLinkAlive(millis(), log);
     return;
   }
 
@@ -294,3 +249,25 @@ void wifiMaintain(Stream& log) {
 }
 
 const WifiStatus& wifiStatus() { return g_status; }
+
+void wifiIdleRejoin(Stream& log, uint32_t lastInboundMs) {
+  if (!g_status.connected) return;
+  const uint32_t now = millis();
+  // A link can be associated, carry beacons and move its RSSI while not carrying
+  // a single packet - 2026-12-03 the board printed a healthy ip=arturion-x1.local over
+  // the cable while ping, HTTP and OTA were all dead. Nothing at all has reached
+  // the rover for this long, so nobody is driving: rejoin, which is the only cure
+  // that needs no sockets and cannot stall the loop.
+  if (now - lastInboundMs < WIFI_IDLE_REJOIN_MS) return;
+  if (g_lastRejoinMs != 0 && now - g_lastRejoinMs < WIFI_IDLE_REJOIN_MS) return;
+  const String ssid = g_lastSsid.length() > 0 ? g_lastSsid : WiFi.SSID();
+  if (ssid.length() == 0) return;
+  g_lastRejoinMs = now;
+  log.printf("[wifi] nothing has reached the rover for %lu s - rejoining \"%s\"\n",
+             static_cast<unsigned long>(WIFI_IDLE_REJOIN_MS / 1000UL), ssid.c_str());
+  WiFi.disconnect(false, false);
+  WiFi.begin(ssid.c_str(), WIFI_PASS);
+  // The clock restarts from this attempt, not from the last packet: the rejoin
+  // itself may take a few seconds to show up as traffic.
+  g_lastScanMs = now;
+}

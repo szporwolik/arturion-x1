@@ -75,6 +75,7 @@ void WebController::begin() {
            [this]() { handlePanelUpload(); });
   http_.onNotFound([this]() { handleStatic(); });
   http_.begin();
+  lastInboundMs_ = millis();
 
   ws_.begin();
   ws_.onEvent([this](uint8_t client, WStype_t type, uint8_t* payload, size_t length) {
@@ -126,7 +127,12 @@ void WebController::loop() {
       Serial.printf("[ctrl] loop stall %lu ms, drive zeroed\n",
                     static_cast<unsigned long>(loopGapMs));
     } else {
-      stopAll("command timeout");
+      // Silence from the panel, not a decision by the operator: the wheels stop
+      // because nobody is heard, but latching a fault would mean a Wi-Fi gap of
+      // a third of a second leaves the rover refusing to arm until somebody
+      // presses "clear" (observed on the bench: one 572 ms telemetry gap in a
+      // three minute run is enough). Holding the deadman again is all it takes.
+      releaseDrive("command timeout");
     }
   }
 
@@ -173,12 +179,18 @@ void WebController::loop() {
   if (now - governorMs_ >= 1000) {
     const uint32_t slowNow = txSlow_ - governorSlow_;
     governorSlow_ = txSlow_;
+    // A frame that had to be replaced is congestion just as much as one that took
+    // a second to drain: while the queue was the only thing counting completions,
+    // a saturated link kept its 10 Hz of 1.4 kB frames and never let go.
+    const uint32_t skippedNow = txSkipped_ - governorSkipped_;
+    governorSkipped_ = txSkipped_;
     governorMs_ = now;
-    // One slow write a second is already a saturated radio: a frame that is not
-    // sent is the only frame that cannot cost the control loop a second.
-    if (slowNow >= 1 && telemetryDivider_ < TELEMETRY_MAX_DIVIDER) {
+    // One slow write or a handful of replaced frames a second is already a
+    // saturated radio: a frame that is not sent is the only frame that cannot cost
+    // the control loop a second.
+    if ((slowNow >= 1 || skippedNow >= 3) && telemetryDivider_ < TELEMETRY_MAX_DIVIDER) {
       telemetryDivider_ += 1;
-    } else if (slowNow == 0 && telemetryDivider_ > 1) {
+    } else if (slowNow == 0 && skippedNow < 3 && telemetryDivider_ > 1) {
       telemetryDivider_ -= 1;
     }
     stallWindowMs_ = stallMaxMs_;
@@ -613,7 +625,10 @@ void WebController::onWsEvent(uint8_t client, WStype_t type, uint8_t* payload,
       break;
     case WStype_TEXT: {
       // Any frame proves the browser is still reading its socket, which is what
-      // decides whether it is worth pushing telemetry to it.
+      // decides whether it is worth pushing telemetry to it. It also proves the
+      // link carries packets in at least one direction, which is what the idle
+      // rejoin in net_wifi looks at.
+      lastInboundMs_ = millis();
       if (client < WEBSOCKETS_SERVER_CLIENT_MAX) {
         clientSeenMs_[client] = millis();
       }
@@ -1068,7 +1083,7 @@ void WebController::grantControl(uint8_t client, const char* why) {
   if (changed) {
     // Whatever the previous panel had moving stops here: control changing hands
     // is not a reason for the wheels to keep turning.
-    if (armed_) stopAll("control taken over");
+    if (armed_) releaseDrive("control taken over");
     tellOthersWhoHasControl(client);
     Serial.printf("[ctrl] %s: client %u now owns control\n", why, client);
   }
@@ -1120,7 +1135,16 @@ uint8_t WebController::newestClient(uint8_t exceptClient) {
 }
 
 void WebController::broadcastTelemetry() {
-  JsonDocument doc;
+  // Reused across frames on purpose. Building this document from scratch ten
+  // times a second meant a few dozen heap allocations and frees per second of
+  // 1.4 kB and smaller blocks, and the ESP32's single heap does not coalesce well:
+  // measured on 2026-12-04 the free heap slid by ~1.5 kB a minute with nobody even
+  // connected, and once it fragmented nothing larger than a TCP segment could be
+  // allocated any more - /api/status answered while a 74 kB panel download stalled
+  // after 158 bytes. A member document keeps its pool, a member String keeps its
+  // capacity.
+  JsonDocument& doc = telemetryDoc_;
+  doc.clear();
   doc["type"] = "telemetry";
   doc["ms"] = millis();
   doc["uptime"] = millis() / 1000UL;
@@ -1244,9 +1268,9 @@ void WebController::broadcastTelemetry() {
   net["stallMs"] = stallWindowMs_;  // worst pass gap in the last second
   net["clients"] = static_cast<int>(ws_.connectedClients());
 
-  String out;
-  serializeJson(doc, out);
-  sendEveryone(out);
+  telemetryOut_.remove(0);
+  serializeJson(doc, telemetryOut_);
+  sendEveryone(telemetryOut_);
 }
 
 // One frame to every client that is still listening. A client that has stopped
@@ -1319,18 +1343,27 @@ bool WebController::queueFrame(uint8_t client, const String& payload, bool criti
 // continues exactly where this one stopped, which is what makes the whole thing
 // non-blocking.
 void WebController::pumpSends() {
+  // A disconnect inside a flush re-enters this through the library's event
+  // callback (the DISCONNECTED handler sends a frame), and two passes over the
+  // same client slots is how a use-after-free is born. One pump at a time; the
+  // closes it discovers are done after the pass, not inside it.
+  if (pumping_) return;
+  pumping_ = true;
   const uint32_t now = millis();
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
     if (!canSend(i)) {
-      if (sendHead_[i].length() || sendNext_[i].length()) {
-        sendHead_[i].remove(0);
-        sendNext_[i].remove(0);
-        sendNextCritical_[i] = false;
-        sendOff_[i] = 0;
-      }
+      if (sendHead_[i].length() || sendNext_[i].length()) resetSend(i);
       continue;
     }
     if (sendHead_[i].length() || sendNext_[i].length()) flushClient(i, now);
+  }
+  pumping_ = false;
+
+  for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {
+    if (!closePending_[i]) continue;
+    closePending_[i] = false;
+    Serial.printf("[ws] closing client %u\n", i);
+    ws_.disconnect(i);
   }
 }
 
@@ -1384,7 +1417,7 @@ bool WebController::flushClient(uint8_t client, uint32_t nowMs) {
     Serial.printf("[ws] client %u send failed (%d), closing\n", client, errno);
     txSkipped_ += 1;
     resetSend(client);
-    ws_.disconnect(client);
+    closePending_[client] = true;
     return false;
   }
 
@@ -1400,7 +1433,7 @@ bool WebController::flushClient(uint8_t client, uint32_t nowMs) {
                     static_cast<unsigned long>(waited));
       txSkipped_ += 1;
       resetSend(client);
-      ws_.disconnect(client);
+      closePending_[client] = true;
       return false;
     }
     return false;

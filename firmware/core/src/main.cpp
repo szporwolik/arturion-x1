@@ -115,6 +115,7 @@ void loop() {
   if (now - g_lastWifiMs >= 1000UL) {
     g_lastWifiMs = now;
     wifiMaintain(Serial);
+    wifiIdleRejoin(Serial, g_web.lastInboundMs());
   }
   if (now - g_lastStatMs >= 10000UL) {
     g_lastStatMs = now;
