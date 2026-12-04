@@ -1,0 +1,175 @@
+# Arm calibration and measured workspace
+
+Working notes from the bench session on 2026-12-04. Everything here was measured on the
+rover, over the USB cable, with the bench console in the core firmware. Numbers are
+quoted with the instrument that produced them, because several of today's early
+conclusions were wrong and the reason was always the instrument.
+
+## Hardware as it stands
+
+| channel | joint | notes |
+|---:|---|---|
+| 0 | shoulder | raises and lowers the arm; the background stays still when it moves |
+| 1 | base | turning it swings the whole machine, **including the camera mast** |
+| 2 | elbow | bends the forearm |
+| 3 | gripper | free across its range, 28 mA |
+| 4, 5 | camera pan/tilt | no servos fitted |
+
+Channels 0 and 1 were the other way round in the code comments until photographs
+settled it: a shoulder command moves the arm with the scene unchanged, a base command
+turns the camera. An evening of "shoulder" calibration was spent on the base.
+
+## Servo replacement
+
+The first batch of Miuzei MG90S did **not position at all**. Evidence: commanded to
+500 us and then to 1500 us with the arm free, the pose did not jump back to the middle
+as a positional servo would - the arm simply kept creeping, at 14-20 mA, which is the
+idle current of a servo spinning free. They were replaced with another brand of the
+same class, and those hold a commanded angle and stay there (0 px change across
+consecutive stills).
+
+Practical test that separates the two, if this comes up again: power a servo, command
+1500 us, and try to turn the horn by hand. A positional servo fights back. One with no
+position feedback does not.
+
+## Pulse range
+
+Measured with `tools/bench/servo-camera-sweep.py`, then confirmed by eye:
+
+| joint | 0 degrees | 180 degrees | span |
+|---|---:|---:|---:|
+| shoulder | 400 us | 2700 us | 2300 us |
+| elbow | 400 us | 2700 us | 2300 us |
+| base | 2700 us | 400 us | 2300 us (inverted) |
+
+That is **12.8 us per degree**, nothing like the "500-2500 us = 180 degrees" in the
+listing. Two firmware limits had been silently cutting the measurement short: the hard
+floor was 500 us (raised to 200) and the hard ceiling was 2500 us (raised to 2700). A
+`servo` command beyond either was clamped and the console reported the clamped value,
+so the joint looked like it had stopped.
+
+The base is inverted relative to the other two (`SERVO_INVERT_1`), because it is
+mounted the other way round. Inverting in firmware is the right fix: moving the horn a
+tooth along the spline would shift the zero as well.
+
+## What the arm current can and cannot say
+
+The INA219 sits on the whole servo rail, so all of these were taken with the other
+channels released first (`servo-measure.py --isolate`).
+
+- about 20 mA: the joint is idle. It is either at rest or spinning free.
+- 100-250 mA: carrying the arm, working normally.
+- 550-900 mA: at or near stall. On a 750 mA servo this is not a working point.
+
+It **cannot** tell "pushing against a stop" from "holding weight", and it cannot tell
+"the servo moved" from "the arm sagged". The camera settles those, which is why
+`servo-camera-sweep.py` exists: it steps a channel and compares each still with the
+previous one and with the first one.
+
+## The base is flat, and that is the check that keeps the rest honest
+
+Measured with the base alone and everything else released, settled current per position:
+
+| us | settled | us | settled |
+|---:|---:|---:|---:|
+| 400 | 62 mA | 1600 | 13 mA |
+| 500 | 62 | 1800 | 13 |
+| **600** | **13** | 2000 | 14 |
+| **800** | **13** | **2400** | **13** |
+| 1000 | 13 | 2500 | 39 |
+| 1200 | 13 | 2600 | 44 |
+| 1400 | 13 | 2700 | 54 |
+
+Flat 13-14 mA from 600 to 2400 us. The base carries nothing, so it has no reason to
+cost more anywhere; a rise means the servo is being driven past where the mechanism
+lets it go. That is the test the owner insisted on and it is the right one: for a joint
+that lifts nothing, any variation is the joint being forced.
+
+An earlier sweep of the base showed 534-665 mA at 0-80% and 22 mA at 100%, and that was
+read as "the base angle decides the arm's load". It does not. Those readings were taken
+with the arm powered and resting against the structure; when the base is measured by
+itself it is flat, and the differences belonged to the arm.
+
+**Final base calibration: 0 degrees = 600 us, 180 degrees = 2400 us, 10.0 us per
+degree, no inversion.**
+
+## The cheap cells in the grid did not reproduce
+
+The shoulder x elbow grid with the base at maximum showed cells at 34-49 mA. Running the
+same three commands again gave 1033 and 1091 mA. The low readings depended on the arm
+resting against something while the grid walked through it, not on the pose itself, so
+they are not a home position and must not be stored as one.
+
+What survives is the shape rather than the number: the arm is cheapest when it is folded
+towards one end of the shoulder's travel, and every pose that reaches forward costs
+600-1200 mA on the rail.
+
+## Measured workspace
+
+Shoulder x elbow grid, 7 x 7, base parked at 100%. Settled current in mA.
+
+Elbow across the top, shoulder down the side.
+
+| shoulder \ elbow | 400 | 780 | 1160 | 1540 | 1920 | 2300 | 2680 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1000 | 336 | 24 | 84 | 39 | 38 | 176 | 762 |
+| 1250 | 277 | 26 | 74 | 38 | 53 | 167 | 751 |
+| 1500 | 442 | 22 | 96 | 31 | 45 | 162 | 725 |
+| 1750 | 225 | 24 | 69 | 29 | 37 | 173 | 770 |
+| 2000 | 617 | 23 | 77 | 29 | 46 | 172 | 750 |
+| 2250 | 552 | 23 | 96 | 31 | 42 | 174 | 768 |
+| 2500 | 337 | 27 | 116 | 42 | 46 | 185 | 766 |
+
+The same grid with the base at 50% has **no** cell below 300 mA. The base position is
+not a detail, it is the precondition.
+
+Usable region in practice:
+
+- base 90-100% (400-630 us)
+- shoulder 1000-2500 us
+- elbow 400-2300 us; the 2680 column is 725-770 mA at every shoulder angle and is the
+  arm's only genuinely dead zone
+
+## A servo was destroyed during this session
+
+One shoulder servo overheated and burned while being held at about 500 mA for repeated
+measurements. Two lessons, both recorded because they cost hardware:
+
+- 500 mA on a 750 mA servo is continuous overload, not a working point.
+- Long automated sweeps across poses the arm cannot hold are how a servo dies. The
+  measurement gained nothing that the settled current at a few points did not already
+  say.
+
+## Code that came out of this
+
+- `firmware/core/src/arm.{h,cpp}` - `armSolve(x, y)` for a point in millimetres,
+  `armApply()` to turn the solved angles into pulses, `armForward()` for telemetry.
+- Console commands `arm <x> <y>` and `where`, for testing without the panel.
+- `tools/bench/servo-measure.py` - settled current per position, other channels released.
+- `tools/bench/servo-pose.py`, `servo-pose-path.py` - pairs of joints, not one at a time.
+- `tools/bench/servo-camera-sweep.py` - steps a channel and photographs it, which is the
+  only instrument that can see whether the arm moved.
+- `tools/bench/servo-pose-match.py` - finds the pulses that reproduce a pose set by hand.
+
+## The arm is powered only while a button is held
+
+Decided on 2026-12-04: the arm servos must not hold a pose on their own. The panel
+repeats its `servo` frames at about 25 Hz while the operator holds the arm button; a
+channel that goes unrefreshed for `SERVO_HOLD_TIMEOUT_MS` (400 ms) is released, and a
+frame carrying `hold:false` releases it immediately. This is the same rule the buzzer
+uses for its horn, and it exists because a joint that hums against gravity at 500 mA is
+how tonight's servo died.
+
+Raw console commands still work without `hold`, so the bench can pose a joint and watch
+it, but they are subject to the same timeout: a joint posed from the console goes slack
+400 ms later unless the console keeps asking.
+
+## Still open
+
+- Link lengths for `armSolve`, pivot to pivot, measured with a ruler. 80/80 mm are the
+  reference EEZYbotARM MK1 numbers and are placeholders.
+- `ARM_SHOULDER_ZERO_US`, `ARM_SHOULDER_DIR`, `ARM_ELBOW_ZERO_US`, `ARM_ELBOW_DIR` -
+  the four numbers that make solved angles match the hardware. Currently guessed.
+- The exact elbow boundary between 2300 and 2680 us.
+- Encode the workspace above as limits, so `armApply()` cannot leave it.
+- Whether the arm can be made to reach the table at all; it did not in any pose tried.

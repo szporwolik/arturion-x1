@@ -24,6 +24,11 @@ const uint16_t STEPS = 4096;
 // glitch on the bus, and pretending otherwise would keep a stale pulse on a joint.
 const uint8_t MAX_WRITE_FAILURES = 3;
 
+// Per-channel mounting direction from config.h; see the note there for why the raw
+// pulse path is left alone.
+const uint8_t kInvert[PCA9685_CHANNELS] = {SERVO_INVERT_0, SERVO_INVERT_1, SERVO_INVERT_2,
+                                           SERVO_INVERT_3, SERVO_INVERT_4, SERVO_INVERT_5};
+
 }  // namespace
 
 Pca9685& pca9685() {
@@ -132,7 +137,8 @@ bool Pca9685::setPulse(uint8_t channel, uint16_t micros) {
 
 bool Pca9685::setUnit(uint8_t channel, float value) {
   if (channel >= PCA9685_CHANNELS) return false;
-  const float unit = constrain(value, 0.0f, 1.0f);
+  float unit = constrain(value, 0.0f, 1.0f);
+  if (kInvert[channel]) unit = 1.0f - unit;
   const uint16_t lo = minUs_[channel];
   const uint16_t hi = maxUs_[channel];
   const uint16_t us = static_cast<uint16_t>(lo + unit * (hi - lo));

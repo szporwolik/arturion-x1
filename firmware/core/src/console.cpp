@@ -1,0 +1,220 @@
+#include "console.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "config.h"
+#include "arm.h"
+#include "i2c_bus.h"
+#include "net_wifi.h"
+#include "pca9685.h"
+#include "power_monitor.h"
+
+// The power monitor lives in main.cpp; the console only reads it.
+namespace {
+
+const size_t kLineMax = 64;
+char g_line[kLineMax];
+size_t g_length = 0;
+
+float armMilliAmps() {
+  const Ina219& arm = g_power.device(PowerMonitor::Section::Arm);
+  return arm.valid() ? arm.currentMa() : -1000.0f;
+}
+
+void printHelp() {
+  Serial.println("[con] bench console commands:");
+  Serial.println("[con]   help                      this text");
+  Serial.println("[con]   stat                      uptime, link, heap, driver, currents");
+  Serial.println("[con]   scan                      I2C scan");
+  Serial.println("[con]   servo <id> <us>           raw pulse, 500..2500 us");
+  Serial.println("[con]   pct <id> <0..100>         percent of that channel's window");
+  Serial.println("[con]   win                       show all six windows");
+  Serial.println("[con]   win <id> <minUs> <maxUs>  set one window, e.g. win 0 1050 1500");
+  Serial.println("[con]   off                       stop pulses on every channel");
+  Serial.println("[con]   off <id>                  stop pulses on one channel");
+  Serial.println("[con]   sb <id> <from> <to> <step> <dwellMs>");
+  Serial.println("[con]                             step one joint, print the arm current per step");
+  Serial.println("[con]   arm <x> <y>               reach for x mm forward, y mm up (shoulder+elbow)");
+  Serial.println("[con]   where                     the point the arm is at right now");
+}
+
+void printWindows() {
+  for (uint8_t ch = 0; ch < 6; ++ch) {
+    Serial.printf("[con] ch%u window %u-%u us\n", ch, pca9685().minUs(ch), pca9685().maxUs(ch));
+  }
+}
+
+void printStat() {
+  const WifiStatus& wifi = wifiStatus();
+  Serial.printf("[con] fw %s up %lu s heap %lu pca %s\n", FW_VERSION,
+                static_cast<unsigned long>(millis() / 1000UL),
+                static_cast<unsigned long>(ESP.getFreeHeap()),
+                pca9685().present() ? "present" : "absent");
+  Serial.printf("[con] wifi %s ip %s rssi %ld\n", wifi.connected ? "up" : "down",
+                wifi.ip.toString().c_str(), static_cast<long>(wifi.rssi));
+  for (uint8_t i = 0; i < 3; ++i) {
+    const PowerMonitor::Section section = static_cast<PowerMonitor::Section>(i);
+    const Ina219& device = g_power.device(section);
+    if (device.valid()) {
+      Serial.printf("[con] %-7s %.3f V %6.0f mA peak %6.0f mA\n", PowerMonitor::name(section),
+                    device.busVoltage(), device.currentMa(), device.peakMa());
+    } else {
+      Serial.printf("[con] %-7s no reading\n", PowerMonitor::name(section));
+    }
+  }
+}
+
+void runSweep(int channel, int fromUs, int toUs, int stepUs, int dwellMs) {
+  Serial.printf("[con] sweep ch%d %d..%d us, step %d, %d ms per step\n", channel, fromUs, toUs,
+                stepUs, dwellMs);
+  for (int us = fromUs; us <= toUs; us += stepUs) {
+    pca9685().setPulse(static_cast<uint8_t>(channel), static_cast<uint16_t>(us));
+    // The INA219 converts 20 times a second; keep the worst sample of the dwell,
+    // because a joint jammed against a stop is a peak and not an average.
+    float peak = -1000.0f;
+    const uint32_t until = millis() + static_cast<uint32_t>(dwellMs);
+    while (static_cast<int32_t>(until - millis()) > 0) {
+      g_power.poll(millis());
+      const float ma = armMilliAmps();
+      if (ma > peak) peak = ma;
+      delay(20);
+    }
+    Serial.printf("[con]   %4d us  %6.0f mA\n", us, peak);
+  }
+  Serial.println("[con] sweep done - the joint still holds; 'off' releases it");
+}
+
+void handleLine(char* line) {
+  int id = 0;
+  int a = 0;
+  int b = 0;
+  int c = 0;
+  int d = 0;
+  float x = 0.0f;
+  float y = 0.0f;
+
+  if (strcmp(line, "help") == 0 || strcmp(line, "?") == 0) {
+    printHelp();
+    return;
+  }
+  if (strcmp(line, "stat") == 0) {
+    printStat();
+    return;
+  }
+  if (strcmp(line, "scan") == 0) {
+    uint8_t devices[I2cBus::kMaxDevices];
+    const uint8_t count = i2cBus().scan(devices, I2cBus::kMaxDevices);
+    Serial.printf("[con] %u device(s): %s\n", count, i2cBus().describe().c_str());
+    return;
+  }
+  if (strcmp(line, "win") == 0) {
+    printWindows();
+    return;
+  }
+  if (strcmp(line, "off") == 0) {
+    pca9685().allOff();
+    Serial.println("[con] all pulses off");
+    return;
+  }
+  if (sscanf(line, "off %d", &id) == 1 && id >= 0 && id <= 5) {
+    pca9685().off(static_cast<uint8_t>(id));
+    Serial.printf("[con] ch%d pulse off\n", id);
+    return;
+  }
+  if (sscanf(line, "win %d %d %d", &id, &a, &b) == 3) {
+    if (id < 0 || id > 5) {
+      Serial.println("[con] servo id must be 0..5");
+    } else if (pca9685().setRange(static_cast<uint8_t>(id), static_cast<uint16_t>(a),
+                                  static_cast<uint16_t>(b))) {
+      Serial.printf("[con] ch%d window %d-%d us (RAM only - edit config.h to keep it)\n", id, a,
+                    b);
+    } else {
+      Serial.println("[con] rejected: need min < max, both inside 500..2500");
+    }
+    return;
+  }
+  if (sscanf(line, "servo %d %d", &id, &a) == 2) {
+    if (id < 0 || id > 5) {
+      Serial.println("[con] servo id must be 0..5");
+    } else if (!pca9685().present()) {
+      Serial.println("[con] no servo driver on the bus");
+    } else {
+      const bool ok = pca9685().setPulse(static_cast<uint8_t>(id), static_cast<uint16_t>(a));
+      uint16_t back = 0;
+      pca9685().readBackUs(static_cast<uint8_t>(id), &back);
+      Serial.printf("[con] ch%d <- %d us %s, chip says %u us, arm %.0f mA\n", id, a,
+                    ok ? "ok" : "FAILED", back, armMilliAmps());
+    }
+    return;
+  }
+  if (sscanf(line, "pct %d %d", &id, &a) == 2) {
+    if (id < 0 || id > 5) {
+      Serial.println("[con] servo id must be 0..5");
+    } else {
+      pca9685().setUnit(static_cast<uint8_t>(id), a / 100.0f);
+      uint16_t back = 0;
+      pca9685().readBackUs(static_cast<uint8_t>(id), &back);
+      Serial.printf("[con] ch%d <- %d%% of %u-%u us, chip says %u us, arm %.0f mA\n", id, a,
+                    pca9685().minUs(id), pca9685().maxUs(id), back, armMilliAmps());
+    }
+    return;
+  }
+  if (sscanf(line, "sb %d %d %d %d %d", &id, &a, &b, &c, &d) == 5) {
+    if (id < 0 || id > 5 || c <= 0 || d < 40) {
+      Serial.println("[con] usage: sb <id> <fromUs> <toUs> <stepUs> <dwellMs>=40");
+    } else {
+      runSweep(id, a, b, c, d);
+    }
+    return;
+  }
+  if (sscanf(line, "arm %f %f", &x, &y) == 2) {
+    ArmPose pose;
+    armSolve(x, y, &pose);
+    const bool applied = armApply(pose);
+    Serial.printf("[con] arm x=%.0f y=%.0f -> shoulder %.1f deg, elbow %.1f deg, %s\n", x, y,
+                  pose.shoulderDeg, pose.elbowDeg,
+                  applied ? "pulses set" : "outside a calibrated window, nothing moved");
+    if (!pose.reachable) {
+      Serial.println("[con]   that point is out of reach - solved for the nearest one instead");
+    }
+    return;
+  }
+  if (strcmp(line, "where") == 0) {
+    float wx = 0.0f;
+    float wy = 0.0f;
+    if (armForward(&wx, &wy)) {
+      Serial.printf("[con] arm is at x=%.0f mm, y=%.0f mm (reach %.0f mm/%.0f mm)\n", wx, wy,
+                    sqrtf(wx * wx + wy * wy), armMaxReachMm());
+    } else {
+      Serial.println("[con] cannot read the arm pulses back");
+    }
+    return;
+  }
+  Serial.printf("[con] unknown: %s (try help)\n", line);
+}
+
+}  // namespace
+
+void consoleBegin() {
+  g_length = 0;
+  Serial.println("[con] bench console ready - 'help' lists the commands");
+}
+
+void consoleLoop() {
+  while (Serial.available() > 0) {
+    const int raw = Serial.read();
+    if (raw < 0) break;
+    const char c = static_cast<char>(raw);
+    if (c == '\r') continue;
+    if (c != '\n') {
+      if (g_length + 1 < kLineMax) g_line[g_length++] = c;
+      continue;
+    }
+    g_line[g_length] = '\0';
+    const size_t used = g_length;
+    g_length = 0;
+    if (used == 0) continue;
+    handleLine(g_line);
+  }
+}

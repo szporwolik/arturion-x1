@@ -3,6 +3,7 @@
 
 #include "config.h"
 #include "buzzer.h"
+#include "console.h"
 #include "drive.h"
 #include "environment_sensor.h"
 #include "i2c_bus.h"
@@ -14,10 +15,13 @@
 #include "status_led.h"
 #include "web.h"
 
+// Outside the anonymous namespace on purpose: power_monitor.h declares it, so
+// the bench console can read the arm current while a servo is being moved.
+PowerMonitor g_power;
+
 namespace {
 
 Drive g_drive;
-PowerMonitor g_power;
 RangeMonitor g_range;
 Buzzer g_buzzer;
 StatusLed g_led;
@@ -87,6 +91,10 @@ void setup() {
     Serial.println("[wifi] no link yet - the rover keeps scanning for a known network");
   }
 
+  // The cable is the bench: this line makes servo work possible even when the
+  // radio is dead, which is exactly when somebody is holding a screwdriver.
+  consoleBegin();
+
   g_web.begin();
   otaBegin(g_drive, Serial);
 
@@ -111,6 +119,9 @@ void loop() {
   // which state it is in.
   g_buzzer.loop(now);
   g_web.loop();
+  // Nothing but a keystroke over the cable: it never waits, so the control loop
+  // keeps its timing whether anybody is typing or not.
+  consoleLoop();
   // The one light on the board: knows whether the rover has a network, whether a
   // panel is listening and whether the drive is armed. A timestamp compare, no
   // waiting.

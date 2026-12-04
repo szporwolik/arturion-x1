@@ -201,6 +201,11 @@ class WebController {
   float servoOut_[6] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
   float servoApplied_[6] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
   bool servoDriven_[6] = {false, false, false, false, false, false};
+  // When each channel was last told to hold. The arm is only powered while somebody is
+  // holding a button: the panel repeats its servo frames while held, and a channel that
+  // has not been refreshed within SERVO_HOLD_TIMEOUT_MS is released rather than left
+  // humming against gravity. Same rule the buzzer uses.
+  uint32_t servoHoldMs_[6] = {0, 0, 0, 0, 0, 0};
   float servoSlewPerSec_ = SERVO_SLEW_PER_SEC;
   uint32_t lastServoRampMs_ = 0;
   bool lightFront_ = false;

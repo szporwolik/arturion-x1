@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.12"
+#define FW_VERSION "0.4.18"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -123,25 +123,102 @@
 #define SERVO_MIN_US 1000
 #define SERVO_CENTER_US 1500
 #define SERVO_MAX_US 2000
-// Per-channel defaults, measured with tools/bench/servo-sweep.js on 2026-12-04.
-// A window is where the joint actually moves: channel 0 hit a stop at 1000 us
-// (845 mA peak) and stopped moving above ~1500, channel 1 sat at 600 mA against a
-// stop from 1450 us upwards. Channels 2 and 3 are left wide until the mechanism
-// is fixed - channel 2 drew 19 mA flat across the whole range (no movement at
-// all) and channel 3 drew 126 mA everywhere (a permanent bind), so narrowing them
-// would be a guess dressed up as a measurement.
-#define SERVO_WINDOW_0_MIN 1050
-#define SERVO_WINDOW_0_MAX 1500
-#define SERVO_WINDOW_1_MIN 1000
-#define SERVO_WINDOW_1_MAX 1400
-#define SERVO_WINDOW_2_MIN 1000
-#define SERVO_WINDOW_2_MAX 2000
+// Per-channel windows. A window is where the joint travels without forcing anything.
+// What the arm current says must be read with care: a servo pushing on a stop and a
+// servo carrying weight both draw hundreds of milliamps, and a joint held by friction
+// draws almost nothing either way. The reference kept below is therefore the pulse that
+// the owner confirmed by eye, with the camera (tools/bench/servo-camera-sweep.py) used
+// to check that the arm really moved between steps.
+//
+// Channel 0 (base), measured 2026-12-04 with tools/bench/servo-measure.py: settled
+// 16 mA at 1000, 1050, 1100, 1900, 1950 and 2000 us, and still 16 mA while travelling
+// 1000 -> 2000 -> 1000 in 10 us steps, so the whole 180 degrees is free. The earlier
+// 1050-1500 window came from a sweep taken with a weak servo supply and it cut 18
+// degrees off each end. Below ~1000 and above ~2000 us this servo simply stops moving
+// (peak 17 mA, no strain), so 180 degrees fits inside 1000-2000 on the base only.
+#define SERVO_WINDOW_0_MIN 600
+#define SERVO_WINDOW_0_MAX 2400
+// Channel 1 (shoulder), calibrated by eye on 2026-12-04 with the owner watching and
+// the console stepping the pulse: true 0 degrees at 400 us, true 180 degrees at 2700.
+// Both ends were found by bracketing - 500 was short of zero, 340 overshot it, 380/400
+// landed, and 2500 was 20 degrees short of full travel until the firmware ceiling was
+// raised. That is 2300 us for 180 degrees, or 12.8 us per degree on this servo, which
+// is far wider than the 500-2500 the listing quotes and wider than a 1000 us/180 degree
+// servo would allow. The rail drew 11-18 mA at both ends, so neither stop is being
+// forced: the pulse window is the servo's usable travel, not a mechanical limit.
+#define SERVO_WINDOW_1_MIN 400
+#define SERVO_WINDOW_1_MAX 2700
+// Channel 2 (elbow), calibrated by eye the same way as the shoulder on 2026-12-04 and
+// landing on the same numbers: 0 degrees at 400 us, 180 degrees at 2700. That is the
+// same servo model and the same batch, so the 2300 us span carries over - only the horn
+// could have shifted the zero, and it did not. An earlier attempt to narrow this channel
+// to a "free zone" at 1950-2350 came from measuring against servo units that were not
+// positioning at all, and it was wrong in both directions.
+#define SERVO_WINDOW_2_MIN 400
+#define SERVO_WINDOW_2_MAX 2700
 #define SERVO_WINDOW_3_MIN 1000
 #define SERVO_WINDOW_3_MAX 2000
-// The hard window: no command, calibrated or not, may leave it. 500-2500 us is
-// what these servos accept at all; the calibration above is what a joint may use.
-#define SERVO_HARD_MIN_US 500
-#define SERVO_HARD_MAX_US 2500
+// Mounting direction, one flag per channel: 1 means the joint turns the other way for
+// a rising pulse, so the normalised value is mirrored inside the window before it
+// becomes microseconds. Channel 1 needed this on 2026-12-04 - the owner confirmed that
+// 2700 us drove the arm the opposite way from 180 degrees - and it is the right fix
+// rather than moving the horn a tooth along the spline, which would shift the zero as
+// well. Raw pulse commands (`servo <id> <us>` in the bench console, the sweeps) are
+// deliberately NOT mirrored: finding the calibration is their job.
+#define SERVO_INVERT_0 0
+#define SERVO_INVERT_1 1
+#define SERVO_INVERT_2 0
+#define SERVO_INVERT_3 0
+#define SERVO_INVERT_4 0
+#define SERVO_INVERT_5 0
+// Which channel is which joint. Confirmed from photographs on 2026-12-04: turning
+// channel 1 swings the whole machine including the camera mast, so channel 1 is the
+// base, while channel 0 raises and lowers the arm with the background standing still,
+// so channel 0 is the shoulder. Channel 2 bends the forearm. An evening of calibration
+// went into the base while it was being called the shoulder, which is why this is
+// spelled out here rather than left to a comment somewhere else.
+// Which channel is which joint, as the owner sees the machine. The photographs taken
+// during this session suggested that channel 1 turned the whole machine with the camera
+// mast and channel 0 raised the arm, which is the opposite of what is written here; the
+// owner, watching the arm turn left and right, is certain channel 0 is the base. Both
+// readings are recorded so the next session can settle it in one look instead of an
+// evening. Everything downstream reads these three names, so fixing it is one edit.
+#define ARM_BASE_CHANNEL 0
+#define ARM_SHOULDER_CHANNEL 1
+#define ARM_ELBOW_CHANNEL 2
+// Both arm servos turned 180 degrees over 2300 us, so one conversion serves both; what
+// differs per joint is the pulse at which its angle is zero and which way it turns.
+#define ARM_US_PER_DEG 12.8f
+// The base is a different animal: calibrated against the owner's eye on 2026-12-04 it
+// turned 180 degrees over 1950 us, not 2300 - so microseconds per degree is per joint,
+// never a shared assumption. 0 degrees at 500 us, 180 at 2450, no inversion, and the
+// current stayed at 13 mA across the whole travel.
+#define ARM_BASE_ZERO_US 600.0f
+#define ARM_BASE_US_PER_DEG 10.0f
+#define ARM_BASE_DIR 1.0f
+// Link lengths in millimetres, pivot to pivot. The reference EEZYbotARM MK1 uses 61 and
+// 80; ours must be measured with a ruler because print scale and horn offsets are ours,
+// not theirs. Until then these are the reference numbers and the reach will be off.
+#define ARM_LINK_UPPER_MM 80.0f
+#define ARM_LINK_FORE_MM 80.0f
+// The four numbers that make the solved angles match the hardware:
+//   zero = pulse at which the upper arm points straight forward (shoulder) or the
+//          forearm continues the upper arm in a straight line (elbow)
+//   dir  = +1 when more microseconds raise the joint, -1 when they lower it
+#define ARM_SHOULDER_ZERO_US 1500.0f
+#define ARM_SHOULDER_DIR 1.0f
+#define ARM_ELBOW_ZERO_US 1500.0f
+#define ARM_ELBOW_DIR 1.0f
+// The hard window: no command, calibrated or not, may leave it. These servos do not
+// respect the 500-2500 us that the listing quotes: on channel 1 the true zero sits at
+// 400 us (owner's eye, bracketed down from 500 in 20 us steps) and at 2500 us the arm
+// is still 20 degrees short of the other end, with only 62-126 mA on the rail - so it
+// is not against a stop, it simply needs a wider pulse. The floor was already found to
+// be artificially high at 500 and then 400; the ceiling was too. Both ends of this
+// window are now wide enough to find a joint's real stops, and the per-channel windows
+// above are what keeps normal operation off them.
+#define SERVO_HARD_MIN_US 200
+#define SERVO_HARD_MAX_US 2700
 // A pulse write is a step: the joint is told to be somewhere else in one frame and
 // pulls whatever current closing that error needs. Two joints stepping together is
 // what lifts the ARM rail towards its trip, so every channel is walked to its
@@ -150,6 +227,10 @@
 // take turns. 2.0/s is a full 1000-2000 us sweep in half a second, near what these
 // servos can do unloaded, so the ramp stays out of the way of the operator.
 #define SERVO_SLEW_PER_SEC 2.0f
+// The arm is powered only while a button is held. The panel repeats its servo frames at
+// about 25 Hz while the operator holds; this is how long a channel may go unrefreshed
+// before its pulse is taken away and the joint goes slack.
+#define SERVO_HOLD_TIMEOUT_MS 400
 // How often the ramp is allowed to write. A joint sees a new pulse every 20 ms at
 // 50 Hz anyway, and six I2C transfers cost ~3 ms, so a finer tick would only spend
 // bus time the servos cannot use.

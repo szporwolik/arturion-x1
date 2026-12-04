@@ -83,3 +83,8 @@ class PowerMonitor {
   uint32_t overSinceMs_[3] = {0, 0, 0};
   uint32_t blankUntilMs_[3] = {0, 0, 0};
 };
+
+// The one instance, defined in main.cpp. WebController gets it by reference;
+// the bench console needs it too, because a joint's current is the only honest
+// way to find where a servo hits its stop.
+extern PowerMonitor g_power;

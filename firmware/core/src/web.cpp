@@ -255,6 +255,13 @@ void WebController::rampServos() {
   const float maxStep = servoSlewPerSec_ * dt;
   for (uint8_t id = 0; id < 6; id += 1) {
     if (!servoDriven_[id]) continue;
+    // Nobody has refreshed this channel: let go of the joint instead of holding it.
+    if (now - servoHoldMs_[id] > SERVO_HOLD_TIMEOUT_MS) {
+      pca9685().off(id);
+      servoDriven_[id] = false;
+      servoApplied_[id] = -1.0f;
+      continue;
+    }
     const float target = servos_[id];
     float out = servoOut_[id];
     const float delta = target - out;
@@ -1137,6 +1144,16 @@ void WebController::handleCommand(uint8_t client, const char* type,
       return;
     }
     servos_[id] = constrain(doc["value"] | 0.5f, 0.0f, 1.0f);
+    // A frame without `hold` is a one-shot pose (the console, a test rig); a frame with
+    // hold:false is the operator letting go and releases the joint at once.
+    if (doc["hold"].is<bool>() && !(doc["hold"] | true)) {
+      pca9685().off(static_cast<uint8_t>(id));
+      servoDriven_[id] = false;
+      servoApplied_[id] = -1.0f;
+      sendAck(client, "servo");
+      return;
+    }
+    servoHoldMs_[id] = millis();
     // Ids 0..3 are the arm (base, shoulder, elbow, gripper) on PCA channels 0..3,
     // id 4 and 5 are camera pan and tilt on 4 and 5 — the same numbers, which is
     // why this is a lookup and not a mapping table.
