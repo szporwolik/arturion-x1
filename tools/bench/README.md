@@ -25,7 +25,8 @@ node duty-sweep.js --side=both --from=0.05 --to=1 --step=0.05 --hold=5
 - `{"type":"arm","armed":false}` — disarms.
 
 `left = t + s`, `right = t − s`, both scaled by the same factor when the pair
-leaves −1…1. So `--side=left` is `t=duty/2, s=−duty/2`.
+leaves −1…1. So one wheel alone is `t = s = duty/2` for the left side and
+`t = −s = duty/2` for the right.
 
 ## drive-test.js
 
@@ -51,7 +52,9 @@ Flags worth reading:
 
 Holds one duty at a time (default 5 % steps, 5 s each, 1.2 s to settle) so a
 person can read force, speed or temperature off a dynamometer, and writes every
-telemetry frame to CSV:
+telemetry frame to CSV. `--side=left|right` drives one wheel and leaves the other
+at exactly 0, which is what a per-motor measurement needs; `--side=both` drives
+the pair.
 
 | column | meaning |
 |---|---|

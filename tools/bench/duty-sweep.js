@@ -4,8 +4,8 @@
 // the rig, and writes every telemetry frame to CSV: the rover's own duty, drive
 // current, rail voltage and the phase being held.
 //
-//   node sweep.js --side=both --from=0.05 --to=1 --step=0.05 --hold=5
-//   node sweep.js --side=left --from=0.1 --to=1 --step=0.1 --hold=8 --out=left.csv
+//   node duty-sweep.js --side=both --from=0.05 --to=1 --step=0.05 --hold=5
+//   node duty-sweep.js --side=left --from=0.1 --to=1 --step=0.1 --hold=8 --out=left.csv
 //
 // --side=left spins only the left wheel (right commanded to 0), so each motor can
 // be measured on its own.
@@ -30,6 +30,7 @@ const rows = [];
 let seq = 0;
 let armedNow = false;
 let lastFrame = null;
+let lastPower = null;
 let phase = null;
 let running = true;
 
@@ -43,6 +44,9 @@ ws.on('message', (data) => {
   if (f.type === 'telemetry') {
     lastFrame = f;
     const p = f.power && f.power.drive;
+    // Not every frame carries a power sample, so the console line keeps the last
+    // one that did instead of printing a hole.
+    if (p) lastPower = p;
     rows.push({
       at: new Date().toISOString(),
       ms: f.ms,
@@ -70,8 +74,10 @@ ws.on('message', (data) => {
 });
 
 function targetsFor(duty) {
-  if (SIDE === 'left') return { t: duty / 2, s: -duty / 2 };   // left = t + s
-  if (SIDE === 'right') return { t: duty / 2, s: duty / 2 };   // right = t - s
+  // left = t + s, right = t - s, so one wheel at rest is t = s = duty/2 for the
+  // left side and t = -s for the right.
+  if (SIDE === 'left') return { t: duty / 2, s: duty / 2 };
+  if (SIDE === 'right') return { t: duty / 2, s: -duty / 2 };
   return { t: duty, s: 0 };
 }
 
@@ -110,8 +116,9 @@ function targetsFor(duty) {
     phase.done = true;
     await sleep(HOLD * 1000);
     // Read the settled point while the wheels are still turning: after the
-    // disarm every duty is zero, which says nothing.
+    // disarm every duty is zero, and so is every current.
     const held = lastFrame;
+    const heldPower = lastPower;
     phase.done = false;           // the ramp down is marked as well
 
     alive = false;
@@ -120,7 +127,7 @@ function targetsFor(duty) {
     armedNow = false;
     await sleep(250);
     clearInterval(ticker);
-    const p = held && held.power && held.power.drive;
+    const p = heldPower;
     console.log(`    settled: left ${held ? held.left.toFixed(2) : '?'} right ${held ? held.right.toFixed(2) : '?'}` +
                 ` ${p ? p.ma : '?'} mA ${p ? p.mv : '?'} mV`);
   }
