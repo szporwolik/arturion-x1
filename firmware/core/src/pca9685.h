@@ -27,6 +27,9 @@ class Pca9685 {
   void allOff();
 
   uint16_t lastMicros(uint8_t channel) const;
+  // Reads the pulse width back out of the chip, so "the command was accepted" can
+  // be told apart from "the chip is really generating it".
+  bool readBackUs(uint8_t channel, uint16_t* micros) const;
 
  private:
   bool write8(uint8_t reg, uint8_t value);

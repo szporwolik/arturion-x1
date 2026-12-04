@@ -124,3 +124,15 @@ uint16_t Pca9685::lastMicros(uint8_t channel) const {
   if (channel >= PCA9685_CHANNELS) return 0;
   return micros_[channel];
 }
+
+bool Pca9685::readBackUs(uint8_t channel, uint16_t* micros) const {
+  if (!present_ || channel >= PCA9685_CHANNELS || micros == nullptr) return false;
+  // ON is always zero here, so the pulse length is the OFF count alone.
+  uint8_t data[4] = {0, 0, 0, 0};
+  const uint8_t reg = static_cast<uint8_t>(REG_LED0_ON_L + 4 * channel);
+  if (!i2cBus().readRegisters(PCA9685_ADDR, reg, data, sizeof(data))) return false;
+  const uint16_t counts = static_cast<uint16_t>(data[2] | (data[3] << 8));
+  const uint32_t periodUs = 1000000UL / PCA9685_PWM_HZ;
+  *micros = static_cast<uint16_t>((static_cast<uint32_t>(counts) * periodUs) / STEPS);
+  return true;
+}

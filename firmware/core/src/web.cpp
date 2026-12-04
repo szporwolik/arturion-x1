@@ -1247,6 +1247,14 @@ void WebController::broadcastTelemetry() {
   servoDriver["present"] = pca9685().present();
   servoDriver["minUs"] = SERVO_MIN_US;
   servoDriver["maxUs"] = SERVO_MAX_US;
+  // Pulse widths read back from the chip itself for the six joints: this is the
+  // only way to tell "the write was accepted" from "the chip is really
+  // generating it" without a scope.
+  JsonArray readback = servoDriver["readbackUs"].to<JsonArray>();
+  for (uint8_t ch = 0; ch < 6; ++ch) {
+    uint16_t us = 0;
+    readback.add(pca9685().readBackUs(ch, &us) ? us : -1);
+  }
 
   JsonObject lights = doc["lights"].to<JsonObject>();
   lights["front"] = lightFront_;
