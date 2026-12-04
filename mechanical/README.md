@@ -2,10 +2,13 @@
 
 One parametric OpenSCAD file holds the whole drive:
 
-**[`openscad/drive-assembly-v4.7.scad`](openscad/drive-assembly-v4.7.scad)** — file
-header says *ARTURION-X1 DRIVE V4.7*, units are millimetres, OpenSCAD 2021 or
-later. It replaces the earlier `wheel-hub-and-half-shaft.scad`, which modelled
-only the hub and the shaft; that file and its STL are gone.
+**[`openscad/drive-assembly.scad`](openscad/drive-assembly.scad)** — the header
+records the design revision (*ARTURION-X1 DRIVE V4.7*), units are millimetres,
+OpenSCAD 2021 or later. The file name carries no version on purpose: git is the
+version history, and a name with a number in it starts lying the first time
+somebody forgets to rename it. It replaces the earlier
+`wheel-hub-and-half-shaft.scad`, which modelled only the hub and the shaft; that
+file and its STL are gone.
 
 ## What is in it
 
@@ -60,12 +63,12 @@ Every part is already oriented for printing. PETG for the loaded brackets
 
 - `openscad/` — parametric sources, the only place geometry is edited.
 - `stl/` — exported meshes, one file per part, named after the `part` selector.
-  Currently empty: nothing has been exported from v4.7 yet.
+  Currently empty: nothing has been exported yet.
 - `3mf/` — slicer projects when a part needs specific settings.
 
 ## Status
 
-The file is a design, not a validated assembly. Nothing from v4.7 has been printed
+The file is a design, not a validated assembly. Nothing from it has been printed
 and measured yet, and the drive on the bench still runs the earlier, simpler
 mounting. Treat every dimension above as a hypothesis until the first coupon says
 otherwise, and record what changed here when it does.

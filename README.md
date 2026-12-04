@@ -325,7 +325,7 @@ arturion-x1/
 │   ├── electronics/    # BOM, pinout and wiring notes
 │   └── schematics/
 ├── mechanical/
-│   ├── openscad/        # Parametric source models (drive-assembly-v4.7.scad)
+│   ├── openscad/        # Parametric source models (drive-assembly.scad)
 │   ├── stl/
 │   └── 3mf/
 ├── docs/               # Architecture and build documentation
