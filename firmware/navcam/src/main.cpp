@@ -849,15 +849,30 @@ static void serveStream(WiFiClient &client, WiFiClient &newcomer) {
   const char *endReason = "client closed the socket";
   uint8_t streamQuality = CAM_JPEG_QUALITY;
   uint16_t calmFrames = 0;
+  // A connection that has not spoken yet. The panel probes more than one address
+  // before it settles on one, and a probe is a socket that connects and is dropped
+  // without a request: taking over on the bare connection would let a probe kill
+  // the stream that is actually on screen, which is how the panel spent a minute
+  // bouncing between two addresses. A newcomer is only believed once it has sent
+  // something, and one that hangs up first is quietly forgotten.
+  WiFiClient pending;
 
   while (client.connected()) {
     // A viewer that wants the port takes it, and it has to happen from inside the
     // loop: this function owns the task for the whole session, so a reload could
     // never be accepted while an old socket was still being served.
-    newcomer = streamServer.accept();
-    if (newcomer) {
-      endReason = "a new viewer took over";
-      break;
+    if (!pending) pending = streamServer.accept();
+    if (pending) {
+      if (pending.available() > 0) {
+        newcomer = pending;
+        pending = WiFiClient();
+        endReason = "a new viewer took over";
+        break;
+      }
+      if (!pending.connected()) {
+        pending.stop();
+        pending = WiFiClient();
+      }
     }
     // During an over-the-air update the radio belongs to the update: the panel
     // keeps the last picture on screen until the camera restarts.

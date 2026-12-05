@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.45"
+#define FW_VERSION "0.4.46"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -220,7 +220,13 @@
 #define SERVO_INVERT_1 1
 #define SERVO_INVERT_2 0
 #define SERVO_INVERT_3 0
-#define SERVO_INVERT_4 0
+// Camera pan (joint 4) drives the turret the wrong way round: measured on the
+// machine 2026-12-06 by moving pan 45 % -> 55 % and cross-correlating two frames,
+// the picture slid right, which means the camera turned *left*. Whoever is at the
+// stick wants "right" to look right, and the panel's top-view drawing already
+// assumes that, so the mirror belongs here and not in the panel. Operator:
+// "pan kamery na panelu lewo/prawo trzeba jeszcze odwrocic".
+#define SERVO_INVERT_4 1
 #define SERVO_INVERT_5 0
 // Which channel is which joint, as the owner sees the machine: watching the arm
 // turn left and right, he is certain channel 0 is the base - so this is the one

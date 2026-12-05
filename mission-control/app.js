@@ -5792,7 +5792,7 @@ function setupCamView() {
   renderCamView();
 }
 
-function linkCamera(raw, persist = true) {
+function linkCamera(raw, persist = true, triedFallback = false) {
   const url = normalizeCamera(raw);
   if (!url) {
     log(t('log.cameraBad'), 'warn');
@@ -5827,11 +5827,15 @@ function linkCamera(raw, persist = true) {
   const autoHost = persist ? '' : camCandidateUrls().find((c) => url.startsWith(c.stream))?.host || '';
 
   const onFail = () => {
-    if (autoHost) {
+    // One fallback per attempt, never a loop: with both addresses tried the panel
+    // waits for the retry beat, because bouncing between the two of them opened a
+    // stream, aborted it, opened the other and so on - a page can spend a minute
+    // like that and never show a picture.
+    if (autoHost && !triedFallback) {
       const next = camCandidateUrls().find((c) => c.host !== autoHost);
       if (next) {
         log(t('log.cameraFallback', { host: next.host }), 'warn');
-        linkCamera(next.stream, false);
+        linkCamera(next.stream, false, true);
         return;
       }
     }
