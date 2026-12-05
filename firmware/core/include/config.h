@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.30"
+#define FW_VERSION "0.4.31"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -155,7 +155,7 @@
 // is far wider than the 500-2500 the listing quotes and wider than a 1000 us/180 degree
 // servo would allow. The rail drew 11-18 mA at both ends, so neither stop is being
 // forced: the pulse window is the servo's usable travel, not a mechanical limit.
-#define SERVO_WINDOW_1_MIN 528
+#define SERVO_WINDOW_1_MIN 400
 #define SERVO_WINDOW_1_MAX 2700
 // Channel 2 (elbow), calibrated by eye the same way as the shoulder on 2026-12-04 and
 // landing on the same numbers: 0 degrees at 400 us, 180 degrees at 2700. That is the
@@ -179,7 +179,7 @@
 // put this flag on channel 1, believing 1 was the base - which left the base
 // unmirrored and inverted the shoulder that the operator actually drives as PWM 1.
 #define SERVO_INVERT_0 1
-#define SERVO_INVERT_1 1
+#define SERVO_INVERT_1 0
 #define SERVO_INVERT_2 0
 #define SERVO_INVERT_3 0
 #define SERVO_INVERT_4 0
