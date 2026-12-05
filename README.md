@@ -606,6 +606,27 @@ frame on the wire, stills 15–22 kB with no failure in 16 back-to-back requests
 during video and sound, sound at real-time 32 kB/s. Link quality dominates — the
 same code gave 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
 
+### Camera mount and enclosure
+
+The camera rides in a **printed case published on Printables**:
+[Xiao Sense case, Seeed Studio ESP32S3 Sense with bracket](https://www.printables.com/model/905838-xiao-sense-case-seeed-studio-esp32s3-sense-with-br/files).
+It is printed as published; no third-party model files are copied into this
+repository, only the link — so the licence on that page stays the licence of the
+case, and anyone reprinting it reads the terms there rather than here. If the case
+ever needs changing, the change goes in `mechanical/openscad/` with a note saying
+what was derived from what, because a derived model owes the original its licence.
+
+The case is bolted to a **mast at the rear of the deck, behind the arm and higher
+than it**, so the camera can look over the arm instead of into its back. Pan and
+tilt are two of the six PCA9685 channels (4 and 5), which is why the camera's
+servos ramp and hold exactly like the arm's.
+
+The whole machine stands on a **plywood chassis 400 × 300 × 6 mm (30 × 40 cm)**,
+the blank the rover is built on. The mast is not modelled yet:
+[`mechanical/openscad/navcam-01-assembply.scad`](mechanical/openscad/navcam-01-assembply.scad)
+holds what is known (the enclosure, the deck, the place on it) and lists what still
+has to be measured (mast height, tube diameter, where the base plate sits).
+
 ## Wi-Fi sleep, the quiet cause of "the rover is laggy"
 
 The ESP32 powers its radio down between beacons unless told otherwise, and that

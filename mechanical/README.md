@@ -1,6 +1,7 @@
 # Mechanical design
 
-One parametric OpenSCAD file holds the whole drive:
+One parametric OpenSCAD file holds the whole drive, and a second one holds the
+camera mast:
 
 **[`openscad/drive-assembly.scad`](openscad/drive-assembly.scad)** — the header
 records the design revision (*ARTURION-X1 DRIVE V4.7*), units are millimetres,
@@ -9,6 +10,13 @@ version history, and a name with a number in it starts lying the first time
 somebody forgets to rename it. It replaces the earlier
 `wheel-hub-and-half-shaft.scad`, which modelled only the hub and the shaft; that
 file and its STL are gone.
+
+**[`openscad/navcam-01-assembply.scad`](openscad/navcam-01-assembply.scad)** — the
+camera mast: the printed case (a Printables model, linked and not copied), the
+400 × 300 × 6 mm plywood deck it all stands on, and a list of the mast dimensions
+that are still unmeasured. Only the deck is a solid today; the mast appears when
+`mast_h` and `mast_d` are set from a real measurement, so the file cannot quietly
+grow a made-up height.
 
 ## What is in it
 
