@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.38"
+#define FW_VERSION "0.4.39"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -195,7 +195,12 @@
 // round, so it is the one channel that has to be mirrored. An earlier calibration
 // put this flag on channel 1, believing 1 was the base - which left the base
 // unmirrored and inverted the shoulder that the operator actually drives as PWM 1.
-#define SERVO_INVERT_0 0
+// 2026-12-05: the base was set back to 0 for a camera reading of the turret, and the
+// owner then reported left and right were the wrong way round with the arm mounted
+// ("baza lewo prawo, musimy zrobic invert per default, nie ogarne tego mechanicznie").
+// The flag is 1 again: a mirrored pulse is the right fix, because turning the servo or
+// its horn round moves the zero with it and costs a re-calibration of the window.
+#define SERVO_INVERT_0 1
 #define SERVO_INVERT_1 1
 #define SERVO_INVERT_2 0
 #define SERVO_INVERT_3 0
