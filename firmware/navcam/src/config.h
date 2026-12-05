@@ -8,7 +8,7 @@
 
 #pragma once
 
-#define NAVCAM_FW_VERSION "0.1.20"
+#define NAVCAM_FW_VERSION "0.1.21"
 
 // --------------------------------------------------------------------- camera
 // The OV2640/OV3660 on the Sense expansion board, wired to fixed GPIOs.
@@ -91,6 +91,23 @@
 // this link - 18 fps of 800x600 (about 330 kB/s) took the rover's telemetry down
 // from 10 Hz to 1.5 Hz and its socket writes from 6 ms to seconds.
 #define STREAM_TARGET_FPS 12
+
+// Dropping a viewer is the last resort, not the third option. This threshold used to
+// be 2000 ms inline, which meant one congested frame - entirely normal at -75 dBm -
+// ended the stream and the panel had to relink: that is the "rwanie polaczenia" the
+// owner reported on 2026-12-05. A frame that takes seconds is a slow link; a socket
+// that takes this long has stopped being a socket.
+#define STREAM_FRAME_WRITE_LIMIT_MS 6000
+
+// Adaptive quality. When a frame's write passes STREAM_CONGESTED_MS the link is short
+// of air, so the next frames are encoded at a coarser quality instead of letting the
+// queue grow until the connection breaks; after STREAM_CALM_FRAMES fast frames in a
+// row it steps back towards CAM_JPEG_QUALITY. Quality numbers are inverted in this
+// driver: higher is coarser.
+#define STREAM_CONGESTED_MS 400
+#define STREAM_QUALITY_MIN 10
+#define STREAM_QUALITY_MAX 30
+#define STREAM_CALM_FRAMES 20
 
 // How long a single join attempt waits before the loop tries again. The camera
 // serves its ports either way; only the network is missing while this runs.

@@ -805,11 +805,19 @@ static void handleStream() {
   uint32_t windowFrames = 0;
   bool firstPart = true;
   g_viewer = true;
+  // Why this session ended, printed once: a stream that dies every few seconds and a
+  // stream that was closed by the panel look identical from the outside otherwise.
+  const char *endReason = "klient zamknal";
+  uint8_t streamQuality = CAM_JPEG_QUALITY;
+  uint16_t calmFrames = 0;
 
   while (client.connected()) {
     // During an over-the-air update the radio belongs to the update: the panel
     // keeps the last picture on screen until the camera restarts.
-    if (g_otaActive) break;
+    if (g_otaActive) {
+      endReason = "aktualizacja OTA";
+      break;
+    }
 
     // The gate stays held from taking a frame to giving it back, so a rebuild
     // (a new size, a zoom, a full-resolution still) can never close the camera
@@ -861,9 +869,41 @@ static void handleStream() {
       g_streamH = frameH;
     }
     esp_camera_fb_return(fb);
+    // The quality step happens while the gate is still held: set_quality() goes into
+    // the same driver state that a size change rebuilds, and touching it from this
+    // task without the gate is how a stream and a rebuild collide.
+    if (bodyMs > STREAM_CONGESTED_MS) {
+      calmFrames = 0;
+      if (streamQuality < STREAM_QUALITY_MAX) {
+        streamQuality += 2;
+        if (streamQuality > STREAM_QUALITY_MAX) streamQuality = STREAM_QUALITY_MAX;
+        sensor_t *sensor = esp_camera_sensor_get();
+        if (sensor != nullptr) sensor->set_quality(sensor, streamQuality);
+        Serial.printf("stream: %u ms na klatke, jakosc -> %u\n", (unsigned)bodyMs,
+                      (unsigned)streamQuality);
+      }
+    } else if (streamQuality > CAM_JPEG_QUALITY) {
+      calmFrames += 1;
+      if (calmFrames >= STREAM_CALM_FRAMES) {
+        calmFrames = 0;
+        streamQuality -= 1;
+        if (streamQuality < CAM_JPEG_QUALITY) streamQuality = CAM_JPEG_QUALITY;
+        sensor_t *sensor = esp_camera_sensor_get();
+        if (sensor != nullptr) sensor->set_quality(sensor, streamQuality);
+        Serial.printf("stream: spokojnie, jakosc -> %u\n", (unsigned)streamQuality);
+      }
+    }
     xSemaphoreGive(g_camGate);
-    if (bodyWritten != frameBytes) break;   // the viewer went away mid-frame
-    if (bodyMs > 2000) break;               // wedged socket, stop holding the port
+    if (bodyWritten != frameBytes) {
+      endReason = "klient odszedl w polowie klatki";
+      break;
+    }
+    if (bodyMs > STREAM_FRAME_WRITE_LIMIT_MS) {
+      // Only a socket that has stopped moving is dropped. A slow frame at a weak
+      // signal is what the adaptive quality above is for.
+      endReason = "gniazdko stanelo";
+      break;
+    }
     const uint32_t writeEnd = micros();
 
     g_captureMs = g_captureMs * 0.8f + (capEnd - capStart) / 1000.0f * 0.2f;
@@ -885,6 +925,14 @@ static void handleStream() {
   client.stop();
   g_streamFps = 0;
   g_viewer = false;
+  // The quality is a shared sensor setting, so hand it back the way it was found -
+  // otherwise one congested session leaves the next viewer with a coarser picture.
+  sensor_t *sensor = esp_camera_sensor_get();
+  if (sensor != nullptr && streamQuality != CAM_JPEG_QUALITY) {
+    sensor->set_quality(sensor, CAM_JPEG_QUALITY);
+  }
+  Serial.printf("stream: koniec (%s), %u klatek, ostatnia jakosc %u\n", endReason,
+                (unsigned)g_frames, (unsigned)streamQuality);
 }
 
 static void handleAudio() {

@@ -340,11 +340,30 @@ const signed = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
 // typed into the camera settings overrides it.
 const CAM_HOST_NAME = 'arturion-x1-cam01.local';
 
-function camCandidateUrls() {
+// A name that resolved once is slower and less reliable than the address it resolved
+// to: every new socket - and the stream opens one, the plots another, /status a third -
+// asks mDNS again, and on a weak link an mDNS lookup that times out looks exactly like
+// a camera that went away. So the first answer from /status is remembered and tried
+// before the name, for this session only: an address can go stale after a router
+// reboot, a name cannot.
+let camKnownIp = '';
+
+function camHostUrls(host) {
   const proto = location.protocol === 'https:' ? 'https:' : 'http:';
-  return [
-    { host: CAM_HOST_NAME, stream: `${proto}//${CAM_HOST_NAME}:81/stream`, still: `${proto}//${CAM_HOST_NAME}/capture`, audio: `${proto}//${CAM_HOST_NAME}:82/audio.wav` }
-  ];
+  return {
+    host,
+    stream: `${proto}//${host}:81/stream`,
+    still: `${proto}//${host}/capture`,
+    audio: `${proto}//${host}:82/audio.wav`,
+    pages: `${proto}//${host}`,
+  };
+}
+
+function camCandidateUrls() {
+  const list = [];
+  if (camKnownIp) list.push(camHostUrls(camKnownIp));
+  list.push(camHostUrls(CAM_HOST_NAME));
+  return list;
 }
 
 function autoCamUrl(kind) {
@@ -1629,6 +1648,10 @@ function megaText(free, total) {
 
 function applyCamTelemetry(st) {
   state.camTele = st;
+  // The address that just answered is the cheapest one to use next time: it skips
+  // mDNS on every further request, and it is what keeps a weak link from looking like
+  // a dead camera.
+  if (typeof st.ip === 'string' && st.ip) camKnownIp = st.ip;
   renderCamView();   // the zoom chips quote how many pixels each step uses
   els.cIp.textContent = st.ip || '—';
   els.cSsid.textContent = st.ssid || '—';
@@ -5335,6 +5358,9 @@ function cameraFailed() {
   els.camState.removeAttribute('data-i18n');
   els.snapshotBtn.disabled = !state.camLive && !directStillUrl();
   log(t('log.cameraFail'), 'warn');
+  // Forget the remembered address: if it answered before and does not now, the lease
+  // may have moved, and the next attempt should ask the name again.
+  camKnownIp = '';
   scheduleCameraRetry();
 }
 
