@@ -276,6 +276,17 @@ function loadMapping() {
   return mapping;
 }
 
+// The module is bolted to the mast the wrong way up, so reversing both sensor
+// axes is what makes the picture normal: two reversals are a half turn, which is
+// exactly what an upside-down mount needs. These are therefore the *normal*
+// values, not a modification, and both orientation chips stay dark while they are
+// in force. Operator, 2026-12-05: "wisi do gory nogami, domyslnie powinna pokazywac
+// dobry obraz, bez zaznaczonego lustro i do gory nogami".
+// Declared up here because `state` asks camViewDefaults() for its starting view
+// while this file is still being evaluated: a `const` further down would still be
+// in its temporal dead zone and the panel would die on load.
+const CAM_MOUNTED = { mirror: 1, flip: 1 };
+
 const state = {
   ws: null,
   host: store.get('rover.host', '') || autoHost(),
@@ -5552,14 +5563,6 @@ function streamSupported() {
 // effects), so nothing has to be translated twice. The rover keeps a copy so a
 // fresh browser starts where the last one left off.
 const CAM_VIEW_KEYS = ['brightness', 'contrast', 'saturation', 'sharpness', 'effect'];
-
-// The module is bolted to the mast the wrong way up, so reversing both sensor
-// axes is what makes the picture normal: two reversals are a half turn, which is
-// exactly what an upside-down mount needs. These are therefore the *normal*
-// values, not a modification, and both orientation chips stay dark while they are
-// in force. Operator, 2026-12-05: "wisi do gory nogami, domyslnie powinna pokazywac
-// dobry obraz, bez zaznaczonego lustro i do gory nogami".
-const CAM_MOUNTED = { mirror: 1, flip: 1 };
 
 function camViewDefaults() {
   // The panel sends its whole view on every connect, so these must stay equal to
