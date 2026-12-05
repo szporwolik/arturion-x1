@@ -52,7 +52,11 @@
 // ------------------------------------------------------------------- globals
 
 static WebServer pagesServer(PORT_PAGES);
-static WebServer streamServer(PORT_STREAM);
+// A raw socket rather than a WebServer, deliberately: WebServer runs one handler
+// to completion, so while a viewer streamed, every later request waited in the
+// listen queue and a page reload could sit there for ever. This one accepts at
+// will, which is what lets a new viewer take the port from an old one.
+static WiFiServer streamServer(PORT_STREAM);
 static WebServer audioServer(PORT_AUDIO);
 static I2SClass I2S;
 
@@ -87,8 +91,8 @@ struct ViewSettings {
   int saturation = 0;
   int sharpness = 0;
   int effect = 0;   // 0 none, 1 negative, 2 grayscale, 3 reddish, 4 greenish, 5 bluish, 6 sepia
-  int mirror = 1;
-  int flip = 1;     // the OV3660 sits upside down on this board and looks the other way
+  int mirror = 1;   // the raw picture is mirrored; this one reversal puts it right
+  int flip = 0;     // measured by the operator 2026-12-05: mirror alone is the correct pair
   char preset[12] = "auto";
 };
 
@@ -299,10 +303,11 @@ static bool startCamera(framesize_t fs, int zoom) {
   sensor_t *s = esp_camera_sensor_get();
   if (s == nullptr) return false;
 
-  // The OV3660 on this board sits upside down and its colours are heavy.
+  // The OV3660 on this board is colour-heavy. Its mounting is handled by the
+  // defaults in g_view: this used to force a vertical flip here on the assumption
+  // that the module sat upside down, which fought the panel and turned a correct
+  // picture upside down at every boot.
   if (s->id.PID == OV3660_PID) {
-    s->set_vflip(s, 1);
-    g_view.flip = 1;
     g_view.saturation = -2;
   }
   s->set_framesize(s, fs);
@@ -786,11 +791,45 @@ static bool jpegSize(const uint8_t *buf, size_t len, uint16_t &width, uint16_t &
   return false;
 }
 
+// Reads the request line and throws the headers away. The stream lives on a raw
+// socket, so the path has to be read by hand - a browser always sends the full
+// request, and reading it keeps the socket honest before the first frame.
+static bool readStreamRequest(WiFiClient &client, String &path) {
+  if (!client.connected()) return false;
+  String line = client.readStringUntil('\n');
+  while (line.length() > 0 && (line.endsWith("\r") || line.endsWith("\n"))) {
+    line.remove(line.length() - 1);
+  }
+  const int firstSpace = line.indexOf(' ');
+  const int secondSpace = firstSpace < 0 ? -1 : line.indexOf(' ', firstSpace + 1);
+  path = (firstSpace > 0 && secondSpace > firstSpace)
+             ? line.substring(firstSpace + 1, secondSpace)
+             : String();
+  const uint32_t deadline = millis() + 2000;
+  while (millis() < deadline) {
+    String header = client.readStringUntil('\n');
+    if (header.length() == 0 || header == "\r") break;
+  }
+  return path.length() > 0;
+}
+
 // A response that never ends cannot go through WebServer::send(), which would
 // want a length first, so the status line and headers are written by hand.
-static void handleStream() {
-  auto client = streamServer.client();
-  if (!client) return;
+static void serveStream(WiFiClient &client, WiFiClient &newcomer) {
+  String path;
+  if (!readStreamRequest(client, path)) {
+    client.stop();
+    return;
+  }
+  if (path != "/stream") {
+    const String body = "only /stream here";
+    String head = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                  "Access-Control-Allow-Origin: *\r\nCache-Control: no-store\r\n"
+                  "Connection: close\r\nContent-Length: " + String(body.length()) + "\r\n\r\n" + body;
+    client.write(reinterpret_cast<const uint8_t *>(head.c_str()), head.length());
+    client.stop();
+    return;
+  }
   // Without this, Nagle holds every small header write for ~40 ms and the
   // frame rate collapses regardless of the target.
   client.setNoDelay(true);
@@ -807,11 +846,19 @@ static void handleStream() {
   g_viewer = true;
   // Why this session ended, printed once: a stream that dies every few seconds and a
   // stream that was closed by the panel look identical from the outside otherwise.
-  const char *endReason = "klient zamknal";
+  const char *endReason = "client closed the socket";
   uint8_t streamQuality = CAM_JPEG_QUALITY;
   uint16_t calmFrames = 0;
 
   while (client.connected()) {
+    // A viewer that wants the port takes it, and it has to happen from inside the
+    // loop: this function owns the task for the whole session, so a reload could
+    // never be accepted while an old socket was still being served.
+    newcomer = streamServer.accept();
+    if (newcomer) {
+      endReason = "a new viewer took over";
+      break;
+    }
     // During an over-the-air update the radio belongs to the update: the panel
     // keeps the last picture on screen until the camera restarts.
     if (g_otaActive) {
@@ -1016,11 +1063,11 @@ static void handleAudio() {
     // A failed or wedged write means the listener is gone: stop, or this port
     // would stay blocked by a socket nobody reads (a closed tab looks the same).
     if (written != bytes) {
-      endReason = "zapis nieudany";
+      endReason = "write failed";
       break;
     }
     if (writeMs > 2000) {
-      endReason = "klient nie czyta";
+      endReason = "client stopped reading";
       break;
     }
     client.print("\r\n");
@@ -1062,10 +1109,25 @@ static void pagesTask(void *) {
   delay(1);
 }
 
+// Newest viewer wins. A hard refresh leaves the previous socket open for a
+// moment, and waiting for it to die is why the picture appeared only every other
+// refresh: the old session held the port and the new request was never accepted
+// while the stream handler was busy with it. The accept happens inside the frame
+// loop, so a takeover costs one frame at most.
 static void streamTask(void *) {
+  WiFiClient viewer;
   for (;;) {
-    streamServer.handleClient();
-    delay(1);
+    if (!viewer) {
+      viewer = streamServer.accept();
+      if (!viewer) {
+        delay(1);
+        continue;
+      }
+    }
+    WiFiClient newcomer;
+    serveStream(viewer, newcomer);
+    viewer.stop();
+    viewer = newcomer;
   }
 }
 
@@ -1205,14 +1267,14 @@ void setup() {
   if (!g_cameraOk) {
     Serial.println("the camera did not start - will retry shortly.");
   } else {
-    Serial.printf("Kamera gotowa: %ux%u JPEG, zoom %dx.\n",
+    Serial.printf("Camera ready: %ux%u JPEG, zoom %dx.\n",
                   resolution[streamFramesize()].width, resolution[streamFramesize()].height,
                   g_stream.zoom);
   }
   if (!startMic()) {
     Serial.println("the microphone did not start - check the expansion board.");
   } else {
-    Serial.println("Mikrofon gotowy: 16 kHz mono.");
+    Serial.println("Microphone ready: 16 kHz mono.");
   }
 
   // Servers, routes, tasks and OTA come up before the network does: without a
@@ -1228,11 +1290,8 @@ void setup() {
   });
   pagesServer.begin();
 
-  streamServer.on("/stream", handleStream);
-  streamServer.onNotFound([]() {
-    sendText(streamServer, 404, "text/plain; charset=utf-8", "only /stream here");
-  });
   streamServer.begin();
+  streamServer.setNoDelay(true);
 
   audioServer.on("/audio.wav", handleAudio);
   audioServer.on("/audio", handleAudio);
@@ -1252,13 +1311,13 @@ void setup() {
   // this moment the camera keeps serving locally and loop() retries for ever.
   if (joinNetwork(WIFI_HOME_TIMEOUT_MS)) {
     startMdns();
-    Serial.printf("Adres: http://%s\n", WiFi.localIP().toString().c_str());
-    Serial.printf("Nazwa w sieci (DHCP): %s\n", WiFi.getHostname());
+    Serial.printf("Address: http://%s\n", WiFi.localIP().toString().c_str());
+    Serial.printf("DHCP hostname: %s\n", WiFi.getHostname());
   } else {
     Serial.println("no network yet - servers are up, the loop keeps trying");
   }
 
-  Serial.println("Gotowe: / , /status , /capture na porcie 80, /stream na 81, /audio.wav na 82");
+  Serial.println("Ready: / , /status , /capture on port 80, /stream on 81, /audio.wav on 82");
 }
 
 void loop() {

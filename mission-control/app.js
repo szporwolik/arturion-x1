@@ -276,16 +276,16 @@ function loadMapping() {
   return mapping;
 }
 
-// The module is bolted to the mast the wrong way up, so reversing both sensor
-// axes is what makes the picture normal: two reversals are a half turn, which is
-// exactly what an upside-down mount needs. These are therefore the *normal*
-// values, not a modification, and both orientation chips stay dark while they are
-// in force. Operator, 2026-12-05: "wisi do gory nogami, domyslnie powinna pokazywac
-// dobry obraz, bez zaznaczonego lustro i do gory nogami".
+// The module is mounted so that the sensor's raw picture is mirrored, and one
+// horizontal reversal is all it takes to put the world back the right way round.
+// These are therefore the *normal* values, not a modification, and both
+// orientation chips stay dark while they are in force. Measured by the operator,
+// 2026-12-05: at the old pair he had to click `Lustro` and `Do góry nogami` to get
+// a right-way-round picture - the panel had been compensating the wrong axis.
 // Declared up here because `state` asks camViewDefaults() for its starting view
 // while this file is still being evaluated: a `const` further down would still be
 // in its temporal dead zone and the panel would die on load.
-const CAM_MOUNTED = { mirror: 1, flip: 1 };
+const CAM_MOUNTED = { mirror: 1, flip: 0 };
 
 const state = {
   ws: null,
@@ -5574,15 +5574,12 @@ function camViewDefaults() {
   };
 }
 
-// A chip lights only when the picture departs from that normal state, and it
-// names what the departure does to the world rather than which register moved:
-// `Lustro` is on when the picture reads backwards (an odd number of reversals),
-// `Do góry nogami` when the top of the world is at the bottom of the frame. From
-// the normal pair one click on either chip lights exactly one lamp.
+// A chip lights only when the picture departs from that normal state, and because
+// the registers map one-to-one onto the two visual axes on this mount, a chip being
+// lit means exactly what its label says: `Lustro` for a left-right reversal,
+// `Do góry nogami` for a top-bottom one. Both dark is the normal picture.
 function orientIsOn(key, view = state.camView) {
-  const mirror = Number(view.mirror) ? 1 : 0;
-  const flip = Number(view.flip) ? 1 : 0;
-  return key === 'mirror' ? (mirror + flip) % 2 === 1 : flip === 0;
+  return (Number(view[key]) ? 1 : 0) !== CAM_MOUNTED[key];
 }
 
 // The stream runs on its own port, 81, while settings, stills, previews and
@@ -5757,15 +5754,9 @@ function setupCamView() {
       const chip = event.target.closest('[data-orient]');
       if (!chip) return;
       const key = chip.dataset.orient;
-      // `Lustro` reverses one axis. `Do góry nogami` turns the picture half over,
-      // which on this mount means swapping both registers - one axis alone would
-      // leave the world read backwards as well as upside down.
-      if (key === 'mirror') {
-        state.camView.mirror = state.camView.mirror ? 0 : 1;
-      } else {
-        state.camView.flip = state.camView.flip ? 0 : 1;
-        state.camView.mirror = state.camView.mirror ? 0 : 1;
-      }
+      // Each chip is one sensor register, and on this mount each register is one
+      // visual axis, so the click does what the label promises and nothing else.
+      state.camView[key] = state.camView[key] ? 0 : 1;
       renderCamView();
       sendCamView(0);
     });
