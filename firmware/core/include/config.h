@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.43"
+#define FW_VERSION "0.4.44"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -187,6 +187,16 @@
 // not - so this is a starting point to be narrowed against the stops, not a calibration.
 #define SERVO_WINDOW_3_MIN 360
 #define SERVO_WINDOW_3_MAX 2700
+// Channels 4 and 5 (camera pan and tilt) are the same 9 g servos as the shoulder and the
+// gripper, and the owner confirmed as much when he plugged them in on 2026-12-05: "serwo
+// od kamery podpiete, to takie miniaki jak w robocie". So they start from the same
+// borrowed window rather than from the untested 1000-2000 default. What the pan bracket
+// and the tilt arm actually allow is a separate question and will be narrowed from the
+// angles the operator dictates, exactly like the gripper was.
+#define SERVO_WINDOW_4_MIN 360
+#define SERVO_WINDOW_4_MAX 2700
+#define SERVO_WINDOW_5_MIN 360
+#define SERVO_WINDOW_5_MAX 2700
 // Per-channel mounting direction, one flag per joint (channel = SERVO_CHANNEL(joint)).
 // 1 means the joint turns the other way for a rising pulse, so the normalised value is
 // mirrored inside the window before it becomes microseconds. Channel 1 needed this on 2026-12-04 - the owner confirmed that

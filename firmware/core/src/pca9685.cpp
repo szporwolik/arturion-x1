@@ -76,10 +76,10 @@ void Pca9685::begin() {
   // SERVO_CHANNEL(n) and every channel without a joint keeps the datasheet default.
   const uint16_t jointMin[SERVO_COUNT] = {SERVO_WINDOW_0_MIN, SERVO_WINDOW_1_MIN,
                                           SERVO_WINDOW_2_MIN, SERVO_WINDOW_3_MIN,
-                                          SERVO_MIN_US, SERVO_MIN_US};
+                                          SERVO_WINDOW_4_MIN, SERVO_WINDOW_5_MIN};
   const uint16_t jointMax[SERVO_COUNT] = {SERVO_WINDOW_0_MAX, SERVO_WINDOW_1_MAX,
                                           SERVO_WINDOW_2_MAX, SERVO_WINDOW_3_MAX,
-                                          SERVO_MAX_US, SERVO_MAX_US};
+                                          SERVO_WINDOW_4_MAX, SERVO_WINDOW_5_MAX};
   for (uint8_t i = 0; i < PCA9685_CHANNELS; ++i) {
     micros_[i] = 0;
     const bool joint = i >= SERVO_FIRST_CHANNEL && i <= SERVO_LAST_CHANNEL;
