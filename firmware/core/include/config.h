@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.33"
+#define FW_VERSION "0.4.36"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -204,9 +204,12 @@
 #define ARM_BASE_CHANNEL 0
 #define ARM_SHOULDER_CHANNEL 1
 #define ARM_ELBOW_CHANNEL 2
-// The two arm servos turned 180 degrees over 2300 us, so one conversion serves both;
-// what differs per joint is the pulse at which its angle is zero and which way it turns.
-#define ARM_US_PER_DEG 12.8f
+// The two arm servos turn 180 degrees across their own window, and the shoulders of that
+// conversion are no longer shared: arm.cpp derives microseconds per degree from each
+// channel's window (span / 180), because the shoulder window is 2400 us wide and the
+// elbow's 2300 - one constant for both put the shoulder's solved poses up to 60 us
+// outside its own travel. The base keeps its own conversion below, since its window is
+// 1800 us wide and its angles come from pulseFor-style arithmetic of its own.
 // The base is a different animal: its window and its conversion are per joint,
 // never a shared assumption. These constants define 0 degrees at 600 us and 180
 // at 2400 (600 + 180 * 10), and channel 0 is mirrored by SERVO_INVERT_0, because
@@ -222,11 +225,19 @@
 #define ARM_LINK_FORE_MM 80.0f
 // The four numbers that make the solved angles match the hardware:
 //   zero = pulse at which the upper arm points straight forward (shoulder) or the
-//          forearm continues the upper arm in a straight line (elbow)
+//          forearm is folded back on the upper arm (elbow)
 //   dir  = +1 when more microseconds raise the joint, -1 when they lower it
+// Shoulder: the window is 300-2700 us and the measured travel is 400 = arm down,
+// 2700 = arm up, so horizontal - the zero of armSolve() - sits at the middle of the
+// window, 1500 us, and dir is +1 (more microseconds raise the arm; the camera said
+// 400 is lower than 680 before the inversion flag was moved onto this channel).
+// Elbow: the zero is the folded end, and the folded end is taken to be the window
+// minimum. That is INFERRED, not measured - the elbow was never photographed at both
+// ends with the camera aimed at it - so if a solved pose bends the forearm the wrong
+// way, this is the one line to change (400 becomes 2700 and ARM_ELBOW_DIR becomes -1).
 #define ARM_SHOULDER_ZERO_US 1500.0f
 #define ARM_SHOULDER_DIR 1.0f
-#define ARM_ELBOW_ZERO_US 1500.0f
+#define ARM_ELBOW_ZERO_US 400.0f
 #define ARM_ELBOW_DIR 1.0f
 // The hard window: what `win` / servo_cfg may set a channel window to, and the one
 // bound no window can exceed. These servos do not respect the 500-2500 us that the

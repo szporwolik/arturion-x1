@@ -237,3 +237,78 @@ channel's window is now **refused** rather than clamped, so nothing can drive a 
 its calibrated travel and report success. `win <id> <min> <max>` in the bench console (RAM
 only) or `servo_cfg` over the WebSocket moves the window when a joint is re-calibrated;
 `setRange()` keeps it inside 200-2700 us with at least 100 us of travel.
+
+## The workspace map: shoulder and elbow together (2026-12-05)
+
+One joint at a time finds the ends of a range and says nothing about the middle, so
+`tools/bench/servo-workspace.py` steps both joints over a grid, releases them between
+poses, and records what the arm rail reads at each pair. Settle 1.8 s, release 0.4 s,
+shoulder 300-2700 in 400 us steps, elbow 400-2700 in 460 us steps:
+
+| elbow \ shoulder | 300 | 700 | 1100 | 1500 | 1900 | 2300 | 2700 |
+|---|---|---|---|---|---|---|---|
+| 400  | . | # | # | # | # | # | # |
+| 860  | o | o | # | # | # | # | # |
+| 1320 | . | o | # | # | # | # | # |
+| 1780 | # | # | # | o | # | # | # |
+| 2240 | o | o | # | # | # | # | # |
+| 2700 | . | # | o | # | # | # | # |
+
+`. free (<120 mA) · o loaded (120-350) · # straining (350-700) · ! stalled (>700)`
+
+The map is almost all `#`: **folding the elbow does not rescue the shoulder**. The only
+column that is ever free is the shoulder at 300 us, which is the pose where the arm rests
+on its platform and the servo has nothing to hold. A stray `o` here and there is the
+measurement landing while the joint was still moving, not a usable region - and that is
+worth saying out loud, because a table this noisy invites reading a shape into it.
+
+Two controls back the reading up:
+
+- **Elbow alone**, shoulder released, 3 s per step: 400, 800, 1200, 1600, 2000, 2400 and
+  2700 us all drew 13-14 mA. The elbow is free across its whole window when it only has to
+  move the forearm - so the strain in the map above is the shoulder, not the elbow.
+- **One pose held for ten seconds** (shoulder 1500, elbow 1320): 626, 913, 775, 742, 719,
+  698, 637, 724, 722, 720 mA, with the rail sagging to 4.79-4.83 V. It does not settle
+  down, which rules out the "the sweep was too fast, it was still travelling" explanation
+  that had already fooled this bench once.
+
+Conclusion, and it is a mechanical one: with 9 g servos this arm has two usable poses,
+"resting down" and "resting up", and nothing in between. The EEZYbotARM family expects
+MG996R-class servos on the base and shoulder for exactly this reason. Until one is fitted
+(or the arm is counterweighted), the honest thing for the firmware to do is what it does:
+hold no pose it cannot hold, and power nothing at boot.
+
+## Kinematics: three bugs that only a round trip could find
+
+`arm <x> <y>` followed by `where` is the test - solve a point, write the pulses, read them
+back, and see whether the arm is where it was asked to be.
+
+1. **`armApply()` double-inverted the shoulder.** It computed a pulse, turned it into a
+   normalised unit, and handed that to `setUnit()`, which mirrors the value again for a
+   channel whose `SERVO_INVERT_n` is 1 - and the shoulder is exactly that channel. Poses
+   came out mirrored about the middle of the window, and a 0 degree pose still looked
+   right because 0.5 is the one value a mirror does not move. The kinematics now speak
+   microseconds end to end and write with `setPulse()`; `setUnit()` stays the panel's
+   path, where "one end of the window" is what a slider means.
+2. **The solver returned the elbow's supplement.** `armSolve()` reported `180 - inner`
+   while `armForward()` was written for the inner angle (180 degrees = straight arm), so
+   the two disagreed by construction: `arm 80 10` landed at (111, 83). Now `arm 80 10`
+   reads back as exactly (80, 10), and a host check of ten targets round-trips with 0.00 mm
+   error.
+3. **One microsecond-per-degree constant for both joints.** The shoulder window is 2400 us
+   wide, the elbow's 2300, and 180 degrees spans the window in both cases, so the
+   conversion is derived per channel from the window itself. A shared 12.8 us/deg put the
+   shoulder's solved poses up to 60 us outside its own travel - which, now that pulses
+   outside a window are refused, would have looked like "the arm cannot reach that".
+
+A refused pose now names what it needed, e.g. `[arm] needs shoulder 2792 us (window
+300-2700) - outside and elbow 1085 us (window 400-2700)`, because that is a calibration
+question and not an error.
+
+Still unmeasured, and the reason `ARM_LINK_UPPER_MM` / `ARM_LINK_FORE_MM` are still the
+reference 80/80: the two link lengths (a ruler, pivot to pivot), the pulse at which the
+upper arm is truly horizontal (`ARM_SHOULDER_ZERO_US`, currently the middle of the window
+by inference), and which end of the elbow's window is the folded one
+(`ARM_ELBOW_ZERO_US 400`, also inferred - the camera was never aimed at the elbow at both
+ends). With the reach model wrong by an unknown amount, `arm 60 40` currently asks for
+2792 us of shoulder and is correctly refused.

@@ -134,6 +134,21 @@ It opens the port with DTR and RTS low, like every other tool here: pyserial
 asserts both on open and this board resets on that, which silently loses the first
 seconds of commands.
 
+## servo-workspace.py
+
+Maps the arm over a grid of shoulder x elbow pulses and records the arm rail
+current at each pair, because one joint at a time only finds the ends of a range:
+
+```powershell
+python tools/bench/servo-workspace.py
+python tools/bench/servo-workspace.py --shoulder 300 2700 400 --elbow 400 2700 460 --json map.json
+```
+
+The matrix marks `.` free, `o` loaded, `#` straining, `!` stalled. Both joints are
+released between poses so one measurement does not warm the servo for the next, and
+`--abort-ma` stops the run rather than leaving a joint stalled. Results for 2026-12-05
+are in [docs/arm-calibration.md](../../docs/arm-calibration.md).
+
 ## Results so far
 
 See [docs/bench-tests.md](../../docs/bench-tests.md) for the run of 2026-12-04:
