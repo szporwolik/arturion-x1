@@ -1188,6 +1188,16 @@ void setup() {
   Serial.printf("Reset: %s\n", resetReasonName(esp_reset_reason()));
   Serial.println("ARTURION-X1 " NAVCAM_HOSTNAME " " NAVCAM_FW_VERSION);
 
+  // The network stack has to exist before any server opens a listening socket. This
+  // line is the reason the camera that was flashed on 2026-12-05 came up and then
+  // panicked: NetworkServer::begin() went into lwIP with a NULL core mutex -
+  // "assert failed: xQueueSemaphoreTake" - because the three servers were started
+  // before anything had touched Wi-Fi. WiFi.mode() initialises lwIP in station mode
+  // without joining a network and without waiting, so "servers and camera first, the
+  // link later" still holds; only the stack is brought up early.
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+
   g_camGate = xSemaphoreCreateMutex();
   if (g_camGate == nullptr) Serial.println("Brak muteksu kamery — strumień bez zabezpieczenia");
 
