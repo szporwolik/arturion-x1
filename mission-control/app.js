@@ -5528,13 +5528,15 @@ function streamSupported() {
 const CAM_VIEW_KEYS = ['brightness', 'contrast', 'saturation', 'sharpness', 'effect'];
 
 function camViewDefaults() {
-  // `flip` is the sensor's own register, and the module is bolted to the mast
-  // upside down, so 1 is the upright picture here (the navcam starts that way
-  // too). The panel sends its whole view on every connect, so a `flip: 0`
-  // default would turn the world upside down the moment the page loads.
+  // The module hangs from the mast upside down and looking the other way, so the
+  // picture is rotated half a turn: both the sensor's vertical flip and its
+  // horizontal mirror are on. Operator, 2026-12-05: "obraz z kamery powinien byc w
+  // panelu odwrocony i lustro, wisi do gory nogami". The panel sends its whole view on
+  // every connect, so a `flip: 0` / `mirror: 0` default would put the world back on the
+  // ceiling the moment the page loads - the navcam starts from the same pair.
   return {
     preset: 'auto', brightness: 0, contrast: 0, saturation: 0, sharpness: 0,
-    effect: 0, mirror: 0, flip: 1, size: 0, zoom: 1,
+    effect: 0, mirror: 1, flip: 1, size: 0, zoom: 1,
   };
 }
 

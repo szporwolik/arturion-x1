@@ -87,8 +87,8 @@ struct ViewSettings {
   int saturation = 0;
   int sharpness = 0;
   int effect = 0;   // 0 none, 1 negative, 2 grayscale, 3 reddish, 4 greenish, 5 bluish, 6 sepia
-  int mirror = 0;
-  int flip = 1;     // the OV3660 sits upside down on this board
+  int mirror = 1;
+  int flip = 1;     // the OV3660 sits upside down on this board and looks the other way
   char preset[12] = "auto";
 };
 
