@@ -30,6 +30,45 @@ WebController g_web(g_drive, g_power, g_range, g_buzzer, g_env);
 uint32_t g_lastStatMs = 0;
 uint32_t g_lastWifiMs = 0;
 
+// The arm rail feeds six servos, so one joint fighting a stop shows up as the whole
+// rail rising - there is no per-servo sensing to ask. Over an amp for 300 ms is a
+// collision; under 700 mA ends it. A reading that is missing or stale never raises
+// the alarm: a monitor that is offline is already said out loud by CHECK ENGINE, and
+// inventing a collision from no data would be worse than silence.
+uint32_t g_strainSinceMs = 0;
+bool g_strain = false;
+
+bool armStraining(uint32_t now) {
+  const Ina219& arm = g_power.device(PowerMonitor::Section::Arm);
+  if (!arm.valid()) {
+    g_strainSinceMs = 0;
+    g_strain = false;
+    return false;
+  }
+  const float ma = arm.currentMa();
+  if (!g_strain) {
+    if (ma < ARM_STRAIN_MA) {
+      g_strainSinceMs = 0;
+      return false;
+    }
+    if (g_strainSinceMs == 0) {
+      g_strainSinceMs = now == 0 ? 1 : now;
+      return false;
+    }
+    if (now - g_strainSinceMs < ARM_STRAIN_CONFIRM_MS) return false;
+    g_strain = true;
+    Serial.printf("[buzzer] arm %.0f mA for %lu ms - strain alarm\n", ma,
+                  static_cast<unsigned long>(now - g_strainSinceMs));
+    return true;
+  }
+  if (ma < ARM_STRAIN_RELEASE_MA) {
+    g_strain = false;
+    g_strainSinceMs = 0;
+    Serial.printf("[buzzer] arm back to %.0f mA - strain cleared\n", ma);
+  }
+  return g_strain;
+}
+
 void mountFilesystem() {
   // The custom partition table names the data partition "littlefs", so the
   // label has to be passed explicitly; "spiffs" stays as a fallback.
@@ -117,6 +156,7 @@ void loop() {
   g_env.poll(now);
   // The buzzer pattern is a timestamp and two durations: no delay, no matter
   // which state it is in.
+  g_buzzer.requestStrain(armStraining(now), now);
   g_buzzer.loop(now);
   g_web.loop();
   // Nothing but a keystroke over the cable: it never waits, so the control loop

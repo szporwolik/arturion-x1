@@ -47,6 +47,7 @@ void Buzzer::begin() {
 const char* Buzzer::stateName(State state) {
   switch (state) {
     case State::WarningBeep: return "warning";
+    case State::Strain: return "strain";
     case State::Horn: return "horn";
     default: return "silent";
   }
@@ -84,6 +85,11 @@ void Buzzer::setState(State next, uint32_t nowMs) {
       // should hear the rover answer immediately.
       if (applyTone(BUZZER_WARNING_HZ)) gate(true);
       break;
+    case State::Strain:
+      // Same rule: the alarm starts on its first note, not on a gap.
+      strainStep_ = 0;
+      if (applyTone(BUZZER_STRAIN_HZ_LOW)) gate(true);
+      break;
     default:
       gate(false);
       break;
@@ -101,10 +107,17 @@ void Buzzer::requestHorn(bool on, uint32_t nowMs) {
   hornSeenMs_ = nowMs;
 }
 
+void Buzzer::requestStrain(bool on, uint32_t nowMs) {
+  if (on == strain_) return;
+  strain_ = on;
+  if (on) Serial.println("[buzzer] arm over an amp - strain alarm");
+}
+
 void Buzzer::silence(const char* reason) {
-  const bool wasLoud = toneOn_ || warning_ || horn_;
+  const bool wasLoud = toneOn_ || warning_ || horn_ || strain_;
   warning_ = false;
   horn_ = false;
+  strain_ = false;
   state_ = State::Silent;
   gate(false);
   if (wasLoud && reason) Serial.printf("[buzzer] silent: %s\n", reason);
@@ -123,8 +136,31 @@ void Buzzer::loop(uint32_t nowMs) {
   }
 
   const State wanted = horn_ ? State::Horn
-      : (warning_ ? State::WarningBeep : State::Silent);
+      : (strain_ ? State::Strain : (warning_ ? State::WarningBeep : State::Silent));
   if (wanted != state_) setState(wanted, nowMs);
+
+  if (state_ == State::Strain) {
+    // The sequence is a shape and not a metronome: two short notes, a longer third,
+    // then a pause long enough that the ear hears separate alarms rather than one
+    // continuous noise.
+    static const uint16_t kHz[] = {BUZZER_STRAIN_HZ_LOW, 0, BUZZER_STRAIN_HZ_MID, 0,
+                                   BUZZER_STRAIN_HZ_HIGH, 0};
+    static const uint16_t kMs[] = {BUZZER_STRAIN_ON_MS, BUZZER_STRAIN_GAP_MS,
+                                   BUZZER_STRAIN_ON_MS, BUZZER_STRAIN_GAP_MS,
+                                   BUZZER_STRAIN_ON_MS, BUZZER_STRAIN_PAUSE_MS};
+    const uint8_t count = sizeof(kHz) / sizeof(kHz[0]);
+    if (nowMs - phaseMs_ >= kMs[strainStep_]) {
+      strainStep_ = static_cast<uint8_t>((strainStep_ + 1) % count);
+      phaseMs_ = nowMs;
+      if (kHz[strainStep_] == 0) {
+        gate(false);
+      } else if (applyTone(kHz[strainStep_])) {
+        gate(true);
+        beeps_ += 1;
+      }
+    }
+    return;
+  }
 
   if (state_ != State::WarningBeep) return;
 
@@ -146,11 +182,14 @@ void Buzzer::fillJson(JsonObject out, uint32_t nowMs) const {
   out["sounding"] = toneOn_;
   out["warning"] = warning_;
   out["horn"] = horn_;
+  out["strain"] = strain_;
   out["hz"] = toneHz_;
   out["beeps"] = beeps_;
   out["attached"] = attached_;
   out["warningHz"] = BUZZER_WARNING_HZ;
   out["hornHz"] = BUZZER_HORN_HZ;
+  out["strainHz"] = BUZZER_STRAIN_HZ_LOW;
+  out["strainMa"] = ARM_STRAIN_MA;
   out["onMs"] = BUZZER_WARNING_ON_MS;
   out["offMs"] = BUZZER_WARNING_OFF_MS;
   out["ageMs"] = state_ == State::Silent ? 0 : nowMs - phaseMs_;

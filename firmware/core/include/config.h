@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.39"
+#define FW_VERSION "0.4.41"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -367,6 +367,26 @@
 // times a second while a button is held, so a lost release cannot leave the horn
 // howling.
 #define BUZZER_COMMAND_TIMEOUT_MS 400UL
+// The strain alarm: three rising notes when the arm's own current says it is
+// fighting something. The owner asked for "some sound" above an amp so a collision
+// is something he hears while watching the arm instead of reading a number, and it
+// has to be tellable apart from both the warning beep (one pitch, quarter duty,
+// slow) and the horn (one pitch, half duty, steady). This one is a shape: 1.2 kHz,
+// 1.6 kHz, 2 kHz, 90 ms each with 70 ms between them, then 900 ms of quiet before
+// it repeats. Half duty, like the horn, because it is an alarm and not a reminder.
+#define BUZZER_STRAIN_HZ_LOW 1200
+#define BUZZER_STRAIN_HZ_MID 1600
+#define BUZZER_STRAIN_HZ_HIGH 2000
+#define BUZZER_STRAIN_ON_MS 90
+#define BUZZER_STRAIN_GAP_MS 70
+#define BUZZER_STRAIN_PAUSE_MS 900
+// The current that counts as a collision, and the hysteresis around it: one amp for
+// 300 ms is not a servo settling, and dropping back under 700 mA is not the same
+// event ending and starting again. The arm rail feeds six servos, so a single joint
+// fighting a stop shows up here as the whole rail rising.
+#define ARM_STRAIN_MA 1000.0f
+#define ARM_STRAIN_CONFIRM_MS 300UL
+#define ARM_STRAIN_RELEASE_MA 700.0f
 
 // Status LED ----------------------------------------------------------------
 // The blue LED most of these boards carry on D2: it says whether anybody is

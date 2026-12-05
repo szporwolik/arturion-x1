@@ -12,9 +12,12 @@
 //   SILENT       - duty 0, nothing audible
 //   WARNING_BEEP - 250 ms of 2.8 kHz at quarter duty, 750 ms of silence, repeating,
 //                  while LB or RB is held (the operator has the engines live)
-//   HORN         - a steady 2 kHz at half duty, which wins over the warning pattern;
-//                  when it is released and a warning button is still held, the
-//                  beeping resumes where it left off
+//   STRAIN       - three rising notes (1.2, 1.6, 2 kHz, 90 ms each) then 900 ms of
+//                  quiet, repeating while the arm's current says it is fighting
+//                  something. A shape rather than a pitch, so it cannot be mistaken
+//                  for the beep below it or the horn above it.
+//   HORN         - a steady 2 kHz at half duty, which wins over both patterns; when
+//                  it is released the pattern that stands resumes where it left off
 //
 // 2 kHz is the loud one on this element: measured by ear on 2026-12-04 with both
 // tones at half duty, so the horn gets the pitch that carries and the beep the
@@ -25,7 +28,7 @@
 // its timer is not the one driving the motors.
 class Buzzer {
  public:
-  enum class State : uint8_t { Silent, WarningBeep, Horn };
+  enum class State : uint8_t { Silent, WarningBeep, Strain, Horn };
 
   void begin();
   void loop(uint32_t nowMs);
@@ -34,6 +37,9 @@ class Buzzer {
   // request that stops arriving expires on its own.
   void requestWarning(bool on, uint32_t nowMs);
   void requestHorn(bool on, uint32_t nowMs);
+  // Not a request: the rover's own measurement of its arm. It has no timeout,
+  // because the current that raised it is also what drops it.
+  void requestStrain(bool on, uint32_t nowMs);
 
   // Failsafe: everything off now, and nothing comes back until asked again.
   void silence(const char* reason);
@@ -55,11 +61,13 @@ class Buzzer {
   State state_ = State::Silent;
   bool warning_ = false;
   bool horn_ = false;
+  bool strain_ = false;
   bool toneOn_ = false;
   bool attached_ = false;
   uint16_t toneHz_ = 0;
   uint32_t phaseMs_ = 0;
   uint32_t warningSeenMs_ = 0;
   uint32_t hornSeenMs_ = 0;
+  uint8_t strainStep_ = 0;
   uint16_t beeps_ = 0;
 };
