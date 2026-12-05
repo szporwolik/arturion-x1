@@ -212,6 +212,30 @@ back by itself instead of waiting for someone to power-cycle it:
 | load | 11–15 fps with video *and* sound streaming; heap steady at ~208 kB free |
 | update | over-the-air upload of the whole image in 76–101 s, slot flips `app0 → app1 → app0` |
 
+## Heat (measured 2026-12-06)
+
+The board sits in a small printed case with no airflow and reported **82.5 °C** on its
+own die thermometer while streaming 12 fps QVGA with the sound on. Nothing in the frame
+path needs a fast processor — the sensor hands over finished JPEGs and the ESP only
+copies them to a socket — so the clock, the transmit power and the sensor's own clock
+were turned down one at a time, and every step was re-measured:
+
+| setting | die temperature | frame rate | quality |
+|---|---:|---:|---:|
+| 240 MHz, transmit 19.5 dBm (the defaults) | 82.5 °C | 12 fps | 22 |
+| 160 MHz, transmit 11 dBm | 80.5 °C | 12 fps | 22 |
+| 80 MHz, transmit 11 dBm | 78.5 °C | 11–12 fps | 22 |
+| 80 MHz, transmit 11 dBm, sensor clock 10 MHz | **74.5 °C** | 12 fps | 22 |
+
+All of it is one place — `CAM_CPU_MHZ`, `CAM_TX_POWER_DBM` and `CAM_XCLK_HZ` in
+`src/config.h` — so any of it can be raised again if a longer link ever needs it.
+Checked at the new settings rather than assumed: QVGA and SVGA both still stream at
+12 fps (22 kB frames at 800×600), a 1600×1200 still comes back in 1.8 s, the sound
+still carries its full 32 kB/s, and the reported RSSI did not move (−63 → −61 dBm at
+the same distance). What is left of the 74 °C is the sensor, the power amplifier and
+the regulator on a very small board: a heatsink or a hole in the case will do more than
+another hundred lines of firmware.
+
 ## What it does not do yet
 
 - No pan/tilt: those servos are driven by the core board through the PCA9685.

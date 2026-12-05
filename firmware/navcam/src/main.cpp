@@ -67,6 +67,8 @@ static volatile float g_captureMs = 0;      // average camera call
 static volatile float g_writeMs = 0;        // average socket write
 static volatile uint32_t g_frameBytes = 0;  // average JPEG size
 static volatile bool g_viewer = false;      // someone is watching the stream
+static volatile bool g_audioViewer = false; // someone is hearing the sound
+static volatile uint32_t g_lastStatusMs = 0;// last time anybody asked how it is
 
 // The network we ended up on. Declared up here because /status reports it and
 // it also drives the reconnect loop.
@@ -508,6 +510,7 @@ static void handleIndex() {
 }
 
 static void handleStatus() {
+  g_lastStatusMs = millis();
   String j = F("{\"fw\":\"");
   j += NAVCAM_FW_VERSION;
   j += F("\",\"host\":\"");
@@ -567,6 +570,8 @@ static void handleStatus() {
   j += String((unsigned)g_streamH);
   j += F(",\"tempC\":");
   j += String(temperatureRead(), 1);
+  j += F(",\"cpuMhz\":");
+  j += String(getCpuFrequencyMhz());
   j += F("}");
   sendText(pagesServer, 200, "application/json", j);
 }
@@ -1003,6 +1008,7 @@ static void handleAudio() {
   client.setNoDelay(true);
   limitSendTimeout(client, 3000);
   Serial.println("audio: new client");
+  g_audioViewer = true;
 
   // Chunked on purpose: the stream has no end, and a browser that is given a
   // Content-Length (or a WAV header claiming a size) waits for it or gives up.
@@ -1089,8 +1095,9 @@ static void handleAudio() {
     sentBytes += bytes;
     lastProgress = millis();
   }
-  Serial.printf("audio: koniec (%s), %u B w %u ms\n", endReason, (unsigned)sentBytes,
+  Serial.printf("audio: closed (%s), %u B in %u ms\n", endReason, (unsigned)sentBytes,
                 (unsigned)(millis() - sessionStart));
+  g_audioViewer = false;
   client.stop();
 }
 
@@ -1098,7 +1105,12 @@ static void handleAudio() {
 
 // Keeps the level in /status honest even when nobody is listening to the sound.
 // Only the audio task ever touches the microphone, so reads never interleave.
+// The microphone itself is only drained when somebody can see or hear the result:
+// the I2S clock and the drive to the PDM microphones are part of what keeps this
+// board warm, and a camera nobody is watching does not need to listen. A running
+// stream does not count - the level belongs to the sound card, not to the video.
 static void sampleMicWhenIdle() {
+  if (!g_audioViewer && millis() - g_lastStatusMs > 5000) return;
   static uint32_t last = 0;
   if (millis() - last < 50) return;
   last = millis();
@@ -1194,6 +1206,22 @@ static void startOta() {
   Serial.println("OTA: espota on port 3232, password required");
 }
 
+// The amplifier takes one of the driver's fixed steps, not a number, so the
+// figure in config.h is mapped here once.
+static wifi_power_t txPowerFor(int dbm) {
+  switch (dbm) {
+    case 2: return WIFI_POWER_2dBm;
+    case 5: return WIFI_POWER_5dBm;
+    case 8: return WIFI_POWER_8_5dBm;
+    case 11: return WIFI_POWER_11dBm;
+    case 13: return WIFI_POWER_13dBm;
+    case 15: return WIFI_POWER_15dBm;
+    case 17: return WIFI_POWER_17dBm;
+    case 20: return WIFI_POWER_19_5dBm;
+    default: return WIFI_POWER_11dBm;
+  }
+}
+
 // The camera is a plain client of whatever network the rover is on: the home
 // router at home, the phone hotspot in the yard. There is no rover access point
 // to fall back to any more (the core dropped it on 2026-12-03), so the hotspot's
@@ -1205,6 +1233,11 @@ static bool joinNetwork(uint32_t timeoutMs) {
 
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
+  // Every reconnect re-applies it: a driver reset puts the amplifier back at its
+  // default, and the default is the hot one. The link is measured after every
+  // change - if the picture starts dropping frames at a lower power, this is the
+  // line to raise.
+  WiFi.setTxPower(txPowerFor(CAM_TX_POWER_DBM));
   // The DHCP client announces this name, so the camera shows up in a router's
   // client list as arturion-x1-cam01 next to the rover's own arturion-x1.
   WiFi.setHostname(NAVCAM_HOSTNAME);
@@ -1260,10 +1293,14 @@ static const char *resetReasonName(esp_reset_reason_t reason) {
 
 void setup() {
   Serial.begin(115200);
+  // Before anything else: the clock decides how much heat the board makes, and
+  // every peripheral configured below is timed from it.
+  setCpuFrequencyMhz(CAM_CPU_MHZ);
   delay(1200);
   Serial.println();
   Serial.printf("Reset: %s\n", resetReasonName(esp_reset_reason()));
   Serial.println("ARTURION-X1 " NAVCAM_HOSTNAME " " NAVCAM_FW_VERSION);
+  Serial.printf("CPU %u MHz, transmit %d dBm\n", (unsigned)getCpuFrequencyMhz(), CAM_TX_POWER_DBM);
 
   // The network stack has to exist before any server opens a listening socket. This
   // line is the reason the camera that was flashed on 2026-12-05 came up and then

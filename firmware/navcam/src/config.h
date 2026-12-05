@@ -8,7 +8,7 @@
 
 #pragma once
 
-#define NAVCAM_FW_VERSION "0.1.25"
+#define NAVCAM_FW_VERSION "0.1.27"
 
 // --------------------------------------------------------------------- camera
 // The OV2640/OV3660 on the Sense expansion board, wired to fixed GPIOs.
@@ -31,11 +31,24 @@
 #define CAM_HREF_GPIO  47
 #define CAM_PCLK_GPIO  13
 
-#define CAM_XCLK_HZ     20000000
+#define CAM_XCLK_HZ     10000000
 // JPEG quality, lower is better and bigger. 22 rather than 16: the picture is a
 // driving aid, not a photograph, and on a shared 2.4 GHz channel every kilobyte
 // of video is airtime the rover's control channel does not get.
 #define CAM_JPEG_QUALITY 22
+
+// ------------------------------------------------------------------- thermals
+// This board runs hot inside a small printed case: 82.5 C on the die while
+// streaming 12 fps with the sound on (measured 2026-12-06). Nothing in the frame
+// path needs 240 MHz - the sensor hands over finished JPEGs and the ESP only
+// copies them to the socket - so the clock is the cheapest heat to remove. The
+// figure is a measurement, not a guess: it is only lowered after the frame rate
+// and the picture have been re-measured at the new speed.
+#define CAM_CPU_MHZ 80
+// Transmit power. The default is about 19.5 dBm, which is more than this link
+// ever needs (the router answers at -60 dBm from the same desk) and the power
+// amplifier is one of the two hot parts of the board.
+#define CAM_TX_POWER_DBM 11
 
 // ------------------------------------------------------------ image settings
 // Everything the panel can play with. Values follow the sensor's own ranges:
