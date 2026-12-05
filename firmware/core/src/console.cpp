@@ -30,6 +30,7 @@ void printHelp() {
   Serial.println("[con]   servo <id> <us>           raw pulse inside that channel's window");
   Serial.println("[con]                             (a pulse outside the window is refused, nothing moves)");
   Serial.println("[con]   pct <id> <0..100>         percent of that channel's window");
+  Serial.println("[con]   deg <id> <0..180>         the same, in the joint's own degrees");
   Serial.println("[con]   win                       show all six windows");
   Serial.println("[con]   win <id> <minUs> <maxUs>  set one window, e.g. win 0 600 2400");
   Serial.println("[con]   off                       stop pulses on every channel");
@@ -166,6 +167,26 @@ void handleLine(char* line) {
         Serial.printf("[con] ch%d <- %d us %s, chip says %u us, arm %.0f mA\n", id, a,
                       ok ? "ok" : "FAILED", back, armMilliAmps());
       }
+    }
+    return;
+  }
+  if (sscanf(line, "deg %d %d", &id, &a) == 2) {
+    if (id < 0 || id > 5) {
+      Serial.println("[con] servo id must be 0..5");
+    } else if (a < 0 || a > 180) {
+      Serial.println("[con] degrees must be 0..180 - that is the whole window");
+    } else {
+      const uint8_t channel = static_cast<uint8_t>(id);
+      // 0 degrees is one end of the channel's window and 180 the other, which is what
+      // the joint's own travel spans. Inversion is part of "which end is zero", so the
+      // number the operator reads here is the number the panel's slider shows - the
+      // same 0..180 the arm is measured in, with none of the microseconds to convert.
+      pca9685().setUnit(channel, a / 180.0f);
+      uint16_t back = 0;
+      pca9685().readBackUs(channel, &back);
+      Serial.printf("[con] ch%d <- %d deg (%d%% of %u-%u us), chip says %u us, arm %.0f mA\n",
+                    id, a, static_cast<int>(a * 100.0f / 180.0f + 0.5f), pca9685().minUs(channel),
+                    pca9685().maxUs(channel), back, armMilliAmps());
     }
     return;
   }

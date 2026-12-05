@@ -974,6 +974,13 @@ servo command is refused with servo driver missing instead of being swallowed.
   `servo_cfg {id, minUs, maxUs}` over the WebSocket, and `setRange()` keeps any
   new window inside the hard bounds (`SERVO_HARD_MIN_US` 200, `SERVO_HARD_MAX_US`
   2700) with at least 100 us of travel, so a typo cannot become a calibration.
+- **Degrees are the window, not a mapping.** `deg <id> <0..180>` in the bench console
+  steps the same 0..1 value `pct` steps, one degree at a time: 0 degrees is one end of
+  the channel's window and 180 the other, inversion included, so on the shoulder
+  `deg 1 0` writes 2700 us and `deg 1 180` writes 300 us with 13.33 us per degree in
+  between. Nothing is solved and no link length is involved - it is only a friendlier
+  denominator for a hand on a keyboard, and it exists because "0 to 180" is how the
+  joint is talked about while "300 to 2700 us" is how it is measured.
 - **Every output is off at boot**, which is a decision, not an omission: a servo
   driver that energises all sixteen channels and parks them at 1500 us makes the
   arm jump the moment the rover is powered. The first servo command energises
