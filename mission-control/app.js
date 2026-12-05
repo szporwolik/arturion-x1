@@ -2350,11 +2350,9 @@ function pollPad() {
     // 0 base left/right, 1 elbow, 2 unused, 3 bark. Axis 2 is deliberately not read -
     // leaving a spare axis bound to a joint is what made one joint appear twice.
     if (Math.abs(ly) > 0) adjustServo(SERVO_ELBOW, ly * JOINT_RATE * dt);
-    // The sign is the one the calibration used (-ly then, -ry now that the shoulder
-    // sits on axis 3), because SERVO_INVERT_1 is set in firmware. Two minuses cancel:
-    // removing this one while the firmware still mirrors the channel is what made the
-    // bark run backwards from the panel.
-    if (Math.abs(ry) > 0) adjustServo(SERVO_SHOULDER, -ry * JOINT_RATE * dt);
+    // The firmware mirrors channel 1 (SERVO_INVERT_1), so the panel must not mirror it
+    // again - two minuses cancelled and the axis came out not inverted at all.
+    if (Math.abs(ry) > 0) adjustServo(SERVO_SHOULDER, ry * JOINT_RATE * dt);
     const d = dpad(pad);
     if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
     if (d.right) adjustServo(SERVO_BASE, JOINT_RATE * dt);
