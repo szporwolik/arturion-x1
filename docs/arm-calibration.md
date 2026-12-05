@@ -186,3 +186,31 @@ dropped frame must not leave a servo humming.
 - The exact elbow boundary between 2300 and 2680 us.
 - Encode the workspace above as limits, so `armApply()` cannot leave it.
 - Whether the arm can be made to reach the table at all; it did not in any pose tried.
+
+## The shoulder does not travel 400-2700 us - measured 2026-12-05 on the bench
+
+Channel 1 was swept in 50 us steps through the serial console, reading the arm INA219
+after every step (`sb 1 400 1500 50 500`):
+
+| us | mA | | us | mA |
+|---|---|---|---|---|
+| 400 | 21 | | 700 | 540 |
+| 450 | 71 | | 800 | 529 |
+| 500 | 129 | | 900 | 523 |
+| 550 | 65 | | 1000 | 519 |
+| 600 | 132 | | 1200 | 513 |
+| 650 | 337 | | 1500 | 507 |
+
+From 700 us upward the current is flat at ~500 mA: the joint is pressed against
+something and is not moving. The elbow, swept the same way, changes current (733 -> 27
+mA) because it is actually travelling. So the by-eye range of 400-2700 us was not the
+servo's travel, and a panel slider spanning it spent most of its length driving the arm
+into the structure - which is exactly what the operator reported as "it wants to go
+through the wall".
+
+The window is now 400-650 us. What that costs is honest: about 250 us of travel, so the
+bark moves over a small angle. A second measurement taken after the first sweep found
+600-670 mA across that whole band, with the arm hanging in a different pose - so the
+shoulder also cannot carry the arm's weight, and 600 mA on a 9 g servo is near stall.
+That is mechanical: the shoulder needs a counterbalance or a stronger servo, and until
+one of those exists the joint should not be held energised for long.
