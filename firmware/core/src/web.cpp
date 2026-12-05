@@ -61,6 +61,25 @@ WebController::WebController(Drive& drive, PowerMonitor& power, RangeMonitor& ra
                              Buzzer& buzzer, EnvironmentSensor& env)
     : drive_(drive), power_(power), range_(range), buzzer_(buzzer), env_(env) {}
 
+bool WebController::centreCameraAtBoot() {
+  if (!pca9685().present()) return false;
+  // Pan and tilt are the two joints that start somewhere useful rather than off. The
+  // pulse is written here and the controller is told about it, but the joint is left
+  // undriven: a driven joint is one the operator has to keep asking for every 400 ms,
+  // and a starting pose must not expire. The first panel command takes it over and
+  // ramps from the middle, which is exactly where it already is.
+  const uint8_t joints[] = {4, 5};
+  for (uint8_t joint : joints) {
+    const uint8_t channel = SERVO_CHANNEL(joint);
+    if (!pca9685().setUnit(channel, 0.5f)) return false;
+    servos_[joint] = 0.5f;
+    servoOut_[joint] = 0.5f;
+    servoApplied_[joint] = 0.5f;
+    servoDriven_[joint] = false;
+  }
+  return true;
+}
+
 void WebController::begin() {
   // WebServer in Arduino-ESP32 3.x only collects the headers it is told about,
   // so Accept-Encoding has to be requested explicitly before we can honour it,

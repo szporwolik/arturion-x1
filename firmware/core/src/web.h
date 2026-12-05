@@ -53,6 +53,12 @@ class WebController {
   void loop();
   void logSummary(Stream& log);
 
+  // Parks the two camera joints in the middle of their windows at boot and marks them
+  // as driven, so the ramp and the hold timeout leave them alone: this is a starting
+  // pose, not a command that has to be refreshed 25 times a second. Returns false when
+  // there is no servo driver to talk to.
+  bool centreCameraAtBoot();
+
   // For the status LED: who is listening, and whether the wheels are live.
   bool panelConnected() const {
     for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i += 1) {

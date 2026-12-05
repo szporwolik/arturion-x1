@@ -135,6 +135,14 @@ void setup() {
   consoleBegin();
 
   g_web.begin();
+  // Every output came up off, which is the rule that keeps the arm from jumping at
+  // power-on. The camera head is the one exception the owner asked for - "po restarcie
+  // chcemy byc na 90 na obu" - so pan and tilt are parked in the middle of their
+  // windows instead of being left slack. There is nothing to jump: a bare gimbal with
+  // no load on it, and it means the rover always powers up looking forward. The four
+  // arm joints still stay off until somebody commands them.
+  Serial.printf("[pca] camera head centred: %s\n",
+                g_web.centreCameraAtBoot() ? "pan and tilt at 50 %" : "no driver");
   otaBegin(g_drive, Serial);
 
   if (station) {
