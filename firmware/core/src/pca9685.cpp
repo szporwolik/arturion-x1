@@ -24,10 +24,17 @@ const uint16_t STEPS = 4096;
 // glitch on the bus, and pretending otherwise would keep a stale pulse on a joint.
 const uint8_t MAX_WRITE_FAILURES = 3;
 
-// Per-channel mounting direction from config.h; see the note there for why the raw
-// pulse path is left alone.
-const uint8_t kInvert[PCA9685_CHANNELS] = {SERVO_INVERT_0, SERVO_INVERT_1, SERVO_INVERT_2,
+// Per-joint mounting direction from config.h, laid out by *channel* because that is
+// what the chip and setUnit() speak. The joints live on channels 8-13 since the servo
+// leads moved, so the six flags are placed there and every other channel is neutral.
+const uint8_t kJointInvert[SERVO_COUNT] = {SERVO_INVERT_0, SERVO_INVERT_1, SERVO_INVERT_2,
                                            SERVO_INVERT_3, SERVO_INVERT_4, SERVO_INVERT_5};
+
+inline uint8_t invertFor(uint8_t channel) {
+  return (channel >= SERVO_FIRST_CHANNEL && channel <= SERVO_LAST_CHANNEL)
+             ? kJointInvert[channel - SERVO_FIRST_CHANNEL]
+             : 0;
+}
 
 }  // namespace
 
@@ -63,21 +70,21 @@ bool Pca9685::writeChannel(uint8_t channel, uint16_t offCounts) {
 
 void Pca9685::begin() {
   present_ = false;
-  // The measured windows, channel by channel: a slider at 0.0 or 1.0 must not be
-  // able to push a joint into its stop, which is what the per-channel range is for.
-  const uint16_t defaultMin[4] = {SERVO_WINDOW_0_MIN, SERVO_WINDOW_1_MIN,
-                                  SERVO_WINDOW_2_MIN, SERVO_WINDOW_3_MIN};
-  const uint16_t defaultMax[4] = {SERVO_WINDOW_0_MAX, SERVO_WINDOW_1_MAX,
-                                  SERVO_WINDOW_2_MAX, SERVO_WINDOW_3_MAX};
+  // The measured windows, joint by joint. A slider at 0.0 or 1.0 must not be able to
+  // push a joint into its stop, which is what the per-joint window is for. They are
+  // stored by channel because that is what a write needs, so each one is placed at
+  // SERVO_CHANNEL(n) and every channel without a joint keeps the datasheet default.
+  const uint16_t jointMin[SERVO_COUNT] = {SERVO_WINDOW_0_MIN, SERVO_WINDOW_1_MIN,
+                                          SERVO_WINDOW_2_MIN, SERVO_WINDOW_3_MIN,
+                                          SERVO_MIN_US, SERVO_MIN_US};
+  const uint16_t jointMax[SERVO_COUNT] = {SERVO_WINDOW_0_MAX, SERVO_WINDOW_1_MAX,
+                                          SERVO_WINDOW_2_MAX, SERVO_WINDOW_3_MAX,
+                                          SERVO_MAX_US, SERVO_MAX_US};
   for (uint8_t i = 0; i < PCA9685_CHANNELS; ++i) {
     micros_[i] = 0;
-    if (i < 4) {
-      minUs_[i] = defaultMin[i];
-      maxUs_[i] = defaultMax[i];
-    } else {
-      minUs_[i] = SERVO_MIN_US;
-      maxUs_[i] = SERVO_MAX_US;
-    }
+    const bool joint = i >= SERVO_FIRST_CHANNEL && i <= SERVO_LAST_CHANNEL;
+    minUs_[i] = joint ? jointMin[i - SERVO_FIRST_CHANNEL] : SERVO_MIN_US;
+    maxUs_[i] = joint ? jointMax[i - SERVO_FIRST_CHANNEL] : SERVO_MAX_US;
   }
 
   if (!i2cBus().ping(PCA9685_ADDR)) {
@@ -141,7 +148,7 @@ bool Pca9685::setPulse(uint8_t channel, uint16_t micros) {
 bool Pca9685::setUnit(uint8_t channel, float value) {
   if (channel >= PCA9685_CHANNELS) return false;
   float unit = constrain(value, 0.0f, 1.0f);
-  if (kInvert[channel]) unit = 1.0f - unit;
+  if (invertFor(channel)) unit = 1.0f - unit;
   const uint16_t lo = minUs_[channel];
   const uint16_t hi = maxUs_[channel];
   const uint16_t us = static_cast<uint16_t>(lo + unit * (hi - lo));
@@ -149,7 +156,7 @@ bool Pca9685::setUnit(uint8_t channel, float value) {
 }
 
 bool Pca9685::inverted(uint8_t channel) const {
-  return channel < PCA9685_CHANNELS && kInvert[channel] != 0;
+  return channel < PCA9685_CHANNELS && invertFor(channel) != 0;
 }
 
 bool Pca9685::setRange(uint8_t channel, uint16_t minUs, uint16_t maxUs) {

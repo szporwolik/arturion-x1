@@ -34,7 +34,7 @@ void printHelp() {
   Serial.println("[con]   win                       show all six windows");
   Serial.println("[con]   win <id> <minUs> <maxUs>  set one window, e.g. win 0 600 2400");
   Serial.println("[con]   off                       stop pulses on every channel");
-  Serial.println("[con]   off <id>                  stop pulses on one channel");
+  Serial.println("[con]   off <id>                  stop pulses on one joint");
   Serial.println("[con]   sb <id> <from> <to> <step> <dwellMs>");
   Serial.println("[con]                             step one joint, print the arm current per step");
   Serial.println("[con]   arm <x> <y>               reach for x mm forward, y mm up (shoulder+elbow)");
@@ -43,8 +43,13 @@ void printHelp() {
 }
 
 void printWindows() {
-  for (uint8_t ch = 0; ch < 6; ++ch) {
-    Serial.printf("[con] ch%u window %u-%u us\n", ch, pca9685().minUs(ch), pca9685().maxUs(ch));
+  // Printed by joint, with the channel it actually lives on: the panel and the console
+  // speak joint numbers (0 base ... 5 tilt) while the chip speaks channels 8-13, and a
+  // listing that shows only one of the two is how the two get confused.
+  for (uint8_t joint = 0; joint < SERVO_COUNT; ++joint) {
+    const uint8_t ch = SERVO_CHANNEL(joint);
+    Serial.printf("[con] joint %u (ch%u) window %u-%u us\n", joint, ch, pca9685().minUs(ch),
+                  pca9685().maxUs(ch));
   }
 }
 
@@ -68,19 +73,20 @@ void printStat() {
   }
 }
 
-void runSweep(int channel, int fromUs, int toUs, int stepUs, int dwellMs) {
-  const int lo = pca9685().minUs(static_cast<uint8_t>(channel));
-  const int hi = pca9685().maxUs(static_cast<uint8_t>(channel));
+void runSweep(int joint, int fromUs, int toUs, int stepUs, int dwellMs) {
+  const uint8_t channel = SERVO_CHANNEL(joint);
+  const int lo = pca9685().minUs(channel);
+  const int hi = pca9685().maxUs(channel);
   if (fromUs < lo || toUs > hi) {
-    Serial.printf("[con] ch%d window is %d..%d us - the sweep runs inside it only\n", channel, lo,
-                  hi);
+    Serial.printf("[con] joint %d (ch%u) window is %d..%d us - the sweep runs inside it only\n",
+                  joint, channel, lo, hi);
     fromUs = max(fromUs, lo);
     toUs = min(toUs, hi);
   }
-  Serial.printf("[con] sweep ch%d %d..%d us, step %d, %d ms per step\n", channel, fromUs, toUs,
-                stepUs, dwellMs);
+  Serial.printf("[con] sweep joint %d (ch%u) %d..%d us, step %d, %d ms per step\n", joint,
+                channel, fromUs, toUs, stepUs, dwellMs);
   for (int us = fromUs; us <= toUs; us += stepUs) {
-    pca9685().setPulse(static_cast<uint8_t>(channel), static_cast<uint16_t>(us));
+    pca9685().setPulse(channel, static_cast<uint16_t>(us));
     // The INA219 converts 20 times a second; keep the worst sample of the dwell,
     // because a joint jammed against a stop is a peak and not an average.
     float peak = -1000.0f;
@@ -128,55 +134,55 @@ void handleLine(char* line) {
     Serial.println("[con] all pulses off");
     return;
   }
-  if (sscanf(line, "off %d", &id) == 1 && id >= 0 && id <= 5) {
-    pca9685().off(static_cast<uint8_t>(id));
-    Serial.printf("[con] ch%d pulse off\n", id);
+  if (sscanf(line, "off %d", &id) == 1 && id >= 0 && id < SERVO_COUNT) {
+    pca9685().off(SERVO_CHANNEL(id));
+    Serial.printf("[con] joint %d (ch%u) pulse off\n", id, SERVO_CHANNEL(id));
     return;
   }
   if (sscanf(line, "win %d %d %d", &id, &a, &b) == 3) {
-    if (id < 0 || id > 5) {
-      Serial.println("[con] servo id must be 0..5");
-    } else if (pca9685().setRange(static_cast<uint8_t>(id), static_cast<uint16_t>(a),
+    if (id < 0 || id >= SERVO_COUNT) {
+      Serial.println("[con] joint id must be 0..5 (baza 0, bark 1, lokiec 2, chwytak 3, pan 4, tilt 5)");
+    } else if (pca9685().setRange(SERVO_CHANNEL(id), static_cast<uint16_t>(a),
                                   static_cast<uint16_t>(b))) {
-      Serial.printf("[con] ch%d window %d-%d us (RAM only - edit config.h to keep it)\n", id, a,
-                    b);
+      Serial.printf("[con] joint %d (ch%u) window %d-%d us (RAM only - edit config.h to keep it)\n",
+                    id, SERVO_CHANNEL(id), a, b);
     } else {
       Serial.println("[con] rejected: need min < max, both inside 200..2700 us");
     }
     return;
   }
   if (sscanf(line, "servo %d %d", &id, &a) == 2) {
-    if (id < 0 || id > 5) {
-      Serial.println("[con] servo id must be 0..5");
+    if (id < 0 || id >= SERVO_COUNT) {
+      Serial.println("[con] joint id must be 0..5 (baza 0, bark 1, lokiec 2, chwytak 3, pan 4, tilt 5)");
     } else if (!pca9685().present()) {
       Serial.println("[con] no servo driver on the bus");
     } else if (a < 0 || a > 65535) {
       Serial.println("[con] pulse must be a positive number of microseconds");
     } else {
-      const uint8_t channel = static_cast<uint8_t>(id);
+      const uint8_t channel = SERVO_CHANNEL(id);
       const uint16_t lo = pca9685().minUs(channel);
       const uint16_t hi = pca9685().maxUs(channel);
       if (a < lo || a > hi) {
-        Serial.printf("[con] ch%d %d us is outside its window %u-%u us, nothing moved "
-                      "('win %d <minUs> <maxUs>' changes the window)\n",
-                      id, a, lo, hi, id);
+        Serial.printf("[con] joint %d (ch%u) %d us is outside its window %u-%u us, nothing "
+                      "moved ('win %d <minUs> <maxUs>' changes the window)\n",
+                      id, channel, a, lo, hi, id);
       } else {
         const bool ok = pca9685().setPulse(channel, static_cast<uint16_t>(a));
         uint16_t back = 0;
         pca9685().readBackUs(channel, &back);
-        Serial.printf("[con] ch%d <- %d us %s, chip says %u us, arm %.0f mA\n", id, a,
-                      ok ? "ok" : "FAILED", back, armMilliAmps());
+        Serial.printf("[con] joint %d (ch%u) <- %d us %s, chip says %u us, arm %.0f mA\n", id,
+                      channel, a, ok ? "ok" : "FAILED", back, armMilliAmps());
       }
     }
     return;
   }
   if (sscanf(line, "deg %d %d", &id, &a) == 2) {
-    if (id < 0 || id > 5) {
-      Serial.println("[con] servo id must be 0..5");
+    if (id < 0 || id >= SERVO_COUNT) {
+      Serial.println("[con] joint id must be 0..5 (baza 0, bark 1, lokiec 2, chwytak 3, pan 4, tilt 5)");
     } else if (a < 0 || a > 180) {
       Serial.println("[con] degrees must be 0..180 - that is the whole window");
     } else {
-      const uint8_t channel = static_cast<uint8_t>(id);
+      const uint8_t channel = SERVO_CHANNEL(id);
       // 0 degrees is one end of the channel's window and 180 the other, which is what
       // the joint's own travel spans. Inversion is part of "which end is zero", so the
       // number the operator reads here is the number the panel's slider shows - the
@@ -184,26 +190,29 @@ void handleLine(char* line) {
       pca9685().setUnit(channel, a / 180.0f);
       uint16_t back = 0;
       pca9685().readBackUs(channel, &back);
-      Serial.printf("[con] ch%d <- %d deg (%d%% of %u-%u us), chip says %u us, arm %.0f mA\n",
-                    id, a, static_cast<int>(a * 100.0f / 180.0f + 0.5f), pca9685().minUs(channel),
-                    pca9685().maxUs(channel), back, armMilliAmps());
+      Serial.printf("[con] joint %d (ch%u) <- %d deg (%d%% of %u-%u us), chip says %u us, "
+                    "arm %.0f mA\n",
+                    id, channel, a, static_cast<int>(a * 100.0f / 180.0f + 0.5f),
+                    pca9685().minUs(channel), pca9685().maxUs(channel), back, armMilliAmps());
     }
     return;
   }
   if (sscanf(line, "pct %d %d", &id, &a) == 2) {
-    if (id < 0 || id > 5) {
-      Serial.println("[con] servo id must be 0..5");
+    if (id < 0 || id >= SERVO_COUNT) {
+      Serial.println("[con] joint id must be 0..5 (baza 0, bark 1, lokiec 2, chwytak 3, pan 4, tilt 5)");
     } else {
-      pca9685().setUnit(static_cast<uint8_t>(id), a / 100.0f);
+      const uint8_t channel = SERVO_CHANNEL(id);
+      pca9685().setUnit(channel, a / 100.0f);
       uint16_t back = 0;
-      pca9685().readBackUs(static_cast<uint8_t>(id), &back);
-      Serial.printf("[con] ch%d <- %d%% of %u-%u us, chip says %u us, arm %.0f mA\n", id, a,
-                    pca9685().minUs(id), pca9685().maxUs(id), back, armMilliAmps());
+      pca9685().readBackUs(channel, &back);
+      Serial.printf("[con] joint %d (ch%u) <- %d%% of %u-%u us, chip says %u us, arm %.0f mA\n",
+                    id, channel, a, pca9685().minUs(channel), pca9685().maxUs(channel), back,
+                    armMilliAmps());
     }
     return;
   }
   if (sscanf(line, "sb %d %d %d %d %d", &id, &a, &b, &c, &d) == 5) {
-    if (id < 0 || id > 5 || c <= 0 || d < 40) {
+    if (id < 0 || id >= SERVO_COUNT || c <= 0 || d < 40) {
       Serial.println("[con] usage: sb <id> <fromUs> <toUs> <stepUs> <dwellMs>=40");
     } else {
       runSweep(id, a, b, c, d);
@@ -235,25 +244,25 @@ void handleLine(char* line) {
   int src = -1;
   int dst = -1;
   if (sscanf(line, "same %d %d", &src, &dst) == 2) {
-    if (src < 0 || src >= PCA9685_CHANNELS || dst < 0 || dst >= PCA9685_CHANNELS) {
-      Serial.println("[con] same needs two channel numbers 0..5");
+    if (src < 0 || src >= SERVO_COUNT || dst < 0 || dst >= SERVO_COUNT) {
+      Serial.println("[con] same needs two joint numbers 0..5");
       return;
     }
-    const uint16_t us = pca9685().lastMicros(static_cast<uint8_t>(src));
+    const uint16_t us = pca9685().lastMicros(SERVO_CHANNEL(src));
     if (us == 0) {
-      Serial.printf("[con] ch%d has no pulse on it, nothing copied\n", src);
+      Serial.printf("[con] joint %d has no pulse on it, nothing copied\n", src);
       return;
     }
-    const uint16_t lo = pca9685().minUs(static_cast<uint8_t>(dst));
-    const uint16_t hi = pca9685().maxUs(static_cast<uint8_t>(dst));
+    const uint16_t lo = pca9685().minUs(SERVO_CHANNEL(dst));
+    const uint16_t hi = pca9685().maxUs(SERVO_CHANNEL(dst));
     if (us < lo || us > hi) {
-      Serial.printf("[con] ch%d is at %u us, outside ch%d's window %u-%u us - nothing moved\n", src,
-                    us, dst, lo, hi);
+      Serial.printf("[con] joint %d is at %u us, outside joint %d's window %u-%u us - nothing "
+                    "moved\n", src, us, dst, lo, hi);
       return;
     }
-    pca9685().setPulse(static_cast<uint8_t>(dst), us);
-    Serial.printf("[con] ch%d is at %u us -> ch%d now %u us\n", src, us, dst,
-                  pca9685().lastMicros(static_cast<uint8_t>(dst)));
+    pca9685().setPulse(SERVO_CHANNEL(dst), us);
+    Serial.printf("[con] joint %d is at %u us -> joint %d now %u us\n", src, us, dst,
+                  pca9685().lastMicros(SERVO_CHANNEL(dst)));
     return;
   }
   Serial.printf("[con] unknown: %s (try help)\n", line);

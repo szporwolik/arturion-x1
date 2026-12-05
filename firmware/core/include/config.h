@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.42"
+#define FW_VERSION "0.4.43"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -187,9 +187,9 @@
 // not - so this is a starting point to be narrowed against the stops, not a calibration.
 #define SERVO_WINDOW_3_MIN 360
 #define SERVO_WINDOW_3_MAX 2700
-// Mounting direction, one flag per channel: 1 means the joint turns the other way for
-// a rising pulse, so the normalised value is mirrored inside the window before it
-// becomes microseconds. Channel 1 needed this on 2026-12-04 - the owner confirmed that
+// Per-channel mounting direction, one flag per joint (channel = SERVO_CHANNEL(joint)).
+// 1 means the joint turns the other way for a rising pulse, so the normalised value is
+// mirrored inside the window before it becomes microseconds. Channel 1 needed this on 2026-12-04 - the owner confirmed that
 // 2700 us drove the arm the opposite way from 180 degrees - and it is the right fix
 // rather than moving the horn a tooth along the spline, which would shift the zero as
 // well. Raw pulse commands (`servo <id> <us>` in the bench console, `servo_us` from the
@@ -220,9 +220,9 @@
 // evening of calibration once went into the base while it was being called the
 // shoulder. Everything downstream reads these three names, so changing the
 // mapping is one edit followed by a re-calibration of every window.
-#define ARM_BASE_CHANNEL 0
-#define ARM_SHOULDER_CHANNEL 1
-#define ARM_ELBOW_CHANNEL 2
+#define ARM_BASE_CHANNEL SERVO_CHANNEL(0)
+#define ARM_SHOULDER_CHANNEL SERVO_CHANNEL(1)
+#define ARM_ELBOW_CHANNEL SERVO_CHANNEL(2)
 // The two arm servos turn 180 degrees across their own window, and the shoulders of that
 // conversion are no longer shared: arm.cpp derives microseconds per degree from each
 // channel's window (span / 180), because the shoulder window is 2400 us wide and the
@@ -420,18 +420,18 @@
 #define PIN_SPI_MISO 17
 #define PIN_SPI_CS 5
 
-// PCA9685 channels, 50 Hz, as agreed for the arm, camera and lighting.
-#define PCA_ARM_BASE 0
-#define PCA_ARM_SHOULDER 1
-#define PCA_ARM_ELBOW 2
-#define PCA_ARM_GRIPPER 3
-#define PCA_CAM_PAN 4
-#define PCA_CAM_TILT 5
-#define PCA_LIGHT_FRONT_LEFT 6
-#define PCA_LIGHT_FRONT_RIGHT 7
-#define PCA_LIGHT_CAM 8
-#define PCA_LIGHT_ARM 9
-#define PCA_LIGHT_REAR 10
-#define PCA_LIGHT_SIDE 11
-#define PCA_LIGHT_SIGNAL 12
-#define PCA_LIGHT_AUX 13
+// PCA9685 channels, 50 Hz. The six joints moved from 0-5 to 8-13 on 2026-12-05 -
+// "baza pwm 0 bedzie teraz pwm 8 i wszystkie kolejne beda tak samo przesuniete,
+// kolejnosci nie zmieniamy" - because the servo leads now land on the second half of
+// the header. The order is unchanged, so nothing above this line had to change: every
+// joint is still referred to by its index (0 base, 1 shoulder, 2 elbow, 3 gripper,
+// 4 camera pan, 5 camera tilt) and SERVO_CHANNEL() is the one place that index becomes
+// a channel. Windows and inversion flags above are per joint for the same reason; a
+// channel number only exists at the chip.
+#define SERVO_COUNT 6
+#define SERVO_FIRST_CHANNEL 8
+#define SERVO_CHANNEL(joint) (SERVO_FIRST_CHANNEL + (joint))
+#define SERVO_LAST_CHANNEL (SERVO_FIRST_CHANNEL + SERVO_COUNT - 1)
+// Channels 0-7 and 14-15 are free. The lighting channels used to be pinned here as
+// 6-13; two of those numbers are now servo outputs, so they are not written down at
+// all until the lights exist and someone decides where they land.

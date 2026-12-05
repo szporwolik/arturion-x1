@@ -257,7 +257,7 @@ void WebController::rampServos() {
     if (!servoDriven_[id]) continue;
     // Nobody has refreshed this channel: let go of the joint instead of holding it.
     if (now - servoHoldMs_[id] > SERVO_HOLD_TIMEOUT_MS) {
-      pca9685().off(id);
+      pca9685().off(SERVO_CHANNEL(id));
       servoDriven_[id] = false;
       servoApplied_[id] = -1.0f;
       continue;
@@ -275,7 +275,7 @@ void WebController::rampServos() {
     // after that only a change the chip can actually express is worth a transfer.
     const bool never = servoApplied_[id] < 0.0f;
     if (!never && fabsf(out - servoApplied_[id]) < SERVO_WRITE_EPSILON) continue;
-    if (pca9685().setUnit(id, out)) servoApplied_[id] = out;
+    if (pca9685().setUnit(SERVO_CHANNEL(id), out)) servoApplied_[id] = out;
   }
 }
 
@@ -888,7 +888,7 @@ void WebController::handleServoConfig(uint8_t client, JsonVariantConst doc) {
   uint16_t minUs = 0;
   uint16_t maxUs = 0;
   if (id >= 0) {
-    if (id > 5) {
+    if (id >= SERVO_COUNT) {
       sendError(client, "servo id out of range");
       return;
     }
@@ -904,15 +904,16 @@ void WebController::handleServoConfig(uint8_t client, JsonVariantConst doc) {
     }
     // Narrowing a joint's window is always allowed; widening it is what a
     // calibration is for, so the answer says what was set rather than "ok".
-    if (!pca9685().setRange(static_cast<uint8_t>(id),
+    if (!pca9685().setRange(SERVO_CHANNEL(id),
                             static_cast<uint16_t>(doc["minUs"].as<int>()),
                             static_cast<uint16_t>(doc["maxUs"].as<int>()))) {
       sendError(client, "servo range rejected");
       return;
     }
-    minUs = pca9685().minUs(static_cast<uint8_t>(id));
-    maxUs = pca9685().maxUs(static_cast<uint8_t>(id));
-    Serial.printf("[pca] channel %d window %u-%u us\n", id, minUs, maxUs);
+    minUs = pca9685().minUs(SERVO_CHANNEL(id));
+    maxUs = pca9685().maxUs(SERVO_CHANNEL(id));
+    Serial.printf("[pca] joint %d (ch%u) window %u-%u us\n", id, SERVO_CHANNEL(id), minUs,
+                  maxUs);
   }
 
   JsonDocument out;
@@ -1175,7 +1176,7 @@ void WebController::handleCommand(uint8_t client, const char* type,
       return;
     }
     const int id = doc["id"] | -1;
-    if (id < 0 || id > 5) {
+    if (id < 0 || id >= SERVO_COUNT) {
       sendError(client, "servo id out of range");
       return;
     }
@@ -1215,7 +1216,7 @@ void WebController::handleCommand(uint8_t client, const char* type,
 
   if (strcmp(type, "servo_us") == 0) {
     const int id = doc["id"] | -1;
-    if (id < 0 || id > 5) {
+    if (id < 0 || id >= SERVO_COUNT) {
       sendError(client, "servo id out of range");
       return;
     }
@@ -1225,8 +1226,9 @@ void WebController::handleCommand(uint8_t client, const char* type,
     }
     // Raw microseconds, but only inside this channel's calibrated window: a
     // raw write may narrow what the panel can ask for, never widen what the
-    // joint is allowed to do.
-    const uint8_t channel = static_cast<uint8_t>(id);
+    // joint is allowed to do. The id is a joint; the channel is where that joint
+    // sits on the chip.
+    const uint8_t channel = SERVO_CHANNEL(id);
     const uint16_t lo = pca9685().minUs(channel);
     const uint16_t hi = pca9685().maxUs(channel);
     const int us = doc["us"] | SERVO_CENTER_US;
@@ -1406,25 +1408,29 @@ void WebController::broadcastTelemetry() {
   servoDriver["slewPerSec"] = servoSlewPerSec_;
   // Pulse widths read back from the chip itself for the six joints: this is the
   // only way to tell "the write was accepted" from "the chip is really
-  // generating it" without a scope.
+  // generating it" without a scope. The array is indexed by joint, not by channel,
+  // so the panel keeps its 0..5 indices while the servos themselves sit on channels
+  // 8-13.
   JsonArray readback = servoDriver["readbackUs"].to<JsonArray>();
-  for (uint8_t ch = 0; ch < 6; ++ch) {
+  for (uint8_t joint = 0; joint < SERVO_COUNT; ++joint) {
     uint16_t us = 0;
-    readback.add(pca9685().readBackUs(ch, &us) ? us : -1);
+    readback.add(pca9685().readBackUs(SERVO_CHANNEL(joint), &us) ? us : -1);
   }
-  // Per-channel windows, so a calibration done from the bench can be seen (and
+  // Per-joint windows, so a calibration done from the bench can be seen (and
   // later stored) instead of living only in the session that set it.
   JsonArray lows = servoDriver["rangeMinUs"].to<JsonArray>();
   JsonArray highs = servoDriver["rangeMaxUs"].to<JsonArray>();
-  for (uint8_t ch = 0; ch < 6; ++ch) {
-    lows.add(pca9685().minUs(ch));
-    highs.add(pca9685().maxUs(ch));
+  for (uint8_t joint = 0; joint < SERVO_COUNT; ++joint) {
+    lows.add(pca9685().minUs(SERVO_CHANNEL(joint)));
+    highs.add(pca9685().maxUs(SERVO_CHANNEL(joint)));
   }
-  // Which channels are mounted the other way round. The panel draws the arm from the
+  // Which joints are mounted the other way round. The panel draws the arm from the
   // commanded 0..100 %, so it needs this table to draw it truthfully - and it must be
   // the firmware's table, not a copy, or the picture and the arm will disagree again.
   JsonArray invert = servoDriver["invert"].to<JsonArray>();
-  for (uint8_t ch = 0; ch < 6; ++ch) invert.add(pca9685().inverted(ch) ? 1 : 0);
+  for (uint8_t joint = 0; joint < SERVO_COUNT; ++joint) {
+    invert.add(pca9685().inverted(SERVO_CHANNEL(joint)) ? 1 : 0);
+  }
 
   JsonObject lights = doc["lights"].to<JsonObject>();
   lights["front"] = lightFront_;
