@@ -122,16 +122,19 @@ bool Pca9685::off(uint8_t channel) {
 bool Pca9685::setPulse(uint8_t channel, uint16_t micros) {
   if (!present_) return false;
   if (channel >= PCA9685_CHANNELS) return false;
-  // Raw writes (servo_us, the sweep tool) are bounded by the hard window rather
-  // than by the calibration, because finding the calibration is their job.
-  const uint16_t clamped = constrain(micros, static_cast<uint16_t>(SERVO_HARD_MIN_US),
-                                     static_cast<uint16_t>(SERVO_HARD_MAX_US));
+  // Every raw path - the console's `servo` line, `servo_us` from the panel, the
+  // sweep tool - is bounded by this channel's calibrated window, and a pulse
+  // outside it is refused instead of clamped: clamping would quietly drive a
+  // joint to a limit nobody asked for and then report success. The window
+  // itself is changed by `win` / servo_cfg, so a range can still be widened
+  // while it is being found; that is the only way past this check.
+  if (micros < minUs_[channel] || micros > maxUs_[channel]) return false;
   // Microseconds to counts, rounded: period is 1/50 Hz = 20000 us.
   const uint32_t periodUs = 1000000UL / PCA9685_PWM_HZ;
-  const uint16_t counts = static_cast<uint16_t>((static_cast<uint32_t>(clamped) * STEPS +
+  const uint16_t counts = static_cast<uint16_t>((static_cast<uint32_t>(micros) * STEPS +
                                                  periodUs / 2) / periodUs);
   if (!writeChannel(channel, counts)) return false;
-  micros_[channel] = clamped;
+  micros_[channel] = micros;
   return true;
 }
 

@@ -2021,8 +2021,14 @@ function renderArmSide() {
   // shoulder stops before the arm can swing through the deck, and the forearm
   // is drawn resting on the deck instead of passing through it - the drawing
   // shows a real mechanical limit, not an idealised robot.
+  //
+  // On this machine a rising pulse raises the arm (measured with the camera:
+  // 400 us is lower than 680 us), and servoUnit() is the normalised pulse, so
+  // 0 must be the low end and 1 the raised one. The old formula had it the
+  // other way round, which made the drawn arm move against the real one and
+  // made every inversion setting look broken.
   const DECK_Y = 76;
-  const a1 = 20 + shoulder * 90;
+  const a1 = 110 - shoulder * 90;
   const a2 = a1 + (elbow - 0.5) * 140;
   const rad = (deg) => (deg * Math.PI) / 180;
   const step = (point, angle, length) => ({
@@ -2080,7 +2086,9 @@ function renderRover() {
   // raised joint hides part of its own length). The angles match the side view
   // so both drawings tell the same story.
   const azimuth = (base - 0.5) * 180;
-  const elevUpper = 70 - 110 * shoulder;                    // degrees above the floor
+  // Same convention as the side view: servoUnit() is the normalised pulse and
+  // a rising pulse raises the arm (camera measurement, 2026-12-05).
+  const elevUpper = -40 + 110 * shoulder;                    // degrees above the floor
   const elevFore = elevUpper - (elbow - 0.5) * 140;
   const rad = (deg) => (deg * Math.PI) / 180;
   const flat = (deg) => Math.max(0, Math.cos(rad(deg)));

@@ -1223,9 +1223,20 @@ void WebController::handleCommand(uint8_t client, const char* type,
       sendError(client, "servo driver missing");
       return;
     }
-    // Raw microseconds, inside the hard window: this is what the sweep tool uses
-    // to find where a joint actually moves.
-    if (!pca9685().setPulse(static_cast<uint8_t>(id), doc["us"] | SERVO_CENTER_US)) {
+    // Raw microseconds, but only inside this channel's calibrated window: a
+    // raw write may narrow what the panel can ask for, never widen what the
+    // joint is allowed to do.
+    const uint8_t channel = static_cast<uint8_t>(id);
+    const uint16_t lo = pca9685().minUs(channel);
+    const uint16_t hi = pca9685().maxUs(channel);
+    const int us = doc["us"] | SERVO_CENTER_US;
+    if (us < lo || us > hi) {
+      char message[72];
+      snprintf(message, sizeof(message), "servo_us %d outside the window %u-%u us", us, lo, hi);
+      sendError(client, message);
+      return;
+    }
+    if (!pca9685().setPulse(channel, static_cast<uint16_t>(us))) {
       sendError(client, "servo write failed");
       return;
     }

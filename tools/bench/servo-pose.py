@@ -23,6 +23,23 @@ try:
 except ImportError:
     sys.exit("pyserial is missing: python -m pip install pyserial")
 
+
+def open_port(name, baud, timeout):
+    """Open the bench console without touching DTR/RTS.
+
+    pyserial asserts both lines when it opens a port, and on this board that
+    resets the ESP32: the first seconds of commands land in the bootloader and
+    are lost. Starting with both lines low keeps the rover running.
+    """
+    port = serial.Serial()
+    port.port = name
+    port.baudrate = baud
+    port.timeout = timeout
+    port.dtr = False
+    port.rts = False
+    port.open()
+    return port
+
 ARM_RE = re.compile(r"arm\s+([\d.]+)\s*V\s+(-?[\d.]+)\s*mA")
 
 
@@ -68,7 +85,7 @@ def main():
     parser.add_argument("--settle", type=float, default=0.9, help="seconds to let the pose settle")
     args = parser.parse_args()
 
-    with serial.Serial(args.port, args.baud, timeout=0.02) as port:
+    with open_port(args.port, args.baud, 0.02) as port:
         drain_amps(port, 0.4)
         header = "  ch{} \\ ch{}".format(args.ch1, args.ch2)
         header += "".join("{:>9}".format(v) for v in args.values2)

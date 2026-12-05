@@ -113,6 +113,27 @@ Result for the four arm joints on 2026-12-04 is in
 [docs/bench-tests.md](../../docs/bench-tests.md) and in the servo section of
 [firmware-core.md](../../docs/firmware-core.md).
 
+## servo-channel-map.py
+
+Answers a question that costs hours when it is merely assumed: **which PCA9685
+channel actually moves which joint**. It drives one channel at a time to two pulses
+and compares camera stills, because a lead plugged into the wrong row produces a
+joint that moves the wrong thing while the firmware is convinced it is right:
+
+```powershell
+python tools/bench/servo-channel-map.py --camera http://arturion-x1-cam01.local
+python tools/bench/servo-channel-map.py --channels 1 2 --pulses 600 2400 --keep
+```
+
+The camera must be pointed at the arm and nobody should be holding it - a hand in
+the frame reads as movement. Big change between the two pulses = that channel owns
+the arm; no change with a steady current = that channel is pushing something that
+cannot move.
+
+It opens the port with DTR and RTS low, like every other tool here: pyserial
+asserts both on open and this board resets on that, which silently loses the first
+seconds of commands.
+
 ## Results so far
 
 See [docs/bench-tests.md](../../docs/bench-tests.md) for the run of 2026-12-04:

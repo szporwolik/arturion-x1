@@ -21,6 +21,9 @@ class Pca9685 {
   bool present() const { return present_; }
   // Value 0..1 across this channel's own pulse window, set by servo_cfg.
   bool setUnit(uint8_t channel, float value);
+  // Refuses a pulse outside this channel's window and writes nothing, so the
+  // window is the one limit every path obeys. False means "blocked", not "the
+  // chip did not answer".
   bool setPulse(uint8_t channel, uint16_t micros);
   // Per-channel window. Two servos of the same model are never quite the same,
   // and an arm joint often needs less travel than the servo offers, so the window

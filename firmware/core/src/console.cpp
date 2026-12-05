@@ -27,7 +27,8 @@ void printHelp() {
   Serial.println("[con]   help                      this text");
   Serial.println("[con]   stat                      uptime, link, heap, driver, currents");
   Serial.println("[con]   scan                      I2C scan");
-  Serial.println("[con]   servo <id> <us>           raw pulse, 200..2700 us (hard window)");
+  Serial.println("[con]   servo <id> <us>           raw pulse inside that channel's window");
+  Serial.println("[con]                             (a pulse outside the window is refused, nothing moves)");
   Serial.println("[con]   pct <id> <0..100>         percent of that channel's window");
   Serial.println("[con]   win                       show all six windows");
   Serial.println("[con]   win <id> <minUs> <maxUs>  set one window, e.g. win 0 600 2400");
@@ -67,6 +68,14 @@ void printStat() {
 }
 
 void runSweep(int channel, int fromUs, int toUs, int stepUs, int dwellMs) {
+  const int lo = pca9685().minUs(static_cast<uint8_t>(channel));
+  const int hi = pca9685().maxUs(static_cast<uint8_t>(channel));
+  if (fromUs < lo || toUs > hi) {
+    Serial.printf("[con] ch%d window is %d..%d us - the sweep runs inside it only\n", channel, lo,
+                  hi);
+    fromUs = max(fromUs, lo);
+    toUs = min(toUs, hi);
+  }
   Serial.printf("[con] sweep ch%d %d..%d us, step %d, %d ms per step\n", channel, fromUs, toUs,
                 stepUs, dwellMs);
   for (int us = fromUs; us <= toUs; us += stepUs) {
@@ -140,12 +149,23 @@ void handleLine(char* line) {
       Serial.println("[con] servo id must be 0..5");
     } else if (!pca9685().present()) {
       Serial.println("[con] no servo driver on the bus");
+    } else if (a < 0 || a > 65535) {
+      Serial.println("[con] pulse must be a positive number of microseconds");
     } else {
-      const bool ok = pca9685().setPulse(static_cast<uint8_t>(id), static_cast<uint16_t>(a));
-      uint16_t back = 0;
-      pca9685().readBackUs(static_cast<uint8_t>(id), &back);
-      Serial.printf("[con] ch%d <- %d us %s, chip says %u us, arm %.0f mA\n", id, a,
-                    ok ? "ok" : "FAILED", back, armMilliAmps());
+      const uint8_t channel = static_cast<uint8_t>(id);
+      const uint16_t lo = pca9685().minUs(channel);
+      const uint16_t hi = pca9685().maxUs(channel);
+      if (a < lo || a > hi) {
+        Serial.printf("[con] ch%d %d us is outside its window %u-%u us, nothing moved "
+                      "('win %d <minUs> <maxUs>' changes the window)\n",
+                      id, a, lo, hi, id);
+      } else {
+        const bool ok = pca9685().setPulse(channel, static_cast<uint16_t>(a));
+        uint16_t back = 0;
+        pca9685().readBackUs(channel, &back);
+        Serial.printf("[con] ch%d <- %d us %s, chip says %u us, arm %.0f mA\n", id, a,
+                      ok ? "ok" : "FAILED", back, armMilliAmps());
+      }
     }
     return;
   }
@@ -201,6 +221,13 @@ void handleLine(char* line) {
     const uint16_t us = pca9685().lastMicros(static_cast<uint8_t>(src));
     if (us == 0) {
       Serial.printf("[con] ch%d has no pulse on it, nothing copied\n", src);
+      return;
+    }
+    const uint16_t lo = pca9685().minUs(static_cast<uint8_t>(dst));
+    const uint16_t hi = pca9685().maxUs(static_cast<uint8_t>(dst));
+    if (us < lo || us > hi) {
+      Serial.printf("[con] ch%d is at %u us, outside ch%d's window %u-%u us - nothing moved\n", src,
+                    us, dst, lo, hi);
       return;
     }
     pca9685().setPulse(static_cast<uint8_t>(dst), us);

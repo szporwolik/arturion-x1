@@ -953,10 +953,22 @@ servo command is refused with servo driver missing instead of being swallowed.
   while MODE1 has the oscillator asleep, then MODE2 = OUTDRV (totem pole) and
   MODE1 = auto-increment. [pca] 0x40 ready: 16 channels at 50 Hz (prescale 121),
   all outputs off is the line that proves it.
-- **The pulse window is 1000-2000 us**, not the 500-2500 us the servos claim:
-  the firmware does not know where a joint's mechanical stop is, and a wider pulse
-  can stall a servo against it. Widen only after measuring one joint with the arm
-  free.
+- **The pulse windows live per channel, in `config.h`** (`SERVO_WINDOW_n_MIN`/`_MAX`),
+  not the 500-2500 us the servos claim and not one number for all six: the
+  firmware does not know where a joint's mechanical stop is, so each window is a
+  calibration that was measured. They are base 600-2400, shoulder 300-2700,
+  elbow 400-2700, gripper 1000-2000 us. Widen one only after measuring that joint
+  with the arm free.
+- **A pulse outside a channel's window is refused, not clamped.** This is the
+  rule every path obeys - the panel's `servo` value, `servo_us`, the console's
+  raw `servo <id> <us>`, `same` and the sweep tool all go through
+  `Pca9685::setPulse()`, which writes nothing and answers false when the pulse is
+  out of range. Clamping was the old behaviour and it was worse: a joint was
+  driven to a limit nobody asked for and the command reported success. The window
+  itself is changed by `win <id> <min> <max>` in the bench console (RAM only) or
+  `servo_cfg {id, minUs, maxUs}` over the WebSocket, and `setRange()` keeps any
+  new window inside the hard bounds (`SERVO_HARD_MIN_US` 200, `SERVO_HARD_MAX_US`
+  2700) with at least 100 us of travel, so a typo cannot become a calibration.
 - **Every output is off at boot**, which is a decision, not an omission: a servo
   driver that energises all sixteen channels and parks them at 1500 us makes the
   arm jump the moment the rover is powered. The first servo command energises
@@ -1017,12 +1029,39 @@ move:
 Those readings were later found to describe servo units that never positioned at
 all: the same channels do move, and the owner's eye put the real travel far
 wider. The calibration in `config.h` is therefore the by-eye one, not the 0.4.12
-table - base 600-2400 us over 180 degrees, shoulder and elbow 400-2700 us over
-180 degrees (12.8 us per degree), gripper still on the untested 1000-2000 us
-default - with a per-channel inversion flag for the joints mounted the other way
-round. `servo_cfg {id, minUs, maxUs}` sets a window at runtime, `servo_us {id,
-us}` writes raw microseconds for the sweep, and telemetry publishes the windows
+table - base 600-2400 us over 180 degrees, shoulder 300-2700 us, elbow 400-2700 us
+(12.8 us per degree over the 2300 us span), gripper still on the untested
+1000-2000 us default - with a per-channel inversion flag for the joints mounted the
+other way round. `servo_cfg {id, minUs, maxUs}` sets a window at runtime, `servo_us
+{id, us}` writes raw microseconds inside it, and telemetry publishes the windows
 as `servo.rangeMinUs` / `servo.rangeMaxUs`.
+
+### The shoulder's lower end, measured again on 2026-12-05
+
+The shoulder window used to stop at 400 us, and the owner asked for the arm to be
+able to go below the platform when the panel says 180. Re-measured with the arm on
+its platform, one pulse at a time and three seconds to settle each (the console's
+`servo` line now prints the readback and the arm rail current with every write):
+
+| pulse | arm rail | what it means |
+|---:|---:|---|
+| 400 us | 13 mA | free |
+| 360 us | 18 mA | free |
+| 320 us | 14 mA | free |
+| 300 us | 15 mA | free, and the lowest pose the mount reaches |
+| 280 us | 624 mA | against the stop - this is where the joint ends |
+| 260 us | 600 mA | still pushing, nothing moving |
+
+So `SERVO_WINDOW_1_MIN` is 300 us: the joint travels there without forcing
+anything, and the firmware now refuses everything below it instead of driving the
+servo into its stop. A coarse sweep of the same channel (2700, 2400, 2000, 1600,
+1200, 800, 500, 300 us) read 13 mA at the top, **537-577 mA at every pulse in
+between**, and 20 mA at the bottom. Two ends free and the middle straining is the
+signature of a servo holding the arm against gravity with very little margin - it
+is not a window problem and no pulse value fixes it. The 9 g servos are the weak
+part of this arm; a counterweight, a spring, or an MG996R-class shoulder servo is
+the next thing to try, and the INA219 on the arm rail (trip 2500 mA) is what keeps
+a strained shoulder from becoming a hot one.
 
 What the sweep did prove about the design: one INA219 covers the whole arm, so a
 stall is visible only as a rise in the total - 606 mA for two seconds was one

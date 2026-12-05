@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.31"
+#define FW_VERSION "0.4.33"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -155,7 +155,13 @@
 // is far wider than the 500-2500 the listing quotes and wider than a 1000 us/180 degree
 // servo would allow. The rail drew 11-18 mA at both ends, so neither stop is being
 // forced: the pulse window is the servo's usable travel, not a mechanical limit.
-#define SERVO_WINDOW_1_MIN 400
+// The lower end moved to 300 us on 2026-12-05, measured again with the arm free and
+// three seconds to settle per step: 400 -> 13 mA, 360 -> 18, 320 -> 14, 300 -> 15, and
+// then 280 -> 624 mA and 260 -> 600 mA, which is the stop. 300 us is the lowest pulse
+// the joint reaches without pushing on anything (7.8 degrees below the old floor), and
+// with the arm on its platform that is the pose the owner asked for: past the platform,
+// not into it.
+#define SERVO_WINDOW_1_MIN 300
 #define SERVO_WINDOW_1_MAX 2700
 // Channel 2 (elbow), calibrated by eye the same way as the shoulder on 2026-12-04 and
 // landing on the same numbers: 0 degrees at 400 us, 180 degrees at 2700. That is the
@@ -172,14 +178,17 @@
 // becomes microseconds. Channel 1 needed this on 2026-12-04 - the owner confirmed that
 // 2700 us drove the arm the opposite way from 180 degrees - and it is the right fix
 // rather than moving the horn a tooth along the spline, which would shift the zero as
-// well. Raw pulse commands (`servo <id> <us>` in the bench console, the sweeps) are
-// deliberately NOT mirrored: finding the calibration is their job.
+// well. Raw pulse commands (`servo <id> <us>` in the bench console, `servo_us` from the
+// panel, the sweeps) are deliberately NOT mirrored: finding the calibration is their
+// job. They ARE still bounded by these windows - a pulse outside one is refused and
+// nothing moves - so the only way to reach further is to move the window itself with
+// `win <id> <minUs> <maxUs>` (RAM only) or by editing the value here.
 // Direction of travel, not of the mechanism: the base is mounted the other way
 // round, so it is the one channel that has to be mirrored. An earlier calibration
 // put this flag on channel 1, believing 1 was the base - which left the base
 // unmirrored and inverted the shoulder that the operator actually drives as PWM 1.
-#define SERVO_INVERT_0 1
-#define SERVO_INVERT_1 0
+#define SERVO_INVERT_0 0
+#define SERVO_INVERT_1 1
 #define SERVO_INVERT_2 0
 #define SERVO_INVERT_3 0
 #define SERVO_INVERT_4 0
@@ -219,14 +228,16 @@
 #define ARM_SHOULDER_DIR 1.0f
 #define ARM_ELBOW_ZERO_US 1500.0f
 #define ARM_ELBOW_DIR 1.0f
-// The hard window: no command, calibrated or not, may leave it. These servos do not
-// respect the 500-2500 us that the listing quotes: on channel 1 the true zero sits at
-// 400 us (owner's eye, bracketed down from 500 in 20 us steps) and at 2500 us the arm
-// is still 20 degrees short of the other end, with only 62-126 mA on the rail - so it
-// is not against a stop, it simply needs a wider pulse. The floor was already found to
-// be artificially high at 500 and then 400; the ceiling was too. Both ends of this
-// window are now wide enough to find a joint's real stops, and the per-channel windows
-// above are what keeps normal operation off them.
+// The hard window: what `win` / servo_cfg may set a channel window to, and the one
+// bound no window can exceed. These servos do not respect the 500-2500 us that the
+// listing quotes: on channel 1 the true zero sits at 400 us (owner's eye, bracketed
+// down from 500 in 20 us steps) and at 2500 us the arm is still 20 degrees short of the
+// other end, with only 62-126 mA on the rail - so it is not against a stop, it simply
+// needs a wider pulse. The floor was already found to be artificially high at 500 and
+// then 400; the ceiling was too. Both ends of this window are now wide enough to find a
+// joint's real stops, and the per-channel windows above are what keeps normal operation
+// off them - a pulse outside a channel's window is refused rather than clamped, so
+// nothing moves until the window itself is changed.
 #define SERVO_HARD_MIN_US 200
 #define SERVO_HARD_MAX_US 2700
 // A pulse write is a step: the joint is told to be somewhere else in one frame and

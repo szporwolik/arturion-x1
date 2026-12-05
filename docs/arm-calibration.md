@@ -187,7 +187,7 @@ dropped frame must not leave a servo humming.
 - Encode the workspace above as limits, so `armApply()` cannot leave it.
 - Whether the arm can be made to reach the table at all; it did not in any pose tried.
 
-## The shoulder does not travel 400-2700 us - measured 2026-12-05 on the bench
+## The shoulder holds only at its two ends - measured 2026-12-05 on the bench
 
 Channel 1 was swept in 50 us steps through the serial console, reading the arm INA219
 after every step (`sb 1 400 1500 50 500`):
@@ -201,16 +201,39 @@ after every step (`sb 1 400 1500 50 500`):
 | 600 | 132 | | 1200 | 513 |
 | 650 | 337 | | 1500 | 507 |
 
-From 700 us upward the current is flat at ~500 mA: the joint is pressed against
-something and is not moving. The elbow, swept the same way, changes current (733 -> 27
-mA) because it is actually travelling. So the by-eye range of 400-2700 us was not the
-servo's travel, and a panel slider spanning it spent most of its length driving the arm
-into the structure - which is exactly what the operator reported as "it wants to go
-through the wall".
+From 700 us upward the current is flat at ~500 mA. The elbow, swept the same way,
+changes current (733 -> 27 mA) because it is actually travelling. The first reading of
+this was "the joint is pressed against something, so its travel stops at 650 us" and the
+window was narrowed to 400-650 us for a while. That reading was wrong, and the mistake is
+worth keeping: **500 ms per step is shorter than this arm takes to move**, so the flat
+current was the servo still working, not a stop.
 
-The window is now 400-650 us. What that costs is honest: about 250 us of travel, so the
-bark moves over a small angle. A second measurement taken after the first sweep found
-600-670 mA across that whole band, with the arm hanging in a different pose - so the
-shoulder also cannot carry the arm's weight, and 600 mA on a 9 g servo is near stall.
-That is mechanical: the shoulder needs a counterbalance or a stronger servo, and until
-one of those exists the joint should not be held energised for long.
+Re-measured with three seconds per step, arm free on its platform (2026-12-05):
+
+| pulse | arm rail | |
+|---:|---:|---|
+| 2700 us | 13 mA | free, top of travel |
+| 2400 us | 577 mA | |
+| 2000 us | 563 mA | |
+| 1600 us | 554 mA | |
+| 1200 us | 548 mA | |
+| 800 us | 542 mA | |
+| 500 us | 537 mA | |
+| 300 us | 20 mA | free, bottom of travel |
+| 280 us | 624 mA | against the stop |
+| 260 us | 600 mA | nothing moving |
+
+The joint reaches both ends - 2700 us and 300 us - and strains at *every* pulse in
+between. That is not a pulse-window problem: it is the signature of a 9 g servo holding
+a lever arm against gravity with no margin left, and no value in `config.h` changes it.
+The shoulder needs a counterweight, a spring, or an MG996R-class servo before the arm can
+be posed anywhere except its two rests, and until then it should not be left energised at
+an intermediate angle: 550 mA on a 9 g servo is close to stall and the coil has no way to
+shed the heat.
+
+What the firmware does with that: the shoulder window is `SERVO_WINDOW_1_MIN 300` /
+`SERVO_WINDOW_1_MAX 2700` - the two ends it can actually reach - and a pulse outside a
+channel's window is now **refused** rather than clamped, so nothing can drive a joint past
+its calibrated travel and report success. `win <id> <min> <max>` in the bench console (RAM
+only) or `servo_cfg` over the WebSocket moves the window when a joint is re-calibrated;
+`setRange()` keeps it inside 200-2700 us with at least 100 us of travel.
