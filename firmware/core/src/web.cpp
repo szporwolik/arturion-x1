@@ -875,19 +875,55 @@ void WebController::handleDriveConfig(uint8_t client, JsonVariantConst doc) {
   sendAck(client, "drive config");
 }
 
-// The ramp rate is a feel, not a limit: too slow and the arm lags the stick, too
-// fast and two joints step again. It is tunable while the rover is on the bench so
-// the number can be found by moving the joints rather than by reflashing, exactly
-// like the drive slew above it.
+// Two things share this command: the ramp rate (the feel of the arm) and a
+// channel's pulse window (the calibration). Both are tunable while the rover is
+// on the bench so the numbers can be found by moving the joints rather than by
+// reflashing, exactly like the drive slew above.
 void WebController::handleServoConfig(uint8_t client, JsonVariantConst doc) {
   if (doc["slew"].is<float>()) {
     servoSlewPerSec_ = constrain(doc["slew"] | servoSlewPerSec_, 0.2f, 20.0f);
   }
-  Serial.printf("[servo] cfg slew=%.1f/s\n", servoSlewPerSec_);
+
+  const int id = doc["id"] | -1;
+  uint16_t minUs = 0;
+  uint16_t maxUs = 0;
+  if (id >= 0) {
+    if (id > 5) {
+      sendError(client, "servo id out of range");
+      return;
+    }
+    // A window is only ever set as a complete pair: taking one end from the
+    // command and the other from a default would silently narrow a joint.
+    if (!doc["minUs"].is<int>() || !doc["maxUs"].is<int>()) {
+      sendError(client, "servo window needs minUs and maxUs");
+      return;
+    }
+    if (!pca9685().present()) {
+      sendError(client, "servo driver missing");
+      return;
+    }
+    // Narrowing a joint's window is always allowed; widening it is what a
+    // calibration is for, so the answer says what was set rather than "ok".
+    if (!pca9685().setRange(static_cast<uint8_t>(id),
+                            static_cast<uint16_t>(doc["minUs"].as<int>()),
+                            static_cast<uint16_t>(doc["maxUs"].as<int>()))) {
+      sendError(client, "servo range rejected");
+      return;
+    }
+    minUs = pca9685().minUs(static_cast<uint8_t>(id));
+    maxUs = pca9685().maxUs(static_cast<uint8_t>(id));
+    Serial.printf("[pca] channel %d window %u-%u us\n", id, minUs, maxUs);
+  }
+
   JsonDocument out;
   out["type"] = "ack";
   out["what"] = "servo config";
   out["slew"] = servoSlewPerSec_;
+  if (id >= 0) {
+    out["id"] = id;
+    out["minUs"] = minUs;
+    out["maxUs"] = maxUs;
+  }
   String frame;
   serializeJson(out, frame);
   queueFrame(client, frame, true);
@@ -1174,30 +1210,6 @@ void WebController::handleCommand(uint8_t client, const char* type,
     // panel knows the frame landed because the next telemetry carries the value.
     const bool holdFrame = doc["hold"].is<bool>() && (doc["hold"] | false);
     if (!holdFrame) sendAck(client, "servo");
-    return;
-  }
-
-  if (strcmp(type, "servo_cfg") == 0) {
-    const int id = doc["id"] | -1;
-    if (id < 0 || id > 5) {
-      sendError(client, "servo id out of range");
-      return;
-    }
-    const uint16_t minUs = doc["minUs"] | SERVO_MIN_US;
-    const uint16_t maxUs = doc["maxUs"] | SERVO_MAX_US;
-    if (!pca9685().present()) {
-      sendError(client, "servo driver missing");
-      return;
-    }
-    // Narrowing a joint's window is always allowed; widening it is what a
-    // calibration is for, so the answer says what was set rather than "ok".
-    if (!pca9685().setRange(static_cast<uint8_t>(id), minUs, maxUs)) {
-      sendError(client, "servo range rejected");
-      return;
-    }
-    Serial.printf("[pca] channel %d window %u-%u us\n", id, pca9685().minUs(id),
-                  pca9685().maxUs(id));
-    sendAck(client, "servo_cfg");
     return;
   }
 

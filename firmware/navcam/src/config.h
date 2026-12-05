@@ -8,7 +8,7 @@
 
 #pragma once
 
-#define NAVCAM_FW_VERSION "0.1.18"
+#define NAVCAM_FW_VERSION "0.1.19"
 
 // --------------------------------------------------------------------- camera
 // The OV2640/OV3660 on the Sense expansion board, wired to fixed GPIOs.
@@ -92,10 +92,13 @@
 // from 10 Hz to 1.5 Hz and its socket writes from 6 ms to seconds.
 #define STREAM_TARGET_FPS 12
 
-// How long to wait for the router before starting over.
+// How long a single join attempt waits before the loop tries again. The camera
+// serves its ports either way; only the network is missing while this runs.
 #define WIFI_RETRY_MS 5000
 
-// How long to look for the home network before falling back to the rover's AP.
+// How long the one join attempt in setup() waits for the router or the phone
+// hotspot. There is no rover access point to fall back to, so a failure simply
+// means "try again from the loop".
 #define WIFI_HOME_TIMEOUT_MS 12000
 
 // Camera health. A sensor that returns no frame for a short run of tries is

@@ -3,8 +3,8 @@
 #include <stdint.h>
 
 // Planar arm kinematics for the two joints that position the gripper in the vertical
-// plane: the shoulder (channel 0 on this rover) and the elbow (channel 2). The base
-// (channel 1) only rotates that plane, so it is handled separately and is not part of
+// plane: the shoulder (channel 1 on this rover) and the elbow (channel 2). The base
+// (channel 0) only rotates that plane, so it is handled separately and is not part of
 // the solve.
 //
 // The interface the operator sees is a point: x = how far forward, y = how high, both

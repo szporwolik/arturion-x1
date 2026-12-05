@@ -38,7 +38,8 @@ hardware.
 - Ultrasonic ranging, contact bump sensors, lighting and audible alerts.
 - Local command watchdog and automatic motor stop on communication loss.
 - Modular printed mounts, replaceable gears and interchangeable wheels.
-- Offline operation over the rover's own Wi-Fi network.
+- Offline operation on a local network: the home router at home, a phone hotspot
+  in the yard — no internet and no cloud service in the loop.
 - Optional simulated mission communication delay and telemetry logging.
 
 ## System architecture
@@ -64,9 +65,10 @@ flowchart TD
 ```
 
 The main ESP32 hosts the web interface and handles real-time control. The camera
-module produces its own JPEG/MJPEG stream; the browser renders it directly. In
-standalone access-point mode, camera traffic still traverses the main ESP32's
-Wi-Fi interface, but the core does not decode or re-encode video.
+module produces its own JPEG/MJPEG stream; the browser renders it directly. The
+rover runs no access point of its own: both boards are clients of the same
+network (the home router, or a phone hotspot away from home), so video never
+passes through the core — it only carries telemetry and commands.
 
 ## Hardware overview
 
@@ -80,9 +82,9 @@ proven on real hardware:
 | Current monitor | 3 × INA219, R100 (0.1 Ω) shunt | yes | yes — 20 Hz sampling, peaks, energy | no — readings not yet checked against a meter |
 | Lighting driver | ULN2803A | yes | no — lights are still UI state only | no |
 | Drive motors | 2 × GA12-N20, 100 RPM | yes | yes — differential mix, soft start | no |
-| Servo controller | PCA9685 | planned | no | no |
-| Arm servos | 4 × Miuzei metal-gear 9 g | planned | no | no |
-| Camera servos | 2 × pan/tilt | planned | no | no |
+| Servo controller | PCA9685 | yes — 0x40 on the 90 × 150 board, servo V+ from its header | yes — 50 Hz, 12-bit, per-channel windows, ramped targets | yes — six channels driven from the bench console and the sweeps |
+| Arm servos | 4 × Miuzei metal-gear 9 g | yes | yes — ramped, hold-to-run, per-joint calibration in `config.h` | yes — travel and current measured on the bench, positions confirmed by eye |
+| Camera servos | 2 × pan/tilt | yes (mast) | yes — same ramp as the arm | no — not measured yet |
 | Camera | Seeed XIAO ESP32-S3 Sense | yes (mast) | yes (separate firmware) | yes — stream, stills, audio |
 | IMU | MPU6050 | planned | no | no |
 | Distance | HC-SR04 | yes — VCC 5 V, TRIG GPIO33, ECHO GPIO34 via a 68k/100k divider | yes — 10 Hz, interrupt-driven echo, 5-sample median | software only — no echo has been measured yet |
@@ -199,7 +201,7 @@ control loop.
 | INA219 NAVCAM | 0x45 | two camera servos | **required** |
 | AHT20 | 0x38 | air temperature and humidity | optional |
 | BMP280 | 0x76 or 0x77 | barometric pressure | optional |
-| PCA9685 | 0x40 | arm, camera and lighting PWM | planned |
+| PCA9685 | 0x40 | arm, camera and lighting PWM | optional — mounted |
 | MPU6050 | 0x68 | orientation | planned |
 
 The addresses match the solder jumpers on the modules; `0x41`, `0x44` and `0x45`

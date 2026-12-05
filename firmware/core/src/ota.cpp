@@ -42,8 +42,10 @@ void otaBegin(Drive &drive, Print &log) {
     const esp_partition_t* running = esp_ota_get_running_partition();
     const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
     Serial.printf("\n[ota] upload started, drive off (running %s @0x%06x, target %s @0x%06x)\n",
-                  running ? running->label : "?", running ? running->address : 0,
-                  target ? target->label : "none", target ? target->address : 0);
+                  running ? running->label : "?",
+                  running ? static_cast<unsigned>(running->address) : 0U,
+                  target ? target->label : "none",
+                  target ? static_cast<unsigned>(target->address) : 0U);
   });
 
   ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {

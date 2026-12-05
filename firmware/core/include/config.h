@@ -184,28 +184,25 @@
 #define SERVO_INVERT_3 0
 #define SERVO_INVERT_4 0
 #define SERVO_INVERT_5 0
-// Which channel is which joint. Confirmed from photographs on 2026-12-04: turning
-// channel 1 swings the whole machine including the camera mast, so channel 1 is the
-// base, while channel 0 raises and lowers the arm with the background standing still,
-// so channel 0 is the shoulder. Channel 2 bends the forearm. An evening of calibration
-// went into the base while it was being called the shoulder, which is why this is
-// spelled out here rather than left to a comment somewhere else.
-// Which channel is which joint, as the owner sees the machine. The photographs taken
-// during this session suggested that channel 1 turned the whole machine with the camera
-// mast and channel 0 raised the arm, which is the opposite of what is written here; the
-// owner, watching the arm turn left and right, is certain channel 0 is the base. Both
-// readings are recorded so the next session can settle it in one look instead of an
-// evening. Everything downstream reads these three names, so fixing it is one edit.
+// Which channel is which joint, as the owner sees the machine: watching the arm
+// turn left and right, he is certain channel 0 is the base - so this is the one
+// reading that matters. The photographs taken during the 2026-12-04 session
+// suggested the opposite (channel 1 swinging the whole mast, channel 0 raising the
+// arm); that reading is recorded only so nobody re-opens the question, and an
+// evening of calibration once went into the base while it was being called the
+// shoulder. Everything downstream reads these three names, so changing the
+// mapping is one edit followed by a re-calibration of every window.
 #define ARM_BASE_CHANNEL 0
 #define ARM_SHOULDER_CHANNEL 1
 #define ARM_ELBOW_CHANNEL 2
-// Both arm servos turned 180 degrees over 2300 us, so one conversion serves both; what
-// differs per joint is the pulse at which its angle is zero and which way it turns.
+// The two arm servos turned 180 degrees over 2300 us, so one conversion serves both;
+// what differs per joint is the pulse at which its angle is zero and which way it turns.
 #define ARM_US_PER_DEG 12.8f
-// The base is a different animal: calibrated against the owner's eye on 2026-12-04 it
-// turned 180 degrees over 1950 us, not 2300 - so microseconds per degree is per joint,
-// never a shared assumption. 0 degrees at 500 us, 180 at 2450, no inversion, and the
-// current stayed at 13 mA across the whole travel.
+// The base is a different animal: its window and its conversion are per joint,
+// never a shared assumption. These constants define 0 degrees at 600 us and 180
+// at 2400 (600 + 180 * 10), and channel 0 is mirrored by SERVO_INVERT_0, because
+// the base is mounted the other way round. The window itself is the by-eye
+// calibration of 2026-12-04; the rail stayed around 13 mA across the travel.
 #define ARM_BASE_ZERO_US 600.0f
 #define ARM_BASE_US_PER_DEG 10.0f
 #define ARM_BASE_DIR 1.0f
@@ -272,7 +269,6 @@
 #define POWER_WARN_FRACTION 0.80f
 #define POWER_TRIP_MS 250UL      // continuous overload before the alarm latches
 #define POWER_BLANK_MS 400UL     // inrush window ignored after arming
-#define POWER_HYSTERESIS 0.10f   // release margin, as a fraction of the trip level
 
 // Motor test mode -----------------------------------------------------------
 // Hold-to-run: the panel streams its command and the 300 ms drive watchdog is

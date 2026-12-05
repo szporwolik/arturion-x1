@@ -3,7 +3,7 @@
 /* ARTURION-X1 mission control
  * Rover link (JSON over WebSocket), telemetry, drive and manipulator input from
  * gamepad / keyboard, optional MJPEG camera and a schematic top view of the
- * rover. Runs in a labelled simulation mode when no rover is reachable.
+ * rover. Without a link every number is the panel's own, and it says so.
  *
  * Control contract: the drive is only armed while the deadman input is held
  * (LB on a gamepad, Shift on the keyboard). Releasing it disarms immediately;
@@ -19,6 +19,13 @@ const TELEMETRY_STALE_MS = 3000;
 // socket is a dead link, whatever the socket thinks.
 const LINK_SILENCE_MS = 6000;
 const MAX_RECONNECT_ATTEMPTS = 4;
+// When this page started, and whether a rover has ever answered on it. A fresh
+// page is not "offline" in the alarming sense for its first seconds: the full
+// link-lost notice waits for a link that worked and was lost, or for a page that
+// has been trying for a while.
+const BOOT_MS = Date.now();
+const OFFLINE_NOTICE_MS = 8000;
+let hadLink = false;
 
 const SERVO_COUNT = 6;
 const SERVO_BASE = 0;
@@ -106,6 +113,7 @@ const els = {
   envPress: el('env-press'), envAlt: el('env-alt'), scopeEnv: el('scope-env'), envCaption: el('cap-env'),
   envP0: el('env-p0'), envP0Std: el('env-p0-std'),
   health: el('health'), healthMissing: el('health-missing'), healthRetry: el('health-retry'),
+  linkLostSettings: el('link-lost-settings'),
   camState: el('cam-state'), cam: el('cam'), camCanvas: el('cam-canvas'), camEmpty: el('cam-empty'),
   camFrame: document.querySelector('.frame'),
   camEmptyTitle: el('cam-empty-title'), camSetup: el('cam-setup'),
@@ -282,7 +290,6 @@ const state = {
   padVector: { t: 0, s: 0 },
   lights: { front: false, rear: false, beacon: false },
   input: { t: 0, s: 0, source: 'none' },
-  simDuty: { left: 0, right: 0 },
   servos: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
   servoSent: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
   lastServoSendMs: 0,
@@ -1275,7 +1282,7 @@ function handleMessage(raw) {
       break;
     case 'error':
       log(t('log.roverSays', { message: msg.message }), 'warn');
-      if (msg.message === 'another client owns control') {
+      if (msg.message === 'not the control owner') {
         state.claimed = false;
         state.claimRetryMs = Date.now() + 4000;
       }
@@ -1509,6 +1516,7 @@ function applyTelemetry(tm, lateBy = 0) {
     // The first frame is what makes a link: until it arrives the numbers on
     // screen are the panel's own, and the toast says so.
     state.status = 'online';
+    hadLink = true;
     log(t('log.linkOk'));
   }
   // How late telemetry is arriving is the panel's only honest measure of what
@@ -1891,8 +1899,12 @@ function renderStatus() {
   const offline = state.status !== 'online';
   if (els.connToast) els.connToast.hidden = !offline;
   // The same news, at full size, because a toast is easy to miss and every number
-  // on the panel is a lie until telemetry arrives.
-  if (els.linkLost) els.linkLost.hidden = !offline;
+  // on the panel is a lie until telemetry arrives. It waits for a link that was
+  // lost or for a page that has been trying for a while, so a normal page load no
+  // longer opens on "the rover does not answer" - and it keeps a way out
+  // (Ustawienia), because the address field is exactly what a linkless page needs.
+  const showLost = offline && (hadLink || Date.now() - BOOT_MS > OFFLINE_NOTICE_MS);
+  if (els.linkLost) els.linkLost.hidden = !showLost;
 
   const faulted = !!state.fault;
   els.estopBtn.dataset.state = faulted ? 'clear' : 'stop';
@@ -2044,8 +2056,8 @@ function renderRover() {
   const tm = state.telemetry;
   const armed = state.armed;
   const online = state.status === 'online';
-  const left = armed ? (online && tm ? tm.left || 0 : state.simDuty.left) : 0;
-  const right = armed ? (online && tm ? tm.right || 0 : state.simDuty.right) : 0;
+  const left = armed && online && tm ? tm.left || 0 : 0;
+  const right = armed && online && tm ? tm.right || 0 : 0;
 
   setWheelFill(els.wheelRlFill, left);
   setWheelFill(els.wheelRrFill, right);
@@ -2130,10 +2142,24 @@ function applyRefusal(message) {
   // by the log line above and by the next telemetry frame.
 }
 
+// One log line per press, not one per pad poll, while there is no link.
+let deadmanNoLinkLogged = false;
+
 function setDeadman(source, held) {
   if (state.deadman[source] === held) return;
   // A panel that does not hold control has no deadman to offer.
   if (state.passive) return;
+  // There is nobody to arm without a link, and pretending otherwise would light
+  // the "motors active" strip for a rover that cannot hear it.
+  if (held && state.status !== 'online') {
+    if (!deadmanNoLinkLogged) {
+      deadmanNoLinkLogged = true;
+      log(t('log.simArmed'), 'warn');
+    }
+    renderStatus();
+    return;
+  }
+  deadmanNoLinkLogged = false;
   // A latched fault blocks the drive until it is cleared on purpose; the rover
   // refuses `arm` in that state and the panel refuses to pretend otherwise.
   if (held && state.fault) {
@@ -2145,15 +2171,13 @@ function setDeadman(source, held) {
   const active = activeDeadman();
 
   if (active) {
-    if (state.status === 'online') send({ type: 'arm', armed: true });
-    else log(t('log.simArmed'), 'warn');
+    send({ type: 'arm', armed: true });
     state.armed = true;
   } else {
     if (state.status === 'online') sendDisarm();
     state.armed = false;
     state.padVector = { t: 0, s: 0 };
     state.input = { t: 0, s: 0, source: 'none' };
-    state.simDuty = { left: 0, right: 0 };
     renderDuty(0, 0);
   }
   renderAll();
@@ -2587,7 +2611,6 @@ function emergencyStop() {
   state.deadman.pointer = false;
   state.padVector = { t: 0, s: 0 };
   state.input = { t: 0, s: 0, source: 'none' };
-  state.simDuty = { left: 0, right: 0 };
   state.fault = state.fault || 'operator stop';
   renderDuty(0, 0);
   holdServos();
@@ -5931,24 +5954,13 @@ function sendDriveLoop() {
 
   const live = state.armed && activeDeadman();
 
-  if (state.status === 'online') {
-    if (live) {
-      const now = Date.now();
-      if (now - state.lastDriveMs >= 100 || input.t !== 0 || input.s !== 0) {
-        state.seq += 1;
-        send({ type: 'drive', t: input.t, s: input.s, seq: state.seq });
-        state.lastDriveMs = now;
-      }
+  if (state.status === 'online' && live) {
+    const now = Date.now();
+    if (now - state.lastDriveMs >= 100 || input.t !== 0 || input.s !== 0) {
+      state.seq += 1;
+      send({ type: 'drive', t: input.t, s: input.s, seq: state.seq });
+      state.lastDriveMs = now;
     }
-  } else if (live) {
-    const dt = SEND_PERIOD_MS / 1000;
-    const ramp = (current, target) => {
-      const step = 3 * dt;
-      const delta = target - current;
-      return Math.abs(delta) <= step ? target : current + Math.sign(delta) * step;
-    };
-    state.simDuty.left = ramp(state.simDuty.left, clamp(input.t + input.s, -1, 1));
-    state.simDuty.right = ramp(state.simDuty.right, clamp(input.t - input.s, -1, 1));
   }
 
   flushServos();
@@ -5967,7 +5979,7 @@ function tickUi() {
     if (!state.armed && tm) renderDuty(tm.left || 0, tm.right || 0);
   } else {
     els.telemSource.textContent = t('tele.sim');
-    renderDuty(state.simDuty.left, state.simDuty.right);
+    renderDuty(0, 0);
     renderRover();
     els.tIp.textContent = '—';
     els.tSsid.textContent = '—';
@@ -6242,6 +6254,12 @@ function setupActions() {
   els.clear.addEventListener('click', clearFault);
   els.faultClear.addEventListener('click', clearFault);
 
+  // The link-lost notice covers the page, so its own button is the only way to
+  // reach the address field while the rover is away.
+  if (els.linkLostSettings) {
+    els.linkLostSettings.addEventListener('click', () => openSettings('rover'));
+  }
+
   // The hand-over notice: take the sticks back, or stop the rover from here.
   // STOP is allowed from any panel — a spectator that sees something wrong must
   // not have to win control first.
@@ -6312,10 +6330,6 @@ function setupActions() {
   els.audioVolume.addEventListener('input', () => {
     applyVolume();
     store.set('cam.volume', Number(els.audioVolume.value));
-  });
-  els.audio.addEventListener('ended', () => {
-    state.audioPlaying = false;
-    updateAudioState();
   });
   els.audio.addEventListener('ended', () => {
     state.audioPlaying = false;

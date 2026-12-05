@@ -164,24 +164,29 @@ prints it, so there is no guessing which module is on the bench.
 
 ## Which network it joins
 
-The camera tries the home Wi-Fi first for 12 seconds, then falls back to the
-rover's own access point with the fixed address 192.168.4.2. That gives the best
-of both places: at home the panel reaches the camera directly by name
-(`http://arturion-x1-cam01.local`) at full speed, and in the yard a phone
-joined to `ARTURION-X1` finds it on the access point. Each credential set lives
-in `src/secrets.h` (`NAVCAM_HOME_*` and `NAVCAM_AP_*`); the access point password
-must match `AP_PASSWORD` in the core firmware.
+The camera is a plain client, exactly like the rover: it joins the home Wi-Fi,
+and away from home it joins the same phone hotspot the rover uses. The rover has
+no access point of its own any more (removed from the core on 2026-12-03), so
+there is nothing to fall back to — for a session in the yard, put the hotspot's
+SSID and password in `src/secrets.h` (`NAVCAM_HOME_SSID`,
+`NAVCAM_HOME_PASSWORD`). At home the panel reaches the camera directly by name
+(`http://arturion-x1-cam01.local`) at full speed.
 
-If the link drops (the rover restarted, the router rebooted) the firmware
-reconnects to the network it chose, every five seconds, on its own.
+The camera serves its ports, retries the sensor and accepts updates whether or
+not the network is there: `setup()` starts the three servers, the camera, the
+microphone and OTA first, then makes one join attempt (12 s). If that fails the
+loop retries every 5 seconds for ever, so a router or hotspot that comes up
+later is picked up without a reboot.
+
+If the link drops, the same retry brings it back without anyone power-cycling
+the camera.
 
 ## Pointing the panel at it
 
 Normally nothing has to be typed: the panel derives all three addresses from the
 camera's name — stream `http://arturion-x1-cam01.local:81/stream`, still
-`/capture`, sound `:82/audio.wav` — and falls back to `192.168.4.2` when a device
-cannot resolve mDNS. The settings dialog (gear icon → **Kamera**) still accepts
-explicit addresses; a value typed there wins over the default.
+`/capture`, sound `:82/audio.wav`. The settings dialog (gear icon → **Kamera**)
+still accepts explicit addresses; a value typed there wins over the default.
 
 ## When things go wrong
 

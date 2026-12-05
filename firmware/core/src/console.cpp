@@ -27,10 +27,10 @@ void printHelp() {
   Serial.println("[con]   help                      this text");
   Serial.println("[con]   stat                      uptime, link, heap, driver, currents");
   Serial.println("[con]   scan                      I2C scan");
-  Serial.println("[con]   servo <id> <us>           raw pulse, 500..2500 us");
+  Serial.println("[con]   servo <id> <us>           raw pulse, 200..2700 us (hard window)");
   Serial.println("[con]   pct <id> <0..100>         percent of that channel's window");
   Serial.println("[con]   win                       show all six windows");
-  Serial.println("[con]   win <id> <minUs> <maxUs>  set one window, e.g. win 0 1050 1500");
+  Serial.println("[con]   win <id> <minUs> <maxUs>  set one window, e.g. win 0 600 2400");
   Serial.println("[con]   off                       stop pulses on every channel");
   Serial.println("[con]   off <id>                  stop pulses on one channel");
   Serial.println("[con]   sb <id> <from> <to> <step> <dwellMs>");
@@ -131,7 +131,7 @@ void handleLine(char* line) {
       Serial.printf("[con] ch%d window %d-%d us (RAM only - edit config.h to keep it)\n", id, a,
                     b);
     } else {
-      Serial.println("[con] rejected: need min < max, both inside 500..2500");
+      Serial.println("[con] rejected: need min < max, both inside 200..2700 us");
     }
     return;
   }

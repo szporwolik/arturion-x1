@@ -207,9 +207,14 @@ The panel is served by the core and works without any installation:
 - **No-link popup**: whenever the panel is not talking to the rover (no address,
   connecting, or link lost) a small pill appears at the bottom of the screen
   saying `Brak połączenia z łazikiem — próbuję ponownie…`, and the telemetry card
-  labels its numbers `brak łącza`. There is no separate simulation mode and no
-  frame around the panel: a two-second hiccup used to look like a mode the panel
-  had entered. The popup disappears on the first telemetry frame back.
+  labels its numbers `brak łącza`. A full-size notice says the same thing once a
+  link has been lost or the page has been trying for 8 s, and it carries its own
+  `Ustawienia połączenia` button: without it the notice would cover the gear and
+  the address field would be unreachable exactly when it is needed. It is
+  translated like the rest of the panel (it used to be hard-coded Polish). There
+  is no separate simulation mode and no frame around the panel: a two-second
+  hiccup used to look like a mode the panel had entered. Both notices disappear
+  on the first telemetry frame back.
 - **Emergency stop**: a red "Awaryjne zatrzymanie" button sits in the middle of
   the status strip. It ignores the pad, sends `stop`, zeroes the drive, stops
   sending servo targets (the arm holds the position it had) and latches a
@@ -598,8 +603,9 @@ The panel is served by the core and works without any installation:
   L lights, B or C clears a fault, Q/E pan the camera.
 - **Optional camera**: type the MJPEG address; a missing camera never blocks
   driving or telemetry, and an unreachable one is reported after 7 s.
-- **No rover**: the panel keeps working as a simulator with the no-link popup
-  showing, so nobody mistakes its numbers for a live link.
+- **No rover**: nothing on the panel pretends to be live. The wheels do not
+  turn, holding the deadman logs that the drive stays disarmed, and the no-link
+  notices stay up until telemetry returns.
 
 ## Control protocol
 
@@ -624,8 +630,8 @@ slow enough that the ESP32 is never the bottleneck.
 
 A runaway page therefore cannot drown the link, and a dropped frame can never
 be a safety command. Reconnects use exponential backoff (1.5 s, ×1.6, max 10 s)
-and stop after four attempts, so an unconfigured or unreachable rover does not
-spin forever.
+and then settle into a slow 10 s beat that never gives up, so a rover switched
+back on is picked up without a page reload or somebody retyping the address.
 
 Client to core:
 
@@ -639,7 +645,7 @@ Client to core:
 | `stop` | – | immediate stop, disarm and latch a fault; **allowed from any panel** |
 | `clear` | – | clear a latched fault without arming |
 | `servo` | `id` (0–5), `value` (0–1) | servo target; the joint walks to it at `servo.slewPerSec`, refused while a fault is latched |
-| `servo_cfg` | `slew` (0.2–20 /s) | how fast a joint may travel towards its target; the ack carries the rate in force |
+| `servo_cfg` | `slew` (0.2–20 /s), and optionally `id` (0–5) with `minUs`/`maxUs` | ramp rate for every joint, or one channel's pulse window; the ack carries what is in force |
 | `light` | `id` (`front`/`rear`/`beacon`), `on` | light state, stored only for now |
 | `sound` | `warning`, `horn` | hold-to-sound request for the buzzer; the panel repeats it five times a second while a button is down, and anything not refreshed within 400 ms stops |
 | `test_arm` | `armed`, `max` (0.05–0.60) | arm/disarm the bench diagnostic; disarms normal driving |
@@ -994,33 +1000,39 @@ nor `OE` (measured 0 V, outputs enabled) was at fault. And a telemetry frame tha
 carries no `servo` object leaves the reader looking at the previous readback: the
 display lags, the chip does not.
 
-### Measured travel, and the two joints that need the bench
+### Measured travel, and what the bench changed
 
 `tools/bench/servo-sweep.js` steps one channel and records the arm rail current
 at every step, which is the only way to find a joint's real window without a
-scope. 2026-12-04, one servo per channel, arm free to move:
+scope. What the current said on 2026-12-04, one servo per channel, arm free to
+move:
 
-| channel | what the current said | usable window |
+| channel | what the current said | window tried |
 |---|---|---|
-| 0 base | a stop at 1000 us (332 mA mean, **845 mA peak**) and no movement above about 1550 | **1050-1500 us** |
-| 1 shoulder | quiet to 1400 us, then 606-628 mA against a stop all the way to 2000 | **1000-1400 us** |
-| 2 elbow | 19 mA flat across the whole range, no bursts at all | not moving: signal, a dead servo or a continuous-rotation unit |
-| 3 gripper | 126-155 mA at every width | bound at all times, or a damaged feedback pot |
+| 0 base | a stop at 1000 us (332 mA mean, **845 mA peak**) and no movement above about 1550 | 1050-1500 us |
+| 1 shoulder | quiet to 1400 us, then 606-628 mA against a stop all the way to 2000 | 1000-1400 us |
+| 2 elbow | 19 mA flat across the whole range, no bursts at all | "not moving" |
+| 3 gripper | 126-155 mA at every width | "bound at all times" |
 
-0.4.12 ships the first two as per-channel defaults in `config.h`; 2 and 3 stay
-at 1000-2000 because narrowing them would be a guess dressed as a measurement.
-`servo_cfg {id, minUs, maxUs}` sets a window at runtime, `servo_us {id, us}`
-writes raw microseconds for the sweep, and telemetry publishes the windows as
-`servo.rangeMinUs` / `servo.rangeMaxUs`.
+Those readings were later found to describe servo units that never positioned at
+all: the same channels do move, and the owner's eye put the real travel far
+wider. The calibration in `config.h` is therefore the by-eye one, not the 0.4.12
+table - base 600-2400 us over 180 degrees, shoulder and elbow 400-2700 us over
+180 degrees (12.8 us per degree), gripper still on the untested 1000-2000 us
+default - with a per-channel inversion flag for the joints mounted the other way
+round. `servo_cfg {id, minUs, maxUs}` sets a window at runtime, `servo_us {id,
+us}` writes raw microseconds for the sweep, and telemetry publishes the windows
+as `servo.rangeMinUs` / `servo.rangeMaxUs`.
 
-What this proves about the design: one INA219 covers the whole arm, so a stall is
-visible only as a rise in the total - 606 mA for two seconds was one joint against
-a stop. Per-servo protection needs per-servo sensing, or a window tight enough
-that the stop is never reached. The windows are that second thing.
+What the sweep did prove about the design: one INA219 covers the whole arm, so a
+stall is visible only as a rise in the total - 606 mA for two seconds was one
+joint against a stop. Per-servo protection needs per-servo sensing, or a window
+tight enough that the stop is never reached. The windows are that second thing,
+and they are only ever as good as the calibration behind them.
 
 ## Why the link dies when nobody is driving it
 
-The access point's own log answers the question that no amount of measuring from
+The router's own log answers the question that no amount of measuring from
 the laptop could: on 2026-12-04 the router wrote
 
     wlceventd_proc_event(494): eth5: Deauth_ind <rover-mac>, status: 0,
@@ -1620,9 +1632,10 @@ since boot and is what makes a stuck pattern visible at a glance.
   the first run needs an operator, a bench and blocks under the rover.
 - The INA219 thresholds are starting values, never calibrated against these
   motors and servos. Treat "protection active" as "the detector is running".
-- No servo or lighting hardware is driven yet; related fields are placeholders
-  in telemetry. The PCA9685 and the MPU6050 are on the I²C bus plan but nothing
-  talks to them. The bump switches are still unwired.
+- The servos are driven and calibrated on the bench: the PCA9685 answers, all six
+  channels move, and the windows in `config.h` are the by-eye ones. The lighting
+  driver is still UI state only (no lamp is switched yet), the bump switches are
+  unwired, and the MPU6050 is on the I²C bus plan but nothing reads it.
 - The HC-SR04 readings have not yet been compared against a ruler. The band
   edges (50/25/15 cm) are display colours, not measured stopping distances.
 - The buzzer is compiled and driven, but no tone has been heard on the real

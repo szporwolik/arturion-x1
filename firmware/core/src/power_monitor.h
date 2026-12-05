@@ -23,7 +23,6 @@ class PowerMonitor {
     uint16_t tripMa = 0;
     uint32_t tripMs = POWER_TRIP_MS;
     uint32_t blankMs = POWER_BLANK_MS;
-    float hysteresis = POWER_HYSTERESIS;
   };
 
   struct Alarm {

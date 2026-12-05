@@ -10,11 +10,15 @@
 // in priority order:
 //
 //   SILENT       - duty 0, nothing audible
-//   WARNING_BEEP - 150 ms of 2 kHz, 350 ms of silence, repeating, while LB or RB
-//                  is held (the operator has the engines live)
-//   HORN         - a steady 2.8 kHz, which wins over the warning pattern; when it
-//                  is released and a warning button is still held, the beeping
-//                  resumes where it left off
+//   WARNING_BEEP - 250 ms of 2.8 kHz at quarter duty, 750 ms of silence, repeating,
+//                  while LB or RB is held (the operator has the engines live)
+//   HORN         - a steady 2 kHz at half duty, which wins over the warning pattern;
+//                  when it is released and a warning button is still held, the
+//                  beeping resumes where it left off
+//
+// 2 kHz is the loud one on this element: measured by ear on 2026-12-04 with both
+// tones at half duty, so the horn gets the pitch that carries and the beep the
+// quieter one. The numbers themselves live in config.h.
 //
 // Nothing here blocks: the pattern is a timestamp and two durations, and the only
 // hardware calls are LEDC writes. The channel sits in the second speed group, so

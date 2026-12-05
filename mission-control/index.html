@@ -35,16 +35,19 @@
     </div>
   </div>
 </div>
-<!-- The rover is not fit to run: one of the three power monitors did not answer
-     at boot. Shown over everything and with no way past it, because the panel is
-     the rover's only dashboard and a dashboard without its instruments is a
-     guess. -->
+<!-- No telemetry: every number on the panel is the panel's own guess until the
+     rover answers. The notice says so at full size, but it always offers the
+     settings dialog: with no link the first thing an operator needs is the
+     address field, and a modal nobody can get past would hide it. -->
 <div class="takeover" id="link-lost" role="alertdialog" aria-labelledby="link-lost-title" hidden>
   <div class="takeover-card">
-    <p class="takeover-eyebrow">BRAK POŁĄCZENIA</p>
-    <h2 id="link-lost-title">Łazik nie odpowiada</h2>
-    <p class="takeover-help">Panel nie odbiera telemetrii, więc nic, co pokazuje, nie jest prawdziwe. Sprawdź, czy kabel do flashowania nie jest wpięty (wtedy płytka jest na USB, nie w sieci), czy łazik ma zasilanie i czy jest w tej samej sieci co ten komputer.</p>
-    <p class="takeover-help">Panel próbuje połączyć się sam, bez przeładowania strony. Ten komunikat zniknie, gdy tylko wróci pierwsza ramka telemetrii.</p>
+    <p class="takeover-eyebrow" data-i18n="linklost.eyebrow">BRAK POŁĄCZENIA</p>
+    <h2 id="link-lost-title" data-i18n="linklost.title">Łazik nie odpowiada</h2>
+    <p class="takeover-help" data-i18n="linklost.help1">Panel nie odbiera telemetrii, więc nic, co pokazuje, nie jest prawdziwe. Sprawdź, czy kabel do flashowania nie jest wpięty (wtedy płytka jest na USB, nie w sieci), czy łazik ma zasilanie i czy jest w tej samej sieci co ten komputer.</p>
+    <p class="takeover-help" data-i18n="linklost.help2">Panel próbuje połączyć się sam, bez przeładowania strony. Ten komunikat zniknie, gdy tylko wróci pierwsza ramka telemetrii.</p>
+    <div class="takeover-actions">
+      <button class="primary" id="link-lost-settings" type="button" data-i18n="linklost.settings">Ustawienia połączenia</button>
+    </div>
   </div>
 </div>
 <div class="takeover health" id="health" role="alertdialog" aria-labelledby="health-title" hidden>

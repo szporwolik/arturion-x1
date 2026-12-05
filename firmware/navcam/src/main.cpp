@@ -36,20 +36,14 @@
 #include "config.h"
 
 // Wi-Fi credentials live in src/secrets.h, which is git-ignored. Copy
-// secrets.h.example and fill it in. The camera prefers the home network and
-// falls back to the rover's own access point, so one card works in the house
-// and in the yard.
+// secrets.h.example and fill it in. The camera is a client of the same network
+// the rover joins - the home router, or a phone hotspot with that SSID.
 #if __has_include("secrets.h")
 #include "secrets.h"
 #endif
 #ifndef NAVCAM_HOME_SSID
 #define NAVCAM_HOME_SSID ""
 #define NAVCAM_HOME_PASSWORD ""
-#endif
-#ifndef NAVCAM_AP_SSID
-#define NAVCAM_AP_SSID ""
-#define NAVCAM_AP_PASSWORD ""
-#define NAVCAM_AP_IP ""
 #endif
 #ifndef NAVCAM_OTA_PASSWORD
 #define NAVCAM_OTA_PASSWORD ""
@@ -73,7 +67,6 @@ static volatile bool g_viewer = false;      // someone is watching the stream
 // The network we ended up on. Declared up here because /status reports it and
 // it also drives the reconnect loop.
 static String g_ssid;
-static String g_pass;
 
 // Set while an over-the-air update is running: the video task stops sending so
 // the update gets the radio, and the picture simply freezes in the panel until
@@ -567,10 +560,6 @@ static void handleStatus() {
   j += String((unsigned)g_streamW);
   j += F(",\"h\":");
   j += String((unsigned)g_streamH);
-  j += F(",\"crop\":");
-  j += String((double)g_windowCrop, 3);
-  j += F(",\"winW\":");
-  j += String((unsigned)g_windowW);
   j += F(",\"tempC\":");
   j += String(temperatureRead(), 1);
   j += F("}");
@@ -1080,62 +1069,50 @@ static void startOta() {
   Serial.println("OTA: espota na porcie 3232, hasło wymagane");
 }
 
-// Tries the home router first and only falls back to the rover's access point:
-// at home the camera is then reached directly over the home network at full
-// speed, and in the yard it is the only device on 192.168.4.2.
-static bool joinNetwork() {
+// The camera is a plain client of whatever network the rover is on: the home
+// router at home, the phone hotspot in the yard. There is no rover access point
+// to fall back to any more (the core dropped it on 2026-12-03), so the hotspot's
+// SSID belongs in NAVCAM_HOME_SSID - the one name this camera is compiled with.
+// Returns false instead of blocking: the servers and OTA are already running by
+// then, and the caller retries from loop().
+static bool joinNetwork(uint32_t timeoutMs) {
+  if (strlen(NAVCAM_HOME_SSID) == 0) return false;
+
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
   // The DHCP client announces this name, so the camera shows up in a router's
   // client list as arturion-x1-cam01 next to the rover's own arturion-x1.
   WiFi.setHostname(NAVCAM_HOSTNAME);
 
-  if (strlen(NAVCAM_HOME_SSID) > 0) {
-    Serial.printf("Próbuję domowe Wi-Fi \"%s\"", NAVCAM_HOME_SSID);
-    WiFi.begin(NAVCAM_HOME_SSID, NAVCAM_HOME_PASSWORD);
-    const uint32_t start = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_HOME_TIMEOUT_MS) {
-      delay(250);
-      Serial.print(".");
-    }
-    if (WiFi.status() == WL_CONNECTED) {
-      Serial.println(" — jest (DHCP)");
-      g_ssid = NAVCAM_HOME_SSID;
-      g_pass = NAVCAM_HOME_PASSWORD;
-      return true;
-    }
-    Serial.println(" — brak, przechodzę na AP łazika");
-    WiFi.disconnect();
-    delay(200);
-  }
-
-  if (strlen(NAVCAM_AP_SSID) == 0) {
-    Serial.println("Brak danych Wi-Fi: skopiuj src/secrets.h.example do src/secrets.h");
-    return false;
-  }
-
-  Serial.printf("Łączę z AP łazika \"%s\"", NAVCAM_AP_SSID);
-  IPAddress ip, gateway, mask, dns;
-  if (ip.fromString(NAVCAM_AP_IP) && gateway.fromString("192.168.4.1") &&
-      mask.fromString("255.255.255.0") && dns.fromString("192.168.4.1")) {
-    WiFi.config(ip, gateway, mask, dns);
-    Serial.printf(" (stały adres %s)", NAVCAM_AP_IP);
-  }
-  WiFi.begin(NAVCAM_AP_SSID, NAVCAM_AP_PASSWORD);
-
+  Serial.printf("Próbuję Wi-Fi \"%s\"", NAVCAM_HOME_SSID);
+  WiFi.begin(NAVCAM_HOME_SSID, NAVCAM_HOME_PASSWORD);
   const uint32_t start = millis();
-  while (WiFi.status() != WL_CONNECTED) {
-    if (millis() - start > WIFI_RETRY_MS) {
-      Serial.println("\nAP łazika nie odpowiada, próbuję dalej.");
-      return false;
-    }
+  while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs) {
     delay(250);
     Serial.print(".");
   }
   Serial.println();
-  g_ssid = NAVCAM_AP_SSID;
-  g_pass = NAVCAM_AP_PASSWORD;
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println(" — brak sieci, spróbuję ponownie z pętli");
+    WiFi.disconnect();
+    return false;
+  }
+  g_ssid = NAVCAM_HOME_SSID;
+  Serial.printf(" — jest (DHCP): %s\n", WiFi.localIP().toString().c_str());
   return true;
+}
+
+// mDNS is advertised once, on the first successful join: the name has to be
+// resolvable for the panel at home and on the hotspot alike.
+static void startMdns() {
+  static bool started = false;
+  if (started) return;
+  if (MDNS.begin(NAVCAM_HOSTNAME)) {
+    started = true;
+    Serial.printf("mDNS: http://%s.local\n", NAVCAM_HOSTNAME);
+  } else {
+    Serial.println("mDNS: nie wystartował, spróbuję przy następnym połączeniu");
+  }
 }
 
 // Why the last boot ended is the first thing to know when a rover behaves badly
@@ -1180,18 +1157,9 @@ void setup() {
     Serial.println("Mikrofon gotowy: 16 kHz mono.");
   }
 
-  while (!joinNetwork()) {
-    delay(1000);
-  }
-  Serial.print("Adres: http://");
-  Serial.println(WiFi.localIP());
-  Serial.print("Nazwa w sieci (DHCP): ");
-  Serial.println(WiFi.getHostname());
-
-  if (MDNS.begin(NAVCAM_HOSTNAME)) {
-    Serial.printf("mDNS: http://%s.local\n", NAVCAM_HOSTNAME);
-  }
-
+  // Servers, routes, tasks and OTA come up before the network does: without a
+  // link nothing is reachable anyway, and a camera that waits for Wi-Fi before
+  // serving /status can never be asked what is wrong.
   pagesServer.on("/", handleIndex);
   pagesServer.on("/status", handleStatus);
   pagesServer.on("/settings", handleSettings);
@@ -1222,20 +1190,29 @@ void setup() {
   xTaskCreatePinnedToCore(cameraWatchdogTask, "camdog", 3072, nullptr, 1, nullptr, 0);
   startOta();
 
-  Serial.println("Gotowe: / , /status , /capture na porcie 80, /stream na 81, /audio.wav na 82");}
+  // One attempt now so the address is in the boot log; if there is no network at
+  // this moment the camera keeps serving locally and loop() retries for ever.
+  if (joinNetwork(WIFI_HOME_TIMEOUT_MS)) {
+    startMdns();
+    Serial.printf("Adres: http://%s\n", WiFi.localIP().toString().c_str());
+    Serial.printf("Nazwa w sieci (DHCP): %s\n", WiFi.getHostname());
+  } else {
+    Serial.println("Bez sieci na razie - serwery czekają, pętla próbuje dalej");
+  }
+
+  Serial.println("Gotowe: / , /status , /capture na porcie 80, /stream na 81, /audio.wav na 82");
+}
 
 void loop() {
   pagesTask(nullptr);
 
-  // The access point of the rover can restart (a flash, a power cycle), and the
-  // station link does not always come back by itself: reconnect on our own.
+  // The router or the phone hotspot may come up after us, or restart: keep
+  // trying from the loop instead of waiting for Wi-Fi during boot.
   static uint32_t lastWifiCheck = 0;
-  if (millis() - lastWifiCheck > 5000) {
+  if (millis() - lastWifiCheck > WIFI_RETRY_MS) {
     lastWifiCheck = millis();
-    if (WiFi.status() != WL_CONNECTED && g_ssid.length()) {
-      Serial.printf("Wi-Fi: brak łącza, łączę ponownie z \"%s\"\n", g_ssid.c_str());
-      WiFi.disconnect();
-      WiFi.begin(g_ssid.c_str(), g_pass.c_str());
+    if (WiFi.status() != WL_CONNECTED) {
+      if (joinNetwork(WIFI_RETRY_MS)) startMdns();
     }
   }
 
