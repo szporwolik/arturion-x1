@@ -54,6 +54,11 @@ const MAPPING_VERSION = 4;
 const DEFAULT_MAPPING = {
   version: MAPPING_VERSION,
   deadzone: 0.14,
+  // The base is the one joint a resting stick can move by accident: a cheap stick
+  // that returns to 0.1 instead of 0 still passes a 14 % dead zone on its way back
+  // and leaves the base creeping a degree at a time. It gets its own, wider zone
+  // (the D-pad path and the slider are unaffected - both are deliberate).
+  baseDeadzone: 0.22,
   axes: { steer: 0, throttle: 1, pan: 2, tilt: 3 },
   invert: { steer: false, throttle: true, pan: false, tilt: true },
   // Y is the emergency stop and B clears it: both under the right thumb, no
@@ -174,6 +179,7 @@ const els = {
   padInvertSteer: el('pad-invert-steer'), padInvertThrottle: el('pad-invert-throttle'),
   padInvertPan: el('pad-invert-pan'), padInvertTilt: el('pad-invert-tilt'),
   padDeadzone: el('pad-deadzone'), padDeadzoneVal: el('pad-deadzone-val'),
+  padBaseDeadzone: el('pad-base-deadzone'), padBaseDeadzoneVal: el('pad-base-deadzone-val'),
   padReset: el('pad-reset'),
   lightChips: Array.from(document.querySelectorAll('[data-light]')),
   bindChips: Array.from(document.querySelectorAll('[data-bind]')),
@@ -232,6 +238,7 @@ function loadMappingFrom(raw) {
   return {
     version: MAPPING_VERSION,
     deadzone: Number.isFinite(raw.deadzone) ? raw.deadzone : DEFAULT_MAPPING.deadzone,
+    baseDeadzone: Number.isFinite(raw.baseDeadzone) ? raw.baseDeadzone : DEFAULT_MAPPING.baseDeadzone,
     axes: sanitiseAxes({ ...DEFAULT_MAPPING.axes, ...(raw.axes || {}) }),
     invert: { ...DEFAULT_MAPPING.invert, ...(raw.invert || {}) },
     buttons,
@@ -2375,7 +2382,12 @@ function pollPad() {
     // Direction is decided in one place only: the firmware's SERVO_INVERT_* flags.
     // The panel used to bake extra minus signs in here, so the shoulder was inverted
     // twice (once here, once by SERVO_INVERT_1) and came out moving the wrong way.
-    const lx = applyDeadzone(axisValue(pad, map.axes.steer), map.deadzone);
+    //
+    // The base gets the wider of the two dead zones: a stick that returns to 0.1
+    // instead of 0 must not leave the turret creeping, and the operator can widen it
+    // further in the settings without making the drive sluggish.
+    const baseZone = Math.max(map.deadzone, map.baseDeadzone);
+    const lx = applyDeadzone(axisValue(pad, map.axes.steer), baseZone);
     const ly = applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
     if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, lx * JOINT_RATE * dt);
     // The operator's own axis map, dictated with the pad in his hands on 2026-12-05:
@@ -2503,6 +2515,8 @@ function refreshPadUi() {
   els.padInvertTilt.checked = !!map.invert.tilt;
   els.padDeadzone.value = String(Math.round(map.deadzone * 100));
   els.padDeadzoneVal.textContent = `${Math.round(map.deadzone * 100)}%`;
+  els.padBaseDeadzone.value = String(Math.round(map.baseDeadzone * 100));
+  els.padBaseDeadzoneVal.textContent = `${Math.round(map.baseDeadzone * 100)}%`;
 
   for (const chip of els.bindChips) {
     const action = chip.dataset.bind;
@@ -6239,6 +6253,13 @@ function setupSettings() {
     store.set('pad.mapping', state.mapping);
   });
   els.padDeadzone.addEventListener('change', () => pushConfig());
+
+  els.padBaseDeadzone.addEventListener('input', () => {
+    state.mapping.baseDeadzone = clamp(Number(els.padBaseDeadzone.value) / 100, 0, 0.5);
+    els.padBaseDeadzoneVal.textContent = `${Math.round(state.mapping.baseDeadzone * 100)}%`;
+    store.set('pad.mapping', state.mapping);
+  });
+  els.padBaseDeadzone.addEventListener('change', () => pushConfig());
 
   els.padReset.addEventListener('click', () => {
     state.mapping = JSON.parse(JSON.stringify(DEFAULT_MAPPING));

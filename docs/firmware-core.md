@@ -589,8 +589,13 @@ The panel is served by the core and works without any installation:
   the same network starts fully configured.
 - **Settings dialog**: rover address with auto-detection, camera tab, gamepad
   choice, a live monitor of every axis and button, axis assignment (steer,
-  throttle, camera pan/tilt), per-axis inversion, dead zone, and button
-  rebinding for deadman, STOP, arm mode, lights, beacon and clear.
+  throttle, camera pan/tilt), per-axis inversion, dead zone, a second and wider
+  dead zone for the base joint, and button rebinding for deadman, STOP, arm mode,
+  lights, beacon and clear. The base has its own zone because it is the one joint
+  a resting stick can move by accident: a cheap stick that comes back to 0.1
+  instead of 0 still clears a 14 % zone and leaves the turret creeping. The base
+  uses `max(deadzone, baseDeadzone)` (22 % by default); the D-pad and the slider
+  are unaffected because both are deliberate.
 - **Default gamepad profile** (Xbox / GameSir T4n Lite): the sticks do nothing
   until a shoulder button selects a mode. LB: the left stick drives, the right
   stick pans and tilts the camera (Minecraft-style move and look). RB: both
