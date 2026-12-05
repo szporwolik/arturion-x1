@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.41"
+#define FW_VERSION "0.4.42"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -179,8 +179,14 @@
 // positioning at all, and it was wrong in both directions.
 #define SERVO_WINDOW_2_MIN 400
 #define SERVO_WINDOW_2_MAX 2700
-#define SERVO_WINDOW_3_MIN 1000
-#define SERVO_WINDOW_3_MAX 2000
+// Channel 3 (gripper) is the same 9 g servo as the shoulder, so it starts from the
+// shoulder's measured window instead of the untested 1000-2000 default that came with
+// the datasheet-shaped guesses: the owner asked to borrow it ("to jest to samo serwo co
+// bark, mozemy pozyczyc na poczatek wartosci kalibracji z barku"), 2026-12-05. What the
+// jaws themselves allow is a different question - the servo travels, the mechanism does
+// not - so this is a starting point to be narrowed against the stops, not a calibration.
+#define SERVO_WINDOW_3_MIN 360
+#define SERVO_WINDOW_3_MAX 2700
 // Mounting direction, one flag per channel: 1 means the joint turns the other way for
 // a rising pulse, so the normalised value is mirrored inside the window before it
 // becomes microseconds. Channel 1 needed this on 2026-12-04 - the owner confirmed that

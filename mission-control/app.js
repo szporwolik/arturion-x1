@@ -2407,10 +2407,13 @@ function pollPad() {
     const d = dpad(pad);
     if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
     if (d.right) adjustServo(SERVO_BASE, JOINT_RATE * dt);
-    // RT closes, LT opens: separate rates so the jaw can be squeezed slowly.
+    // Gripper on the triggers, and only on the triggers: RT closes, LT opens. Both
+    // together cancel rather than fight - a jaw told to close and open in the same
+    // frame is a way to sit on the mechanism's stop at half voltage. 0.05 is the
+    // smallest press worth acting on, so a resting finger cannot squeeze anything.
     const { lt, rt } = triggers(pad);
-    if (Math.abs(rt) > 0.05) adjustServo(SERVO_GRIPPER, rt * GRIPPER_RATE * dt);
-    if (Math.abs(lt) > 0.05) adjustServo(SERVO_GRIPPER, -lt * GRIPPER_RATE * dt);
+    const squeeze = (Math.abs(rt) > 0.05 ? rt : 0) - (Math.abs(lt) > 0.05 ? lt : 0);
+    if (Math.abs(squeeze) > 0.05) adjustServo(SERVO_GRIPPER, squeeze * GRIPPER_RATE * dt);
     return;
   }
 
