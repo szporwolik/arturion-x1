@@ -100,7 +100,7 @@ static ViewSettings g_view;
 // much of the sensor the picture looks at. Both are handled by the sensor
 // itself, so nothing is scaled or re-encoded on the ESP32.
 struct StreamSettings {
-  int size = 0;   // 0 Niska, 1 Średnia, 2 Wysoka — see CAM_SIZE_COUNT
+  int size = 0;   // 0 low, 1 medium, 2 high - see CAM_SIZE_COUNT
   int zoom = 1;   // 1..CAM_ZOOM_MAX
 };
 
@@ -380,7 +380,7 @@ static void cameraRecoverIfNeeded() {
   if (g_camGate == nullptr || xSemaphoreTake(g_camGate, pdMS_TO_TICKS(3000)) != pdTRUE) return;
   g_captureFails = 0;
   g_cameraRecoveries += 1;
-  Serial.printf("Kamera nie daje klatek — restart sterownika (próba %u)\n",
+  Serial.printf("camera is not delivering frames - restarting the driver (attempt %u)\n",
                 static_cast<unsigned>(g_cameraRecoveries));
   esp_camera_deinit();
   delay(50);
@@ -388,9 +388,9 @@ static void cameraRecoverIfNeeded() {
   const bool gaveUp = !g_cameraOk && g_cameraRecoveries >= CAM_RECOVERIES_BEFORE_REBOOT;
   xSemaphoreGive(g_camGate);
   if (!g_cameraOk) {
-    Serial.println("Kamera nie wstała po restarcie sterownika");
+    Serial.println("the camera did not come back after a driver restart");
     if (gaveUp) {
-      Serial.println("Restartuję kamerę, żeby spróbować od nowa");
+      Serial.println("restarting the board to start over");
       delay(200);
       ESP.restart();
     }
@@ -405,9 +405,9 @@ static bool applyStreamGeometry() {
   delay(20);
   g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
   xSemaphoreGive(g_camGate);
-  Serial.printf("Strumień: %ux%u, zoom %dx%s\n", resolution[streamFramesize()].width,
+  Serial.printf("stream: %ux%u, zoom %dx%s\n", resolution[streamFramesize()].width,
                 resolution[streamFramesize()].height, g_stream.zoom,
-                g_zoomOk ? "" : " (zoom niedostępny)");
+                g_zoomOk ? "" : " (zoom unavailable)");
   return g_cameraOk;
 }
 
@@ -424,7 +424,7 @@ static void cameraWatchdogTask(void *) {
     // inside the driver, and removing a task from an event list in that state is
     // exactly what the kernel refuses to do (xTaskRemoveFromEventList). A reboot
     // is the only recovery that is known to bring the camera back.
-    Serial.println("Kamera: pobranie klatki wisi — restartuję kamerę");
+    Serial.println("camera: the frame grab is wedged - restarting the board");
     g_grabSince = 0;
     g_zoomBroken = true;
     delay(100);
@@ -480,15 +480,15 @@ static void handleIndex() {
   h += F("<h1>ARTURION-X1 ");
   h += NAVCAM_HOSTNAME;
   h += F("</h1><p>");
-  h += F("<b>Nazwa w sieci / name</b>: <code>http://");
+  h += F("<b>Name</b>: <code>http://");
   h += NAVCAM_HOSTNAME;
-  h += F(".local</code><br><b>Strumie&nacute; / stream</b>: <code>http://");
+  h += F(".local</code><br><b>Stream</b>: <code>http://");
   h += WiFi.localIP().toString();
   h += F(":");
   h += String(PORT_STREAM);
-  h += F("/stream</code><br><b>Zdj&eogon;cie / still</b>: <code>http://");
+  h += F("/stream</code><br><b>Still</b>: <code>http://");
   h += WiFi.localIP().toString();
-  h += F("/capture</code><br><b>D&zacute;wi&eogon;k / sound</b>: <code>http://");
+  h += F("/capture</code><br><b>Sound</b>: <code>http://");
   h += WiFi.localIP().toString();
   h += F(":");
   h += String(PORT_AUDIO);
@@ -496,7 +496,7 @@ static void handleIndex() {
   h += WiFi.localIP().toString();
   h += F(":");
   h += String(PORT_STREAM);
-  h += F("/stream\" alt=\"stream\"><p>Poziom mikrofonu / mic level: <span id=lvl>---</span></p>");
+  h += F("/stream\" alt=\"stream\"><p>Microphone level: <span id=lvl>---</span></p>");
   h += F("<script>setInterval(function(){fetch('/status').then(function(r){return r.json()})");
   h += F(".then(function(d){document.getElementById('lvl').textContent=d.micRms+' / 32767'})},500)</script>");
   sendText(pagesServer, 200, "text/html; charset=utf-8", h);
@@ -730,7 +730,7 @@ static void handleCapture() {
     }
     g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
     xSemaphoreGive(g_camGate);
-    Serial.printf("Zdjęcie: %u B przy %ux%u\n", (unsigned)jpegLen,
+    Serial.printf("still: %u B at %ux%u\n", (unsigned)jpegLen,
                   resolution[maxFs].width, resolution[maxFs].height);
   }
 
@@ -815,7 +815,7 @@ static void handleStream() {
     // During an over-the-air update the radio belongs to the update: the panel
     // keeps the last picture on screen until the camera restarts.
     if (g_otaActive) {
-      endReason = "aktualizacja OTA";
+      endReason = "OTA update";
       break;
     }
 
@@ -879,7 +879,7 @@ static void handleStream() {
         if (streamQuality > STREAM_QUALITY_MAX) streamQuality = STREAM_QUALITY_MAX;
         sensor_t *sensor = esp_camera_sensor_get();
         if (sensor != nullptr) sensor->set_quality(sensor, streamQuality);
-        Serial.printf("stream: %u ms na klatke, jakosc -> %u\n", (unsigned)bodyMs,
+        Serial.printf("stream: %u ms per frame, quality -> %u\n", (unsigned)bodyMs,
                       (unsigned)streamQuality);
       }
     } else if (streamQuality > CAM_JPEG_QUALITY) {
@@ -890,18 +890,18 @@ static void handleStream() {
         if (streamQuality < CAM_JPEG_QUALITY) streamQuality = CAM_JPEG_QUALITY;
         sensor_t *sensor = esp_camera_sensor_get();
         if (sensor != nullptr) sensor->set_quality(sensor, streamQuality);
-        Serial.printf("stream: spokojnie, jakosc -> %u\n", (unsigned)streamQuality);
+        Serial.printf("stream: calm again, quality -> %u\n", (unsigned)streamQuality);
       }
     }
     xSemaphoreGive(g_camGate);
     if (bodyWritten != frameBytes) {
-      endReason = "klient odszedl w polowie klatki";
+      endReason = "client left mid-frame";
       break;
     }
     if (bodyMs > STREAM_FRAME_WRITE_LIMIT_MS) {
       // Only a socket that has stopped moving is dropped. A slow frame at a weak
       // signal is what the adaptive quality above is for.
-      endReason = "gniazdko stanelo";
+      endReason = "socket stopped moving";
       break;
     }
     const uint32_t writeEnd = micros();
@@ -931,7 +931,7 @@ static void handleStream() {
   if (sensor != nullptr && streamQuality != CAM_JPEG_QUALITY) {
     sensor->set_quality(sensor, CAM_JPEG_QUALITY);
   }
-  Serial.printf("stream: koniec (%s), %u klatek, ostatnia jakosc %u\n", endReason,
+  Serial.printf("stream: closed (%s), %u frames, last quality %u\n", endReason,
                 (unsigned)g_frames, (unsigned)streamQuality);
 }
 
@@ -940,7 +940,7 @@ static void handleAudio() {
   if (!client) return;
   client.setNoDelay(true);
   limitSendTimeout(client, 3000);
-  Serial.println("audio: nowe połączenie");
+  Serial.println("audio: new client");
 
   // Chunked on purpose: the stream has no end, and a browser that is given a
   // Content-Length (or a WAV header claiming a size) waits for it or gives up.
@@ -981,10 +981,10 @@ static void handleAudio() {
   uint32_t lastProgress = millis();
   const uint32_t sessionStart = millis();
   uint32_t sentBytes = 0;
-  const char *endReason = "klient rozłączony";
+  const char *endReason = "client closed";
   while (client.connected()) {
     if (g_otaActive) {
-      endReason = "aktualizacja OTA";
+      endReason = "OTA update";
       break;
     }
     const size_t got = I2S.readBytes(reinterpret_cast<char *>(block), sizeof(block));
@@ -992,7 +992,7 @@ static void handleAudio() {
     if (count == 0) {
       delay(1);
       if (millis() - lastProgress > 5000) {
-        endReason = "brak próbek";
+        endReason = "no samples";
         break;
       }
       continue;
@@ -1092,14 +1092,14 @@ static void otaTask(void *) {
 
 static void startOta() {
   if (strlen(NAVCAM_OTA_PASSWORD) == 0) {
-    Serial.println("OTA: wyłączone (brak NAVCAM_OTA_PASSWORD w secrets.h)");
+    Serial.println("OTA: disabled (no NAVCAM_OTA_PASSWORD in secrets.h)");
     return;
   }
   ArduinoOTA.setHostname(NAVCAM_HOSTNAME);
   ArduinoOTA.setPassword(NAVCAM_OTA_PASSWORD);
   ArduinoOTA.onStart([]() {
     g_otaActive = true;
-    Serial.println("\nOTA: odbieram nowy firmware, strumień wstrzymany");
+    Serial.println("\nOTA: receiving new firmware, stream paused");
   });
   ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
     static uint32_t lastLog = 0;
@@ -1110,11 +1110,11 @@ static void startOta() {
   ArduinoOTA.onEnd([]() { Serial.println("\nOTA: gotowe, restart"); });
   ArduinoOTA.onError([](ota_error_t error) {
     g_otaActive = false;
-    Serial.printf("OTA: błąd %u\n", static_cast<unsigned>(error));
+    Serial.printf("OTA: error %u\n", static_cast<unsigned>(error));
   });
   ArduinoOTA.begin();
   xTaskCreatePinnedToCore(otaTask, "ota", 4096, nullptr, 3, nullptr, 1);
-  Serial.println("OTA: espota na porcie 3232, hasło wymagane");
+  Serial.println("OTA: espota on port 3232, password required");
 }
 
 // The camera is a plain client of whatever network the rover is on: the home
@@ -1132,7 +1132,7 @@ static bool joinNetwork(uint32_t timeoutMs) {
   // client list as arturion-x1-cam01 next to the rover's own arturion-x1.
   WiFi.setHostname(NAVCAM_HOSTNAME);
 
-  Serial.printf("Próbuję Wi-Fi \"%s\"", NAVCAM_HOME_SSID);
+  Serial.printf("trying Wi-Fi \"%s\"", NAVCAM_HOME_SSID);
   WiFi.begin(NAVCAM_HOME_SSID, NAVCAM_HOME_PASSWORD);
   const uint32_t start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs) {
@@ -1141,7 +1141,7 @@ static bool joinNetwork(uint32_t timeoutMs) {
   }
   Serial.println();
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println(" — brak sieci, spróbuję ponownie z pętli");
+    Serial.println(" - no network, will retry from the loop");
     WiFi.disconnect();
     return false;
   }
@@ -1159,7 +1159,7 @@ static void startMdns() {
     started = true;
     Serial.printf("mDNS: http://%s.local\n", NAVCAM_HOSTNAME);
   } else {
-    Serial.println("mDNS: nie wystartował, spróbuję przy następnym połączeniu");
+    Serial.println("mDNS: did not start, will try again on the next connect");
   }
 }
 
@@ -1199,18 +1199,18 @@ void setup() {
   WiFi.setSleep(false);
 
   g_camGate = xSemaphoreCreateMutex();
-  if (g_camGate == nullptr) Serial.println("Brak muteksu kamery — strumień bez zabezpieczenia");
+  if (g_camGate == nullptr) Serial.println("no camera mutex - the stream runs unprotected");
 
   g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
   if (!g_cameraOk) {
-    Serial.println("Kamera nie wystartowała — sprawdzę jeszcze raz za chwilę.");
+    Serial.println("the camera did not start - will retry shortly.");
   } else {
     Serial.printf("Kamera gotowa: %ux%u JPEG, zoom %dx.\n",
                   resolution[streamFramesize()].width, resolution[streamFramesize()].height,
                   g_stream.zoom);
   }
   if (!startMic()) {
-    Serial.println("Mikrofon nie wystartował — sprawdź płytkę rozszerzeń.");
+    Serial.println("the microphone did not start - check the expansion board.");
   } else {
     Serial.println("Mikrofon gotowy: 16 kHz mono.");
   }
@@ -1224,20 +1224,20 @@ void setup() {
   pagesServer.on("/capture", handleCapture);
   pagesServer.on("/preview", handlePreview);
   pagesServer.onNotFound([]() {
-    sendText(pagesServer, 404, "text/plain; charset=utf-8", "nie ma takiej strony");
+    sendText(pagesServer, 404, "text/plain; charset=utf-8", "no such page");
   });
   pagesServer.begin();
 
   streamServer.on("/stream", handleStream);
   streamServer.onNotFound([]() {
-    sendText(streamServer, 404, "text/plain; charset=utf-8", "tylko /stream");
+    sendText(streamServer, 404, "text/plain; charset=utf-8", "only /stream here");
   });
   streamServer.begin();
 
   audioServer.on("/audio.wav", handleAudio);
   audioServer.on("/audio", handleAudio);
   audioServer.onNotFound([]() {
-    sendText(audioServer, 404, "text/plain; charset=utf-8", "tylko /audio.wav");
+    sendText(audioServer, 404, "text/plain; charset=utf-8", "only /audio.wav here");
   });
   audioServer.begin();
 
@@ -1255,7 +1255,7 @@ void setup() {
     Serial.printf("Adres: http://%s\n", WiFi.localIP().toString().c_str());
     Serial.printf("Nazwa w sieci (DHCP): %s\n", WiFi.getHostname());
   } else {
-    Serial.println("Bez sieci na razie - serwery czekają, pętla próbuje dalej");
+    Serial.println("no network yet - servers are up, the loop keeps trying");
   }
 
   Serial.println("Gotowe: / , /status , /capture na porcie 80, /stream na 81, /audio.wav na 82");
@@ -1280,13 +1280,13 @@ void loop() {
   static uint32_t lastCamRetry = 0;
   if (!g_cameraOk && millis() - lastCamRetry > 10000) {
     lastCamRetry = millis();
-    Serial.println("Kamera niepracująca — próbuję ją uruchomić ponownie");
+    Serial.println("camera not running - trying to start it again");
     if (g_camGate != nullptr && xSemaphoreTake(g_camGate, pdMS_TO_TICKS(3000)) == pdTRUE) {
       esp_camera_deinit();
       g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
       xSemaphoreGive(g_camGate);
     }
-    if (g_cameraOk) Serial.println("Kamera wstała przy ponownej próbie");
+    if (g_cameraOk) Serial.println("the camera started on the retry");
   }
 
   static uint32_t lastBeat = 0;
