@@ -43,8 +43,15 @@ function servoUnit(id) {
   return state.servoInvert && state.servoInvert[id] ? 1 - unit : unit;
 }
 
-const JOINT_RATE = 0.55;      // units per second for arm joints
-const CAMERA_RATE = 0.7;      // units per second for camera pan/tilt
+// Arm rates in window units per second. Slower than they were (0.55): with the arm
+// assembled the joints move further for the same stick deflection, and the owner asked
+// for the whole thing to be gentler - "ogranicz maksymalny ruch wszystkich plaszczyzn
+// szczegolnie bazy - ma byc nieco wolniej". The base is the slowest of them because it
+// swings the most mass and the widest arc: at 0.2 a full sweep takes five seconds,
+// which is about what a hand can follow on a stick.
+const JOINT_RATE = 0.40;      // units per second for shoulder and elbow
+const BASE_RATE = 0.20;       // units per second for the turret - deliberately slower
+const CAMERA_RATE = 0.55;     // units per second for camera pan/tilt
 const GRIPPER_RATE = 0.9;     // units per second for the gripper
 const SERVO_SEND_MS = 60;
 const SERVO_EPSILON = 0.004;
@@ -2387,14 +2394,21 @@ function pollPad() {
     // instead of 0 must not leave the turret creeping, and the operator can widen it
     // further in the settings without making the drive sluggish.
     const baseZone = Math.max(map.deadzone, map.baseDeadzone);
-    const lx = applyDeadzone(axisValue(pad, map.axes.steer), baseZone);
+    // The turret answers to the horizontal of *both* sticks, left and right, because
+    // that is the movement every hand tries first - the owner asked for the right
+    // stick's left/right to do the same thing as the left stick's. Two sticks pulling
+    // the same way add up; opposing presses cancel, and the sum is clamped so a pair
+    // of full deflections cannot ask for more than one full deflection.
+    const lxLeft = applyDeadzone(axisValue(pad, map.axes.steer), baseZone);
+    const lxRight = applyDeadzone(axisValue(pad, map.axes.pan), baseZone);
+    const lx = clamp(lxLeft + lxRight, -1, 1);
     // Both sticks' verticals are flipped for the arm - operator, 2026-12-05: "oba
     // analogi ... gora/dol podmieniamy". This is a stick convention and not a servo
     // one, which is why the minus lives here and not in map.invert: those flags
     // describe the drive's throttle and the camera's pan and tilt, and both of them
     // were already confirmed pointing the right way with the pad in hand.
     const ly = -applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
-    if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, lx * JOINT_RATE * dt);
+    if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, lx * BASE_RATE * dt);
     // The operator's own axis map, dictated with the pad in his hands on 2026-12-05:
     // 0 base left/right, 1 elbow, 2 unused, 3 bark. Axis 2 is deliberately not read -
     // leaving a spare axis bound to a joint is what made one joint appear twice.
@@ -2405,14 +2419,16 @@ function pollPad() {
     // to the left one above.
     if (Math.abs(ry) > 0) adjustServo(SERVO_SHOULDER, -ry * JOINT_RATE * dt);
     const d = dpad(pad);
-    if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
-    if (d.right) adjustServo(SERVO_BASE, JOINT_RATE * dt);
+    if (d.left) adjustServo(SERVO_BASE, -BASE_RATE * dt);
+    if (d.right) adjustServo(SERVO_BASE, BASE_RATE * dt);
     // Gripper on the triggers, and only on the triggers: RT closes, LT opens. Both
     // together cancel rather than fight - a jaw told to close and open in the same
     // frame is a way to sit on the mechanism's stop at half voltage. 0.05 is the
     // smallest press worth acting on, so a resting finger cannot squeeze anything.
+    // The sign is the one the owner confirmed on the machine: a positive delta opens
+    // the jaws, so closing is the minus and RT is the trigger that produces it.
     const { lt, rt } = triggers(pad);
-    const squeeze = (Math.abs(rt) > 0.05 ? rt : 0) - (Math.abs(lt) > 0.05 ? lt : 0);
+    const squeeze = (Math.abs(lt) > 0.05 ? lt : 0) - (Math.abs(rt) > 0.05 ? rt : 0);
     if (Math.abs(squeeze) > 0.05) adjustServo(SERVO_GRIPPER, squeeze * GRIPPER_RATE * dt);
     return;
   }
