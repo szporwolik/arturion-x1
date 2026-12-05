@@ -231,12 +231,36 @@ be posed anywhere except its two rests, and until then it should not be left ene
 an intermediate angle: 550 mA on a 9 g servo is close to stall and the coil has no way to
 shed the heat.
 
-What the firmware does with that: the shoulder window is `SERVO_WINDOW_1_MIN 300` /
-`SERVO_WINDOW_1_MAX 2700` - the two ends it can actually reach - and a pulse outside a
-channel's window is now **refused** rather than clamped, so nothing can drive a joint past
-its calibrated travel and report success. `win <id> <min> <max>` in the bench console (RAM
-only) or `servo_cfg` over the WebSocket moves the window when a joint is re-calibrated;
-`setRange()` keeps it inside 200-2700 us with at least 100 us of travel.
+### ...and the bottom of that table was a servo running away
+
+The owner corrected it with one sentence: *"ustaw 180 powoduje ze serwo sie kreci w
+prawo, ustaw 170 ustawia w jednym miejscu"*. A position servo commanded past the end of
+its feedback pot has no error it can ever reach, so the amplifier drives the motor for
+ever: the horn turns, the arm never arrives, and the current is the only evidence.
+
+Re-scanned with the free servo, 1.8 s of settle and a second of samples per step:
+
+| pulse | arm rail | verdict |
+|---:|---:|---|
+| 355 us | 14 mA | holds |
+| 345 us | 17 mA | holds |
+| 335 us | 18 mA | holds |
+| 325 us | 18 mA | holds |
+| 315 us | 216-222 mA, in bursts | running away |
+| 305 us | 103 mA | on the edge |
+| 300 us | 24 mA with 220 mA bursts | running away |
+
+A held pose on this rail is 17-18 mA; a servo that never reaches its target sits at
+210-235 mA. The 20 mA reading at 300 us in the table above was taken between bursts, and
+"free, bottom of travel" was the wrong reading of it.
+
+What the firmware does with that: the shoulder window is `SERVO_WINDOW_1_MIN 360` /
+`SERVO_WINDOW_1_MAX 2700` - 360 us is the lowest pulse that holds still (18-25 mA, no
+bursts) and costs about 4.5 degrees of the 180. A pulse outside a channel's window is
+**refused** rather than clamped, so nothing can drive a joint past its calibrated travel
+and report success. `win <id> <min> <max>` in the bench console (RAM only) or `servo_cfg`
+over the WebSocket moves the window when a joint is re-calibrated; `setRange()` keeps it
+inside 200-2700 us with at least 100 us of travel.
 
 ## The workspace map: shoulder and elbow together (2026-12-05)
 

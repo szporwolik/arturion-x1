@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.37"
+#define FW_VERSION "0.4.38"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -157,11 +157,19 @@
 // forced: the pulse window is the servo's usable travel, not a mechanical limit.
 // The lower end moved to 300 us on 2026-12-05, measured again with the arm free and
 // three seconds to settle per step: 400 -> 13 mA, 360 -> 18, 320 -> 14, 300 -> 15, and
-// then 280 -> 624 mA and 260 -> 600 mA, which is the stop. 300 us is the lowest pulse
-// the joint reaches without pushing on anything (7.8 degrees below the old floor), and
-// with the arm on its platform that is the pose the owner asked for: past the platform,
-// not into it.
-#define SERVO_WINDOW_1_MIN 300
+// then 280 -> 624 mA and 260 -> 600 mA, which is the stop.
+// THAT READING WAS WRONG, and the owner's eye is what corrected it: below about 340 us
+// this servo does not stop at an angle, it keeps turning ("ustaw 180 powoduje ze serwo
+// sie kreci w prawo"). A position servo commanded past the end of its feedback pot has
+// no error to reach, so the amplifier drives the motor continuously; on this joint it
+// shows up as a steady 210-235 mA on the arm rail where a held pose is 17-18 mA, and as
+// a horn that never stops. Measured on the free servo, arm rail current after 1.8 s of
+// settle: 355 us -> 14 mA, 345 -> 17, 335 -> 18, 325 -> 18, 315 -> bursts of 216-222,
+// 305 -> 103, 300 -> 24 with 220 mA bursts. 360 us is the lowest pulse that holds still
+// (18-25 mA, no bursts), so 300 was not "the last free pose" - it was the servo already
+// running away. The floor is 360 us, which costs about 4.5 degrees of the 180 and is the
+// difference between a joint that holds and one that cooks itself.
+#define SERVO_WINDOW_1_MIN 360
 #define SERVO_WINDOW_1_MAX 2700
 // Channel 2 (elbow), calibrated by eye the same way as the shoulder on 2026-12-04 and
 // landing on the same numbers: 0 degrees at 400 us, 180 degrees at 2700. That is the
