@@ -247,17 +247,53 @@ twitches when touched is usually a signal-level or ground problem, not the PCA.
 
 ### PCA9685 channel map
 
-50 Hz, 12-bit; lighting uses full-on/full-off states.
+50 Hz, 12-bit. The six joints were moved from 0-5 to 8-13 on 2026-12-05 (the servo
+leads now land on the second half of the header), which frees 0-7 for the eight
+ULN2803A channels — one per light, in the order the light functions were first
+planned. This is a wiring plan: the firmware still drives only the joints, and the
+`light` command sets UI state; nothing on channels 0-7 is written yet.
+
 | Channel | Function | Channel | Function |
 |---|---|---|---|
-| 0 | arm base | 8 | ULN2803 B3 — camera light |
-| 1 | arm shoulder | 9 | ULN2803 B4 — arm light |
-| 2 | arm elbow | 10 | ULN2803 B5 — rear light |
-| 3 | arm gripper | 11 | ULN2803 B6 — side light |
-| 4 | camera pan | 12 | ULN2803 B7 — signal light |
-| 5 | camera tilt | 13 | ULN2803 B8 — auxiliary |
-| 6 | ULN2803 B1 — left headlight | 14 | spare |
-| 7 | ULN2803 B2 — right headlight | 15 | spare |
+| 0 | ULN2803 B1 — left headlight | 8 | arm base |
+| 1 | ULN2803 B2 — right headlight | 9 | arm shoulder |
+| 2 | ULN2803 B3 — camera light | 10 | arm elbow |
+| 3 | ULN2803 B4 — arm light | 11 | arm gripper |
+| 4 | ULN2803 B5 — rear light | 12 | camera pan |
+| 5 | ULN2803 B6 — side light | 13 | camera tilt |
+| 6 | ULN2803 B7 — signal light | 14 | spare |
+| 7 | ULN2803 B8 — auxiliary | 15 | spare |
+
+**How a light is wired.** The PCA9685 cannot drive an LED directly: an output sinks
+about 25 mA and sources less, and it must not be asked to carry a lamp. The ULN2803A
+is the switch, and the PCA channel is only its logic input:
+
+```text
++5 V ── R ──|>|── ULN OUT (pin 11..18) ── GND (pin 9)
+              LED      ▲
+                       │ open collector, pulled to GND when the input is high
+PCA9685 LED0..7 ────────┴── ULN IN (pin 1..8)
+```
+
+- PCA9685 output → ULN input, one wire per channel, no resistor: the ULN2803A has
+  2.7 kΩ in series with each Darlington pair. With 3.3 V logic the input draws about
+  0.7 mA and the Darlington's gain turns that into whatever the LED needs, so the
+  PCA's own drive capability stops mattering.
+- LED anode to +5 V **through its own series resistor**, cathode to the ULN output.
+  R = (5 V − Vf − Vce(sat)) / I. Two worked numbers: a 20 mA indicator with a 2.0 V
+  red LED and Vce(sat) ≈ 0.9 V gives 105 Ω (use 100 Ω); a 100 mA headlight with the
+  same LED gives 21 Ω (use 22 Ω, 0.5 W).
+- ULN pin 9 to the common ground, and that ground to the PCA9685's ground and the
+  5 V supply's ground. Pin 10 (COM) is the freewheel diode common: it only matters
+  for inductive loads, and tying it to +5 V is harmless.
+- One Darlington is rated 500 mA and Vce(sat) grows as it heats, so a lamp that
+  needs more than ~200 mA wants two channels in parallel or a MOSFET instead.
+- **50 Hz is a flicker problem for dimming.** Full on and full off are clean; any
+  intermediate duty rides at 50 Hz and the eye sees it. Indicators that only switch
+  are fine on the PCA9685. For smooth dimming, either drive the LEDs from ESP32 LEDC
+  pins (GPIO 13/14/16/17 are free) or add a second PCA9685 on the same I²C bus with
+  its address jumper moved and its prescaler set to ~1 kHz — the chip that runs the
+  servos cannot change frequency without moving six joints.
 
 ### First drive on the bench
 

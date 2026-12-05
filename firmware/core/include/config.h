@@ -432,6 +432,13 @@
 #define SERVO_FIRST_CHANNEL 8
 #define SERVO_CHANNEL(joint) (SERVO_FIRST_CHANNEL + (joint))
 #define SERVO_LAST_CHANNEL (SERVO_FIRST_CHANNEL + SERVO_COUNT - 1)
-// Channels 0-7 and 14-15 are free. The lighting channels used to be pinned here as
-// 6-13; two of those numbers are now servo outputs, so they are not written down at
-// all until the lights exist and someone decides where they land.
+// Channels 0-7 carry the eight ULN2803A lighting channels, one per light, and 14-15
+// stay spare. The PCA9685 only ever drives a ULN input (its own output sinks ~25 mA,
+// which is nowhere near a lamp), so these are on/off logic signals with the LED current
+// flowing through the Darlington and its series resistor. The plan and the resistor
+// arithmetic are in the README's channel map; nothing on 0-7 is written until the
+// lights exist, because a channel number here that no code uses is a promise the
+// firmware cannot keep.
+#define LIGHT_COUNT 8
+#define LIGHT_FIRST_CHANNEL 0
+#define LIGHT_CHANNEL(light) (LIGHT_FIRST_CHANNEL + (light))
