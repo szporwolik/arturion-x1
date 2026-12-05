@@ -2388,15 +2388,22 @@ function pollPad() {
     // further in the settings without making the drive sluggish.
     const baseZone = Math.max(map.deadzone, map.baseDeadzone);
     const lx = applyDeadzone(axisValue(pad, map.axes.steer), baseZone);
-    const ly = applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
+    // Both sticks' verticals are flipped for the arm - operator, 2026-12-05: "oba
+    // analogi ... gora/dol podmieniamy". This is a stick convention and not a servo
+    // one, which is why the minus lives here and not in map.invert: those flags
+    // describe the drive's throttle and the camera's pan and tilt, and both of them
+    // were already confirmed pointing the right way with the pad in hand.
+    const ly = -applyDeadzone(axisValue(pad, map.axes.throttle), map.deadzone);
     if (Math.abs(lx) > 0) adjustServo(SERVO_BASE, lx * JOINT_RATE * dt);
     // The operator's own axis map, dictated with the pad in his hands on 2026-12-05:
     // 0 base left/right, 1 elbow, 2 unused, 3 bark. Axis 2 is deliberately not read -
     // leaving a spare axis bound to a joint is what made one joint appear twice.
     if (Math.abs(ly) > 0) adjustServo(SERVO_ELBOW, ly * JOINT_RATE * dt);
     // The firmware mirrors channel 1 (SERVO_INVERT_1), so the panel must not mirror it
-    // again - two minuses cancelled and the axis came out not inverted at all.
-    if (Math.abs(ry) > 0) adjustServo(SERVO_SHOULDER, ry * JOINT_RATE * dt);
+    // again - two minuses cancelled and the axis came out not inverted at all. The one
+    // minus below is the stick's own up/down flip, applied to the right stick as it is
+    // to the left one above.
+    if (Math.abs(ry) > 0) adjustServo(SERVO_SHOULDER, -ry * JOINT_RATE * dt);
     const d = dpad(pad);
     if (d.left) adjustServo(SERVO_BASE, -JOINT_RATE * dt);
     if (d.right) adjustServo(SERVO_BASE, JOINT_RATE * dt);
