@@ -40,7 +40,25 @@ void Beacon::write(bool on) {
 //   active - blinking in step with the warning beep while any joint is driven.
 // Nothing here waits; the phase is a timestamp and the chip is only written when
 // the phase changes.
+void Beacon::force(int level) {
+  forced_ = level < 0 ? -1 : (level ? 1 : 0);
+  if (forced_ >= 0) {
+    active_ = false;
+    lit_ = forced_ == 1;
+    write(lit_);
+    Serial.printf("[beacon] forced %s (channel %u)\n", lit_ ? "on" : "off",
+                  static_cast<unsigned>(channel()));
+  } else {
+    Serial.println("[beacon] back to automatic");
+    active_ = false;
+    lit_ = false;
+    phaseMs_ = millis();
+    write(false);
+  }
+}
+
 void Beacon::loop(uint32_t nowMs, bool servosActive) {
+  if (forced_ >= 0) return;   // a wiring check owns the lamp until it is handed back
   if (servosActive) {
     if (!active_) {
       // First pass with the joints live: light up at once, so the lamp answers the
@@ -101,6 +119,7 @@ void Beacon::fillJson(JsonObject out) const {
   out["onMs"] = BEACON_ON_MS;
   out["offMs"] = BEACON_OFF_MS;
   out["ok"] = writeOk_;
+  out["forced"] = forced_;
   char hex[13];
   snprintf(hex, sizeof(hex), "%02X%02X%02X%02X", regs_[0], regs_[1], regs_[2], regs_[3]);
   out["reg"] = hex;

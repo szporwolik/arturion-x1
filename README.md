@@ -265,19 +265,28 @@ one light the firmware drives by itself.
 | 6 | ULN2803 B7 — signal light | 14 | spare |
 | 7 | ULN2803 B8 — auxiliary | 15 | spare |
 
-**The yellow beacon** (`LIGHT_BEACON` in `config.h`, one number to move it) has two
+**The yellow beacon** (channel 0 = ULN 1B = PWM0, `LIGHT_BEACON` in `config.h`) has two
 rhythms. With nothing being driven it is a heartbeat: one short flash (80 ms) every
 five seconds, which is the only sign from across the room that the software is alive.
 While any joint is being driven it blinks in step with the warning beep - 250 ms on,
 750 ms off, the same two constants - so the lamp and the tone read as one signal. It
-goes dark 400 ms after the last servo frame, which is the servo hold timeout. Unlike a
-joint, the lamp is held with the chip's own full-on/full-off bits rather than a 50 Hz
-pulse, because a Darlington input wants a level and a lamp driven at 13 % duty only
-flickers. Telemetry reports `beacon.reg`, the four LED registers read back from the
-chip: `00000010` is full off, `00100000` is full on, and that is how a lamp that does
-not obey is told apart from a chip that was never told. If a lamp is ever wired for
-sinking logic (lit when the channel is low), `BEACON_ACTIVE_LOW` flips the meaning
-without touching the wiring.
+goes dark 400 ms after the last servo frame, which is the servo hold timeout.
+
+As built on 2026-12-06 the lamp hangs straight off the PCA9685 output (anode to +5 V
+through its resistor, cathode to PWM0) and the ULN2803A is *not* in the path: a PCA9685
+output sinks about 25 mA, which is plenty for an indicator LED, and this one follows the
+channel perfectly that way. The lamp that would not go out was traced to a wire on the
+driver module that shorted that node to ground - with it removed the lamp blinks. A lamp
+that needs more current than the chip can sink does have to go through the Darlington,
+and then the input needs a 10 kOhm pull-up to +5 V: the PCA9685 output is open drain, so
+it can pull an input low but never drive it high, and an input left floating by a high-Z
+channel is an input that does whatever it likes. With that pull-up the sense inverts and
+`BEACON_ACTIVE_LOW` goes back to 1.
+
+Telemetry reports `beacon.reg`, the four LED registers read back from the chip (00000000
+is the chip's "never switch off" default, 00000010 full off, 00100000 full on), and
+{"type":"beacon","mode":"on"|"off"|"auto"} holds the lamp for a wiring check - a lamp
+that never changes cannot otherwise be told from a chip that never switched.
 
 **How a light is wired.** The PCA9685 cannot drive an LED directly: an output sinks
 about 25 mA and sources less, and it must not be asked to carry a lamp. The ULN2803A

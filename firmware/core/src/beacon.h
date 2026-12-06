@@ -22,6 +22,12 @@ class Beacon {
   // "is anything being driven right now", not a guess from the panel.
   void loop(uint32_t nowMs, bool servosActive);
   void off(const char* reason);
+  // A wiring check, not a feature: -1 hands the lamp back to the logic above,
+  // 0 and 1 hold it dark or lit. Without a way to command the two states, a lamp
+  // that never changes cannot be told apart from a chip that never switched - and
+  // that is exactly the question a new light asks.
+  void force(int level);
+  int forced() const { return forced_; }
 
   bool active() const { return active_; }   // something has the joints live
   bool lit() const { return lit_; }         // the lamp is on in this phase
@@ -36,6 +42,7 @@ class Beacon {
   bool lit_ = false;
   bool writeOk_ = true;
   uint32_t phaseMs_ = 0;
+  int forced_ = -1;                  // -1 automatic, 0 held dark, 1 held lit
   uint8_t regs_[4] = {0, 0, 0, 0};   // last readback of the four LEDn registers
 };
 

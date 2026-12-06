@@ -1266,6 +1266,22 @@ void WebController::handleCommand(uint8_t client, const char* type,
     return;
   }
 
+  if (strcmp(type, "beacon") == 0) {
+    // A wiring check: "on" and "off" hold the lamp, "auto" hands it back to the
+    // servo logic. Nothing in the panel uses it; it is how a new light is proved
+    // to switch at all.
+    const char* mode = doc["mode"] | "auto";
+    if (strcmp(mode, "on") == 0) beacon().force(1);
+    else if (strcmp(mode, "off") == 0) beacon().force(0);
+    else if (strcmp(mode, "auto") == 0) beacon().force(-1);
+    else {
+      sendError(client, "unknown beacon mode");
+      return;
+    }
+    sendAck(client, "beacon");
+    return;
+  }
+
   if (strcmp(type, "light") == 0) {
     const char* id = doc["id"] | "";
     const bool on = doc["on"] | false;
