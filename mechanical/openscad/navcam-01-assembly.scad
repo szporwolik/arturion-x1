@@ -107,4 +107,11 @@ module layout() {color("SteelBlue")mast_base();color("Orange")translate([65,-22,
 module servo_mock() {color("#555555")translate([-servo_l/2,-servo_w/2,-servo_under_flange])cube([servo_l,servo_w,servo_under_flange+servo_above_flange]);color("silver")translate([shaft_offset,0,servo_above_flange-1])cylinder(d=6,h=1);}
 
 module assembly() {mast_base();color("#333333")translate([0,0,base_t+cable_chamber])difference() {cylinder(d=10,h=500);cylinder(d=8,h=500);}head_z=base_t+cable_chamber+500-head_depth;translate([0,0,head_z]) {pan_mount();color("#e8c67a",.65)translate([0,led_y,head_depth+led_boss_h])beacon_cap();}flange_z=head_z+head_depth+head_plate_t+servo_under_flange+5.8;translate([-shaft_offset,0,flange_z])servo_mock();translate([0,0,flange_z+servo_above_flange]) {pan_tilt();translate([17,0,24])rotate([0,90,0])servo_mock();translate([17+servo_above_flange,0,24-shaft_offset])rotate([-90,0,0])rotate([0,90,0]) {camera_hook();color("gray")translate([-11,-5+fork_offset+8,fork_ear+fork_clearance/2])cube([22,32,6.4]);}}}
-if (part == "layout")layout();else if (part=="mast_base")mast_base();else if (part=="pan_mount")pan_mount();else if (part=="pan_tilt")pan_tilt();else if (part=="camera_hook")camera_hook();else if (part=="beacon_cap")beacon_cap();else if (part=="horn_test")horn_test();else if (part=="assembly")assembly();
+if (part == "layout") layout();
+else if (part == "mast_base") mast_base();
+else if (part == "pan_mount") pan_mount();
+else if (part == "pan_tilt") pan_tilt();
+else if (part == "camera_hook") camera_hook();
+else if (part == "beacon_cap") beacon_cap();
+else if (part == "horn_test") horn_test();
+else if (part == "assembly") assembly();
