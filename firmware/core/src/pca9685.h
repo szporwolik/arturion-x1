@@ -19,6 +19,10 @@ class Pca9685 {
   void begin();
 
   bool present() const { return present_; }
+  // Put the chip back together after it lost its register file - the sleep bit, the
+  // prescaler and every channel go with a supply glitch, so writing one register is
+  // not a repair. Leaves every output a steady low and says whether it worked.
+  bool recover();
   // Value 0..1 across this channel's own pulse window, set by servo_cfg.
   bool setUnit(uint8_t channel, float value);
   // Refuses a pulse outside this channel's window and writes nothing, so the

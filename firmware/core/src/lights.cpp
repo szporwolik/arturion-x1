@@ -133,9 +133,23 @@ void Lights::loop(uint32_t nowMs, bool moving) {
     // through the servo path.
     const bool allZero = regs[0] == 0 && regs[1] == 0 && regs[2] == 0 && regs[3] == 0;
     const bool fullOff = regs[3] == 0x10;
-    if (allZero) lostReset_ += 1;
-    else if (fullOff) lostOff_ += 1;
-    else lostPwm_ += 1;
+    if (allZero) {
+      lostReset_ += 1;
+      // All four registers zero is the whole chip losing its file, not this channel
+      // being switched off: the sleep bit and the prescaler went too, so rebuild it
+      // and let every owner re-assert from scratch. Measured on this rover on
+      // 2026-12-06: thirty times in one session while six servos worked and the arm
+      // rail dipped to 4.71 V with 1.44 A peaks.
+      if (!rebuilding_) {
+        rebuilding_ = true;
+        if (pca9685().recover()) recoveries_ += 1;
+        rebuilding_ = false;
+      }
+    } else if (fullOff) {
+      lostOff_ += 1;
+    } else {
+      lostPwm_ += 1;
+    }
     snprintf(lastFix_, sizeof(lastFix_), "%s", kLamps[i].name);
     snprintf(lastFixReg_, sizeof(lastFixReg_), "%s", g_regs[i]);
     lastFixMs_ = nowMs;
@@ -202,6 +216,7 @@ void Lights::fillJson(JsonObject out) const {
   out["lostReset"] = lostReset_;
   out["lostOff"] = lostOff_;
   out["lostPwm"] = lostPwm_;
+  out["recoveries"] = recoveries_;
   if (lastFix_[0] != '\0') {
     JsonObject last = out["lastFix"].to<JsonObject>();
     last["lamp"] = lastFix_;

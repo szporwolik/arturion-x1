@@ -112,6 +112,36 @@ void Pca9685::begin() {
                 static_cast<unsigned>(PCA9685_PWM_HZ), static_cast<unsigned>(prescale));
 }
 
+bool Pca9685::recover() {
+  // The chip lost its register file: measured on this rover on 2026-12-06, thirty
+  // times in one session while six servos worked and the arm rail dipped to 4.71 V
+  // with 1.44 A peaks. Writing the four lamp registers back is not enough after that -
+  // the sleep bit, the prescaler and every servo channel went with it - so this
+  // repeats the setup that begin() does and then leaves every output a steady low.
+  // The modules that own channels re-assert on their next pass: the lamps within
+  // their 250 ms beat, the servos on the panel's next frame.
+  if (!i2cBus().ping(PCA9685_ADDR)) {
+    present_ = false;
+    Serial.printf("[pca] 0x%02X does not answer - cannot rebuild it\n", PCA9685_ADDR);
+    return false;
+  }
+  const uint16_t prescale = static_cast<uint16_t>(
+      OSCILLATOR_HZ / (STEPS * static_cast<uint32_t>(PCA9685_PWM_HZ)) - 1);
+  bool ok = write8(REG_MODE2, MODE2_OUTDRV);
+  ok = ok && write8(REG_MODE1, MODE1_SLEEP);
+  ok = ok && write8(REG_PRESCALE, static_cast<uint8_t>(prescale));
+  ok = ok && write8(REG_MODE1, MODE1_AI);
+  present_ = ok;
+  if (!ok) {
+    Serial.printf("[pca] 0x%02X answered but refused its setup - outputs unknown\n",
+                  PCA9685_ADDR);
+    return false;
+  }
+  allOff();
+  Serial.println("[pca] rebuilt after losing its registers");
+  return true;
+}
+
 void Pca9685::allOff() {
   // The chip's own full-OFF bit, not a zero pulse count. ON = 0 with OFF = 0 is the
   // one state this driver used to rely on and the one nobody should rely on: the

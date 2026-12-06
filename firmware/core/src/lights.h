@@ -72,6 +72,8 @@ class Lights {
   uint16_t lostReset_ = 0;
   uint16_t lostOff_ = 0;
   uint16_t lostPwm_ = 0;
+  uint16_t recoveries_ = 0;
+  bool rebuilding_ = false;
   // What the last put-back was: which lamp, what the chip claimed, and when. A
   // counter alone says "the chip lost something"; this says what, which is the
   // difference between a brownout and a misread.

@@ -278,6 +278,31 @@ instead of only being remembered. Telemetry carries a `lamps` block with the fou
 and the same register readback the beacon has, so a lamp that stays dark while the chip
 says full-on is a wiring answer rather than a software guess.
 
+**The chip loses its registers when six servos work** (measured 2026-12-06). The
+arm rail sagged to **4.71 V** with **1441 mA** peaks while the arm was being
+worked, and in the same session the PCA9685's registers read **00000000 thirty
+times** — the whole file, not one channel: sleep bit and prescaler with it. The
+symptom the operator sees is a single flash of the position lamps when RB is
+released, because the lamps go dark with the chip and come back on the 250 ms
+re-assert beat; the halogen headlights look steady only because a hot filament
+does not cool in a tenth of a second.
+
+The firmware answers it two ways: `lamps.lostReset`/`lostOff`/`lostPwm` count what
+the chip claimed when a lamp had to be put back, and an all-zero register now
+triggers `Pca9685::recover()` — the full setup, not one write — after which every
+module re-asserts its own channels (`lamps.recoveries` counts it). That keeps the
+rover usable, but it is a repair, not a cure. The cure is electrical and it is the
+one this project has been carrying in its notes since the beginning:
+
+- **1000–2200 µF** across the servo rail at the PCA9685, as close to the V+
+  terminals as possible, plus 100 nF on VCC;
+- servo current returning on its own thick, short wire to the distribution point —
+  no lamp current and no logic current sharing that path;
+- if it still resets, the servos want their own supply with a common signal ground.
+
+A rail that dips 200 mV under 1.4 A is not a software problem, and no amount of
+register rewriting makes a brownout go away.
+
 **The yellow beacon** (channel 0 = ULN 1B = PWM0, `LIGHT_BEACON` in `config.h`) has two
 rhythms. With nothing being driven it is a heartbeat: one 200 ms flash every **two**
 seconds, the sign from across the room that the software is alive. The fast blink starts
