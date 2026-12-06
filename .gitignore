@@ -20,3 +20,8 @@ node_modules/
 # --- OS / editors ---
 Thumbs.db
 .DS_Store
+
+# --- Host tests built locally in tools/host-test ---
+.build/
+__pycache__/
+

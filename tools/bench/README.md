@@ -1,16 +1,35 @@
 # Bench harnesses for the drive
 
-Two Node.js scripts that talk to the rover's WebSocket on port 81, hold the
-deadman the way the panel does, and record what the rover reports. They are for
-the bench: on blocks, upside down, or on the dynamometer — never for driving.
+Node.js and Python scripts that talk to the rover's WebSocket on port 81 (or to
+the camera's HTTP ports), hold the deadman the way the panel does, and record what
+the hardware reports. They are for the bench: on blocks, upside down, or on the
+dynamometer — never for driving. The four newest ones exist to prove a fix rather
+than to explore, and each says in its header what it is checking.
 
 ```powershell
 cd tools\bench
 npm install          # one dependency: ws
 node drive-test.js --minutes=20
 node duty-sweep.js --side=both --from=0.05 --to=1 --step=0.05 --hold=5
+node stall-test.js --via=http        # does the wheels' failsafe run while the loop is blocked?
+node servo-stop-test.js              # does STOP really stop the arm?
+node tx-pressure.js                  # does the rover notice a congested link?
+python cam-stress.py --seconds 45    # streams, settings, stills and size changes at once
+python cam-settings.py               # does a photo change the picture?
 ```
 
+## The four that check one thing each
+
+| Script | What it proves | How |
+|---|---|---|
+| `stall-test.js` | the 300 ms drive stop is not hostage to the network | sends a partial HTTP request, which holds `handleClient()` for its body wait; then asks the rover how late its own failsafe was (`safety.gapMs`) |
+| `servo-stop-test.js` | STOP cancels a servo ramp and `servo_us` obeys the latch | slows the ramp, stops the gripper mid-travel, watches the PCA readback for a second, then tries a raw pulse before and after `clear` |
+| `tx-pressure.js` | the telemetry governor sees a link that cannot drain | one client reads normally and carries the evidence, a second reads one frame per 250 ms; reports `net.slow`, `net.maxMs`, `net.skip`, `net.div` |
+| `cam-stress.py` | nothing in `/settings`, a still, a size change or a viewer hand-over can take the camera down | hammers all of them at once against a live stream and checks the uptime afterwards |
+| `cam-settings.py` | a still or a size change keeps the picture the operator chose | measures luma and chroma with PIL either side of the interruption, and uses an undisturbed pair as the noise floor |
+
+Results are in `docs/review-2026-12-07.md`; the software-only checks (the failsafe
+rule, the brake levels) live in `tools/host-test`.
 ## What the rover expects from any client
 
 - `{"type":"claim","name":"…"}` — the newest panel takes the sticks.
