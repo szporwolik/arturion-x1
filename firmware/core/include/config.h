@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.61"
+#define FW_VERSION "0.4.65"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -475,6 +475,16 @@
 // The stop lamp follows the wheels, and "moving" is the drive's own duty: below this
 // the wheels are not turning and the lamp is lit. Above it they are, and it is dark.
 #define LIGHT_MOVING_DUTY 0.02f
+// How often the four lamp channels are read back and put back if the chip has lost
+// them. A PCA9685 that browns out comes back with every output off; the beacon
+// survives that only because it rewrites its own channel while it blinks. Once a
+// second is fast enough that nobody sees a lamp drop, and cheap: four bus reads.
+#define LIGHT_REFRESH_MS 1000UL
+// A wiring check blinks one channel at a time so a lamp can be matched to a channel
+// by eye. Four lamps on four channels is exactly the case where "it does not light"
+// is ambiguous, and a blinking lamp answers it from across the room.
+#define LIGHT_CHECK_MS 30000UL
+#define LIGHT_CHECK_BLINK_MS 250UL
 
 // The yellow beacon on the roof. One ULN2803A input, driven from its PCA channel,
 // lit while any joint is being driven - the visible twin of the warning beep, on

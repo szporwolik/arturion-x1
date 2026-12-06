@@ -22,8 +22,11 @@ class Lights {
   void begin();
 
   // The stop lamp follows the rover, not the panel: `moving` is the drive's own
-  // answer, so a lamp that is dark shows wheels that are actually turning.
-  void loop(bool moving);
+  // answer, so a lamp that is dark shows wheels that are actually turning. Called
+  // every pass; it also re-reads the chip on a slow beat and puts back any channel
+  // that has lost its state, because a PCA9685 that browns out comes back with
+  // every output dark and a lamp written once at boot would stay dark for ever.
+  void loop(uint32_t nowMs, bool moving);
   bool moving() const { return moving_; }
 
   // The headlights, from the operator (panel chip, keyboard, pad binding).
@@ -35,15 +38,39 @@ class Lights {
   void setPosition(bool on);
 
   void fillJson(JsonObject out) const;
+  // How many times a lamp had to be put back because the chip had lost it. Zero on
+  // a healthy board; a number that keeps climbing is the chip losing power.
+  uint16_t rewrites() const { return rewrites_; }
+
+  // A wiring check, not a feature: blink ONE channel for LIGHT_CHECK_MS so a lamp
+  // can be matched to a channel by eye, then hand everything back to the logic
+  // above. Without it a lamp that never lights cannot be told apart from a channel
+  // nobody drives - and with four lamps on four channels that is exactly the
+  // question a new harness asks.
+  bool check(const char* which, uint32_t nowMs);
+  const char* checking() const { return checkName_; }
 
  private:
   void writeChannel(uint8_t channel, bool on);
+  bool wanted(uint8_t channel) const;
+  void writeAll();
 
   bool position_ = true;
   bool stop_ = true;
   bool head_ = false;
   bool moving_ = false;
   bool ok_ = true;
+  uint32_t checkMs_ = 0;
+  uint16_t rewrites_ = 0;
+  // The channel under test, or -1. checkName_ is a copy of what the caller asked
+  // for, not a pointer to it: the caller's string lives inside a command document
+  // that is freed the moment the command returns, and a name that outlives its
+  // document is how the telemetry grew a corrupted frame on 2026-12-06.
+  int8_t checkChannel_ = -1;
+  bool checkLit_ = false;
+  uint32_t checkPhaseMs_ = 0;
+  uint32_t checkUntilMs_ = 0;
+  char checkName_[8] = "";
 };
 
 Lights& lamps();

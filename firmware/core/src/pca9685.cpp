@@ -51,8 +51,9 @@ bool Pca9685::writeChannel(uint8_t channel, uint16_t offCounts) {
   if (channel >= PCA9685_CHANNELS) return false;
   const uint8_t reg = static_cast<uint8_t>(REG_LED0_ON_L + 4 * channel);
   // ON = 0 always: the pulse starts at the beginning of the period and ends at
-  // OFF. OFF = 0 is a channel that never goes high, which is how a joint is left
-  // with no holding torque at all.
+  // OFF. A pulse shorter than the period leaves the channel low for the rest of it,
+  // which is what a servo wants; a lamp wants writeFull() instead, because 50 Hz at
+  // a few percent duty is a flicker and not a light.
   const uint8_t data[4] = {0x00, 0x00,
                            static_cast<uint8_t>(offCounts & 0xFF),
                            static_cast<uint8_t>(offCounts >> 8)};
@@ -112,8 +113,15 @@ void Pca9685::begin() {
 }
 
 void Pca9685::allOff() {
+  // The chip's own full-OFF bit, not a zero pulse count. ON = 0 with OFF = 0 is the
+  // one state this driver used to rely on and the one nobody should rely on: the
+  // datasheet's "never switch off" reading of a zero OFF count is exactly how an
+  // unwritten channel ends up sitting high, and that is how a lamp (or a servo that
+  // nobody has commanded yet) can come up live between this call and the module that
+  // owns the channel writing it. FULL_OFF is a steady low in every reading of the
+  // datasheet, so this is the state a boot should leave behind.
   for (uint8_t i = 0; i < PCA9685_CHANNELS; ++i) {
-    writeChannel(i, 0);
+    writeFull(i, false);
     micros_[i] = 0;
   }
 }

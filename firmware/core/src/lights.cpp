@@ -85,13 +85,97 @@ void Lights::setHead(bool on) {
   Serial.printf("[lights] headlights %s\n", on ? "on" : "off");
 }
 
-void Lights::loop(bool moving) {
-  if (moving == moving_) return;
-  moving_ = moving;
-  // Dark while the wheels turn, lit the moment they stop. The operator's wording:
-  // "normalnie swieca, a jak robot jedzie to gasna".
-  stop_ = !moving;
+void Lights::loop(uint32_t nowMs, bool moving) {
+  // A wiring check owns its channel for as long as it runs: blink it, leave every
+  // other lamp alone, and put the logic back in charge when it expires.
+  if (checkChannel_ >= 0) {
+    if (nowMs >= checkUntilMs_) {
+      Serial.printf("[lights] check %s expired\n", checkName_);
+      checkChannel_ = -1;
+      checkName_[0] = '\0';
+      writeAll();
+    } else {
+      if (nowMs - checkPhaseMs_ >= LIGHT_CHECK_BLINK_MS) {
+        checkPhaseMs_ = nowMs + (nowMs - checkPhaseMs_ - LIGHT_CHECK_BLINK_MS);
+        checkLit_ = !checkLit_;
+        writeChannel(static_cast<uint8_t>(checkChannel_), checkLit_);
+      }
+      return;
+    }
+  }
+
+  if (moving != moving_) {
+    moving_ = moving;
+    // Dark while the wheels turn, lit the moment they stop. The operator's wording:
+    // "normalnie swieca, a jak robot jedzie to gasna".
+    stop_ = !moving;
+    writeChannel(LIGHT_STOP_CHANNEL, stop_);
+  }
+
+  // The chip is checked on a slow beat, not trusted: a PCA9685 that loses its supply
+  // for a moment comes back asleep with every output dark, and the beacon is the only
+  // light that survives that because it rewrites itself while it blinks. A lamp
+  // written once at boot does not - measured 2026-12-06: the position lamps and the
+  // headlights read full on in the registers this firmware had written, and were dark
+  // on the rover. Re-asserting the four of them costs four bus reads a second.
+  if (nowMs - checkMs_ < LIGHT_REFRESH_MS) return;
+  checkMs_ = nowMs;
+  for (uint8_t i = 0; i < kLampCount; ++i) {
+    uint8_t regs[4] = {0, 0, 0, 0};
+    if (!pca9685().readChannelRegs(kLamps[i].channel, regs)) continue;
+    snprintf(g_regs[i], sizeof(g_regs[i]), "%02X%02X%02X%02X", regs[0], regs[1], regs[2], regs[3]);
+    const bool on = wanted(kLamps[i].channel);
+    const bool chipOn = (regs[1] & 0x10) != 0;   // LEDn_ON_H bit 4 = full on
+    if (on == chipOn) continue;
+    rewrites_ += 1;
+    if (rewrites_ <= 3 || rewrites_ % 60 == 0) {
+      Serial.printf("[lights] %s was %s in the chip, putting it back %s (%u)\n", kLamps[i].name,
+                    chipOn ? "on" : "off", on ? "on" : "off", static_cast<unsigned>(rewrites_));
+    }
+    writeChannel(kLamps[i].channel, on);
+  }
+}
+
+bool Lights::wanted(uint8_t channel) const {
+  switch (channel) {
+    case LIGHT_POSITION_A_CHANNEL:
+    case LIGHT_POSITION_B_CHANNEL: return position_;
+    case LIGHT_STOP_CHANNEL: return stop_;
+    case LIGHT_HEAD_CHANNEL: return head_;
+    default: return false;
+  }
+}
+
+void Lights::writeAll() {
+  setPosition(position_);
   writeChannel(LIGHT_STOP_CHANNEL, stop_);
+  writeChannel(LIGHT_HEAD_CHANNEL, head_);
+}
+
+bool Lights::check(const char* which, uint32_t nowMs) {
+  if (which == nullptr || which[0] == '\0' || strcmp(which, "off") == 0) {
+    if (checkChannel_ >= 0) {
+      Serial.printf("[lights] check %s done\n", checkName_);
+    }
+    checkChannel_ = -1;
+    checkName_[0] = '\0';
+    checkUntilMs_ = 0;
+    writeAll();
+    return true;
+  }
+  int8_t channel = -1;
+  for (uint8_t i = 0; i < kLampCount; ++i) {
+    if (strcmp(which, kLamps[i].name) == 0) channel = static_cast<int8_t>(kLamps[i].channel);
+  }
+  if (channel < 0) return false;
+  checkChannel_ = channel;
+  snprintf(checkName_, sizeof(checkName_), "%s", which);
+  checkLit_ = false;
+  checkPhaseMs_ = nowMs;
+  checkUntilMs_ = nowMs + LIGHT_CHECK_MS;
+  Serial.printf("[lights] check: blinking %s on channel %d for %lu s\n", checkName_,
+                static_cast<int>(channel), static_cast<unsigned long>(LIGHT_CHECK_MS / 1000UL));
+  return true;
 }
 
 void Lights::fillJson(JsonObject out) const {
@@ -100,6 +184,8 @@ void Lights::fillJson(JsonObject out) const {
   out["head"] = head_;
   out["moving"] = moving_;
   out["ok"] = ok_;
+  out["rewrites"] = rewrites_;
+  if (checkChannel_ >= 0) out["check"] = checkName_;
   JsonObject regs = out["reg"].to<JsonObject>();
   for (uint8_t i = 0; i < kLampCount; ++i) {
     regs[kLamps[i].name] = g_regs[i];

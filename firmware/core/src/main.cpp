@@ -187,8 +187,9 @@ void loop() {
   // The stop lamp follows the wheels: dark while either side is turning, lit the
   // moment they stop. Read from the drive's own duty, so the lamp cannot disagree
   // with the motors.
-  lamps().loop(std::fabs(g_drive.leftDuty()) > LIGHT_MOVING_DUTY ||
-                std::fabs(g_drive.rightDuty()) > LIGHT_MOVING_DUTY);
+  lamps().loop(now,
+               std::fabs(g_drive.leftDuty()) > LIGHT_MOVING_DUTY ||
+                   std::fabs(g_drive.rightDuty()) > LIGHT_MOVING_DUTY);
   // Nothing but a keystroke over the cable: it never waits, so the control loop
   // keeps its timing whether anybody is typing or not.
   consoleLoop();

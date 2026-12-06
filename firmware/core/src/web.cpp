@@ -1303,6 +1303,19 @@ void WebController::handleCommand(uint8_t client, const char* type,
     return;
   }
 
+  if (strcmp(type, "lamps") == 0) {
+    // A wiring check: "posA", "posB", "stop" or "head" blinks that one channel for
+    // thirty seconds, "off" hands it back. Nothing in the panel uses it; it is how a
+    // new lamp is proved to be on the channel it is supposed to be on.
+    const char* which = doc["check"] | "";
+    if (!lamps().check(which, millis())) {
+      sendError(client, "unknown lamp");
+      return;
+    }
+    sendAck(client, "lamps");
+    return;
+  }
+
   if (strcmp(type, "light") == 0) {
     const char* id = doc["id"] | "";
     const bool on = doc["on"] | false;
