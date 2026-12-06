@@ -2364,6 +2364,14 @@ const PAD_DPAD_LEFT = 14;
 const PAD_DPAD_RIGHT = 15;
 const PAD_R3 = 11;
 const PAD_DPAD_ALL = [PAD_DPAD_UP, PAD_DPAD_DOWN, PAD_DPAD_LEFT, PAD_DPAD_RIGHT];
+// The order the rover knows them in: the name travels in the `say` field, so the
+// eight motifs stay readable in the frame log.
+const PAD_SAY_DIRS = [
+  { button: PAD_DPAD_UP, name: 'up' },
+  { button: PAD_DPAD_DOWN, name: 'down' },
+  { button: PAD_DPAD_LEFT, name: 'left' },
+  { button: PAD_DPAD_RIGHT, name: 'right' },
+];
 
 function pollPad() {
   const pads = listPads();
@@ -2426,17 +2434,21 @@ function pollPad() {
   const driveMode = held(bound.deadman);
   setDeadman('pad', driveMode);
 
-  // Buttons keep working in every mode, including with a latched fault.
+  // Buttons keep working in every mode, including with a latched fault - but the keys
+  // of the D-pad stand aside while a shoulder is down, because that is when they
+  // become the sound box (owner, 2026-12-06: "lb lub rb i dpad maja byc dzwieki").
+  // A lights binding moved to another button still works everywhere.
+  const noShoulder = !armMode && !driveMode;
+  const lightsOnDpad = PAD_DPAD_ALL.includes(bound.lights);
   if (presses.includes(bound.stop)) emergencyStop();
   if (presses.includes(bound.clear)) clearFault();
-  if (presses.includes(bound.lights)) toggleLight('front');
+  if (presses.includes(bound.lights) && (noShoulder || !lightsOnDpad)) toggleLight('front');
   if (presses.includes(bound.beacon)) toggleLight('beacon');
 
-  // The D-pad's vertical pair steps the display zoom one click per press (edge,
-  // not level, so holding the key does not walk the whole ladder). Its horizontal
-  // pair belongs to the base while the arm is held, so the zoom stays out of the
-  // way there rather than fighting the joint.
-  if (!armMode) {
+  // The D-pad's vertical pair steps the display zoom one click per press (edge, not
+  // level, so holding the key does not walk the whole ladder), and only when no
+  // shoulder is down: under LB it would zoom while the operator is driving.
+  if (noShoulder) {
     if (presses.includes(PAD_DPAD_UP)) stepZoom(1);
     if (presses.includes(PAD_DPAD_DOWN)) stepZoom(-1);
   }
@@ -2451,16 +2463,15 @@ function pollPad() {
     pushSound();
   }
 
-  // Under a shoulder every key of the D-pad answers: LB makes a bright arpeggio,
-  // RB a drooping one. With neither held the keys keep their jobs - left is the
-  // headlights, up/down the zoom - and the right one plays the song for as long as
-  // it is held. Nothing is lost by that: the base turns on the sticks, which is
-  // where the thumb already is when the arm is in hand.
-  const dpadPressed = PAD_DPAD_ALL.some((index) => presses.includes(index));
-  if (dpadPressed && (armMode || driveMode)) {
-    sendSay(armMode ? 'sad' : 'happy');
+  // Under a shoulder the D-pad is a sound box and nothing else: each of its four keys
+  // has its own motif, bright for LB and drooping for RB, so a child can learn four
+  // happy noises and four sad ones by mashing. With neither held the right key plays
+  // the song for as long as it is held.
+  const sayDir = PAD_SAY_DIRS.find((entry) => presses.includes(entry.button));
+  if (sayDir && (armMode || driveMode)) {
+    sendSay(`${armMode ? 'sad' : 'happy'}-${sayDir.name}`);
   }
-  const tuneHeld = !armMode && !driveMode && held(PAD_DPAD_RIGHT);
+  const tuneHeld = noShoulder && held(PAD_DPAD_RIGHT);
   if (tuneHeld !== soundState.tunePad) {
     soundState.tunePad = tuneHeld;
     pushSound();

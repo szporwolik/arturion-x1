@@ -963,13 +963,24 @@ void WebController::handleSoundCommand(uint8_t client, JsonVariantConst doc) {
   buzzer_.requestWarning(doc["warning"] | false, millis());
   buzzer_.requestHorn(doc["horn"] | false, millis());
   buzzer_.requestTune(doc["tune"] | false, millis());
-  // A happy/sad interjection is a one-shot, so an absent field means "nothing to say"
-  // rather than "stop saying it".
+  // An interjection is a one-shot, so an absent field means "nothing to say"
+  // rather than "stop saying it". The name carries the mood and the D-pad key, so
+  // the eight motifs stay readable in the frame log: "happy-up", "sad-right"...
   const JsonVariantConst say = doc["say"];
   if (say.is<const char*>()) {
     const char* word = say.as<const char*>();
-    if (strcmp(word, "happy") == 0) buzzer_.requestSay(true);
-    else if (strcmp(word, "sad") == 0) buzzer_.requestSay(false);
+    const bool happy = strncmp(word, "happy-", 6) == 0;
+    const bool sad = strncmp(word, "sad-", 4) == 0;
+    if (happy || sad) {
+      const char* key = word + (happy ? 6 : 4);
+      uint8_t dir = 0;
+      if (strcmp(key, "up") == 0) dir = 0;
+      else if (strcmp(key, "down") == 0) dir = 1;
+      else if (strcmp(key, "left") == 0) dir = 2;
+      else if (strcmp(key, "right") == 0) dir = 3;
+      else return;
+      buzzer_.requestSay(happy, dir);
+    }
   }
 }
 

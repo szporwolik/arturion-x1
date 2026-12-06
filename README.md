@@ -591,7 +591,7 @@ Five sounds, in this priority:
 | `silent` | default, after boot, after STOP, after a lost panel | nothing |
 | `warning` | LB or RB is held — the engines are live | 2.8 kHz, 250 ms on, 750 ms off, repeating |
 | `tune` | the D-pad's **right** key is held, no shoulder down | „Wlazł kotek na płotek", note by note |
-| `happy` / `sad` | **any** D-pad key with **LB** / with **RB** down | a rising arpeggio / a drooping descent, once |
+| `happy` / `sad` | **any** D-pad key with **LB** / with **RB** down | four bright shapes / four drooping ones, one per key, once each |
 | `strain` | the arm's own current says it is fighting something | 1.2 / 1.6 / 2 kHz, 90 ms each, 900 ms of quiet |
 | `horn` | the horn is held (panel chip, `H`, or the pad button bound to it) | steady 2 kHz |
 
@@ -615,15 +615,17 @@ the bottom of its range — so a note that sounds wrong is a one-line fix and
 nothing else changes. It plays from the beginning on every press and loops while
 the key is held; the tempo is whatever the table says.
 
-The same keys answer while the engines are live: with **LB** down any D-pad key
-plays a bright arpeggio (C5 → E5 → G5 → C6) and with **RB** down any D-pad key
-plays a drooping chromatic descent (A4 → G#4 → G4 → F#4) — the two shapes everybody
-already reads as "yes" and "no", built from intervals rather than from anybody's
-tune. Those are one-shot motifs with no request to refresh: a third of a second is
-over before anything would need to time out. The D-pad no longer turns the arm
-base: with no shoulder down its keys are the headlights, the zoom and the song, and
-the turret answers the horizontal of both sticks, which is where the thumb already
-is when the arm is in hand.
+While a shoulder is down the D-pad is a sound box and nothing else: each of its
+four keys has its own motif, so **LB** gives four glad noises and **RB** four
+drooping ones — a fanfare, a bounce, a run up to the roof, and one that deflates
+(up/down/left/right respectively in each mood, all listed in `src/buzzer.cpp`).
+They are one-shot shapes with no request to refresh: the longest is under a second,
+so nothing has to be timed out. The lights and the zoom stand aside while a
+shoulder is held — otherwise a key pressed to make a noise would also zoom the
+picture — and with neither shoulder the D-pad is back to its jobs: left the
+headlights, up/down the zoom, right the song. The turret is not on the D-pad at
+all; it answers the horizontal of both sticks, which is where the thumb already is
+when the arm is in hand.
 
 Every sound is **hold-to-sound**. The panel repeats the `sound` frame five times
 a second while something is held, and the rover drops the request 400 ms after

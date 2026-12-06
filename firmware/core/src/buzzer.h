@@ -19,9 +19,8 @@
 //   TUNE         - "Wlazł kotek na płotek", note by note, while the D-pad's right
 //                  key is held: the one sound on this rover that is not a signal
 //                  but a song.
-//   YES / NO     - two interjections, played once and then gone: a bright rising
-//                  arpeggio on any D-pad key while LB is held, a drooping chromatic
-//                  descent on any D-pad key while RB is held.
+//   HAPPY / SAD  - eight one-shot interjections, one per D-pad key on each shoulder:
+//                  four bright shapes with LB held, four drooping ones with RB held.
 //   HORN         - a steady 2 kHz at half duty, which wins over both patterns; when
 //                  it is released the pattern that stands resumes where it left off
 //
@@ -53,8 +52,9 @@ class Buzzer {
   void requestWarning(bool on, uint32_t nowMs);
   void requestHorn(bool on, uint32_t nowMs);
   void requestTune(bool on, uint32_t nowMs);
-  // An interjection: one shot, no timeout, over as soon as its notes are.
-  void requestSay(bool happy);
+  // An interjection: one shot, no timeout, over as soon as its notes are. `dir` picks
+  // which of the four motifs for that mood: 0 up, 1 down, 2 left, 3 right.
+  void requestSay(bool happy, uint8_t dir);
   // Not a request: the rover's own measurement of its arm. It has no timeout,
   // because the current that raised it is also what drops it.
   void requestStrain(bool on, uint32_t nowMs);
@@ -86,9 +86,9 @@ class Buzzer {
   bool horn_ = false;
   bool tune_ = false;
   bool strain_ = false;
-  // 0 = nothing, 1 = happy, 2 = sad. A pending interjection outranks the tune but
-  // not the two alarms.
+  // 0 = nothing, 1 = happy, 2 = sad; sayDir_ picks which of the four motifs.
   uint8_t say_ = 0;
+  uint8_t sayDir_ = 0;
   bool toneOn_ = false;
   bool attached_ = false;
   uint16_t toneHz_ = 0;

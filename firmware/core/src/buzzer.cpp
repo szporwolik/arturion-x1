@@ -33,19 +33,61 @@ const Buzzer::Note kTune[] = {
 
 constexpr uint8_t kTuneNotes = sizeof(kTune) / sizeof(kTune[0]);
 
-// "Yes!" - the shape every happy answer has: a major arpeggio up and a long top
-// note. "No!" - the shape every sad one has: four semitones down, then a long note.
-// Both are generic musical gestures rather than anybody's tune, which is the point:
-// they have to read instantly on a buzzer that cannot play a chord.
-const Buzzer::Note kHappy[] = {
-    {523, 100}, {659, 100}, {784, 100}, {1047, 280},
+// Eight one-shot interjections, one per D-pad key on each shoulder: four that are
+// glad and four that are not. They are shapes rather than tunes - everybody reads a
+// rising arpeggio as "yes" and a drooping line as "no" without being taught - which
+// is the only kind of familiar sound this repository can carry.
+//
+// The humour is in the shape: a bounce, a little run, a fanfare, a deflating note.
+// Frequencies are equal temperament (C5 523, C6 1047, A4 440, F4 349, E4 330...).
+const Buzzer::Note kHappyUp[] = {      // "ta-da!"
+    {523, 90}, {659, 90}, {784, 90}, {1047, 300},
 };
-const Buzzer::Note kSad[] = {
-    {440, 150}, {415, 150}, {392, 150}, {370, 420},
+const Buzzer::Note kHappyDown[] = {    // "jip-jip!" - the same two notes, twice
+    {880, 90}, {1047, 140}, {880, 90}, {1047, 260},
+};
+const Buzzer::Note kHappyLeft[] = {    // "yippee" - a run up to the roof
+    {523, 70}, {587, 70}, {659, 70}, {784, 70}, {1047, 280},
+};
+const Buzzer::Note kHappyRight[] = {   // a fanfare: three shorts and a climb
+    {392, 90}, {392, 90}, {523, 90}, {659, 90}, {784, 320},
 };
 
-constexpr uint8_t kHappyNotes = sizeof(kHappy) / sizeof(kHappy[0]);
-constexpr uint8_t kSadNotes = sizeof(kSad) / sizeof(kSad[0]);
+const Buzzer::Note kSadUp[] = {        // the classic droop, four semitones down
+    {440, 140}, {415, 140}, {392, 140}, {370, 420},
+};
+const Buzzer::Note kSadDown[] = {      // a deflating balloon
+    {330, 240}, {262, 520},
+};
+const Buzzer::Note kSadLeft[] = {      // "nope" - short, then a long way down
+    {349, 170}, {294, 460},
+};
+const Buzzer::Note kSadRight[] = {     // the long slide, five steps and a sigh
+    {440, 110}, {415, 110}, {392, 110}, {370, 110}, {349, 110}, {330, 520},
+};
+
+struct Motif {
+  const Buzzer::Note* notes;
+  uint8_t count;
+  const char* name;
+};
+
+const Motif kHappy[] = {
+    {kHappyUp, sizeof(kHappyUp) / sizeof(kHappyUp[0]), "happy-up"},
+    {kHappyDown, sizeof(kHappyDown) / sizeof(kHappyDown[0]), "happy-down"},
+    {kHappyLeft, sizeof(kHappyLeft) / sizeof(kHappyLeft[0]), "happy-left"},
+    {kHappyRight, sizeof(kHappyRight) / sizeof(kHappyRight[0]), "happy-right"},
+};
+const Motif kSad[] = {
+    {kSadUp, sizeof(kSadUp) / sizeof(kSadUp[0]), "sad-up"},
+    {kSadDown, sizeof(kSadDown) / sizeof(kSadDown[0]), "sad-down"},
+    {kSadLeft, sizeof(kSadLeft) / sizeof(kSadLeft[0]), "sad-left"},
+    {kSadRight, sizeof(kSadRight) / sizeof(kSadRight[0]), "sad-right"},
+};
+
+const Motif& motifFor(bool happy, uint8_t dir) {
+  return happy ? kHappy[dir & 3] : kSad[dir & 3];
+}
 
 }  // namespace
 
@@ -144,10 +186,9 @@ void Buzzer::setState(State next, uint32_t nowMs) {
       break;
     case State::Happy:
     case State::Sad: {
-      const bool happy = next == State::Happy;
+      const Motif& motif = motifFor(next == State::Happy, sayDir_);
       sayStep_ = 0;
-      const Note& first = happy ? kHappy[0] : kSad[0];
-      if (first.hz != 0 && applyTone(first.hz)) gate(true);
+      if (motif.notes[0].hz != 0 && applyTone(motif.notes[0].hz)) gate(true);
       break;
     }
     default:
@@ -172,9 +213,11 @@ void Buzzer::requestTune(bool on, uint32_t nowMs) {
   tuneSeenMs_ = nowMs;
 }
 
-void Buzzer::requestSay(bool happy) {
+void Buzzer::requestSay(bool happy, uint8_t dir) {
   // One shot: the motif clears itself when its last note ends, so there is nothing
-  // to time out and a lost panel cannot leave a sound hanging.
+  // to time out and a lost panel cannot leave a sound hanging. `dir` is the D-pad
+  // key that asked: up, down, left, right in that order.
+  sayDir_ = static_cast<uint8_t>(dir & 3);
   say_ = happy ? 1 : 2;
 }
 
@@ -218,20 +261,18 @@ void Buzzer::loop(uint32_t nowMs) {
   if (state_ == State::Happy || state_ == State::Sad) {
     // An interjection is a shape and not a pattern: it ends on its last note and the
     // state falls back to whatever was standing underneath it.
-    const bool happy = state_ == State::Happy;
-    const Note* table = happy ? kHappy : kSad;
-    const uint8_t count = happy ? kHappyNotes : kSadNotes;
-    if (nowMs - phaseMs_ >= table[sayStep_].ms) {
-      if (static_cast<uint8_t>(sayStep_ + 1) >= count) {
+    const Motif& motif = motifFor(state_ == State::Happy, sayDir_);
+    if (nowMs - phaseMs_ >= motif.notes[sayStep_].ms) {
+      if (static_cast<uint8_t>(sayStep_ + 1) >= motif.count) {
         say_ = 0;
         setState(wantedState(), nowMs);
         return;
       }
       sayStep_ = static_cast<uint8_t>(sayStep_ + 1);
       phaseMs_ = nowMs;
-      if (table[sayStep_].hz == 0) {
+      if (motif.notes[sayStep_].hz == 0) {
         gate(false);
-      } else if (applyTone(table[sayStep_].hz)) {
+      } else if (applyTone(motif.notes[sayStep_].hz)) {
         gate(true);
       }
     }
@@ -298,7 +339,7 @@ void Buzzer::fillJson(JsonObject out, uint32_t nowMs) const {
   out["warning"] = warning_;
   out["horn"] = horn_;
   out["tune"] = tune_;
-  out["say"] = say_ == 1 ? "happy" : (say_ == 2 ? "sad" : "");
+  out["say"] = say_ == 0 ? "" : motifFor(say_ == 1, sayDir_).name;
   out["strain"] = strain_;
   out["hz"] = toneHz_;
   out["beeps"] = beeps_;
