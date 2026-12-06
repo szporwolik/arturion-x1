@@ -2459,9 +2459,10 @@ function pollPad() {
     pushSound();
   }
 
-  // The D-pad's right key plays "Barka" for as long as it is held, and the silence
-  // that follows a release is the rover's own 400 ms timeout doing its job. Under RB
-  // that key turns the arm base instead, so the music stands aside there.
+  // The D-pad's right key plays "Wlazł kotek na płotek" for as long as it is held,
+  // and the silence that follows a release is the rover's own 400 ms timeout doing
+  // its job. Under RB that key turns the arm base instead, so the music stands aside
+  // there.
   const tuneHeld = !armMode && held(PAD_DPAD_RIGHT);
   if (tuneHeld !== soundState.tunePad) {
     soundState.tunePad = tuneHeld;

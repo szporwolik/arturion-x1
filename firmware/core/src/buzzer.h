@@ -16,8 +16,9 @@
 //                  quiet, repeating while the arm's current says it is fighting
 //                  something. A shape rather than a pitch, so it cannot be mistaken
 //                  for the beep below it or the horn above it.
-//   TUNE         - "Barka", note by note, while the D-pad's right key is held: the
-//                  one sound on this rover that is not a signal but a song.
+//   TUNE         - "Wlazł kotek na płotek", note by note, while the D-pad's right
+//                  key is held: the one sound on this rover that is not a signal
+//                  but a song.
 //   HORN         - a steady 2 kHz at half duty, which wins over both patterns; when
 //                  it is released the pattern that stands resumes where it left off
 //

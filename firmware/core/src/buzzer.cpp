@@ -14,20 +14,21 @@ const uint32_t kHalfDuty = 1UL << (BUZZER_LEDC_BITS - 1);
 // both at half duty and 2 kHz vs 2.8 kHz, the 2 kHz tone was the loud one.
 const uint32_t kQuietDuty = 1UL << (BUZZER_LEDC_BITS - 2);
 
-// "Barka" - the sailing song, played while the D-pad's right key is held. Each
-// pair is (frequency in Hz, duration in ms) and 0 Hz is a rest. The tune is the
-// old habanera every Polish sailing songbook carries; at this length it is one
-// breath of it, repeated until the key goes up. A note that sounds wrong is a
-// one-line fix in this table and nothing else has to change.
+// "Wlazł kotek na płotek" - the eighteenth-century children's song, played while
+// the D-pad's right key is held. Eight bars, an octave above the written melody
+// because a passive buzzer is quiet at the low end and loudest up here. Each pair
+// is (frequency in Hz, duration in ms) and 0 Hz is a rest. A note that sounds
+// wrong is a one-line fix in this table and nothing else has to change.
+//
+// Written in C major, 3/4: G E E | F D D | C E G(2) || G E E | F D D | C E C(2)
 const Buzzer::Note kTune[] = {
-    {523, 300}, {523, 150}, {587, 150}, {659, 300}, {523, 300},
-    {440, 300}, {440, 150}, {494, 150}, {523, 300}, {440, 300},
-    {392, 300}, {392, 150}, {440, 150}, {494, 300}, {392, 300},
-    {349, 300}, {330, 150}, {294, 150}, {262, 600}, {0, 300},
-    {523, 300}, {523, 150}, {587, 150}, {659, 300}, {523, 300},
-    {440, 300}, {440, 150}, {494, 150}, {523, 300}, {440, 300},
-    {392, 300}, {440, 150}, {494, 150}, {523, 300}, {587, 300},
-    {523, 600}, {0, 400},
+    {784, 380}, {659, 380}, {659, 380},   // G E E
+    {698, 380}, {587, 380}, {587, 380},   // F D D
+    {523, 380}, {659, 380}, {784, 760},   // C E G -
+    {784, 380}, {659, 380}, {659, 380},   // G E E
+    {698, 380}, {587, 380}, {587, 380},   // F D D
+    {523, 380}, {659, 380}, {523, 760},   // C E C -
+    {0, 600},
 };
 
 constexpr uint8_t kTuneNotes = sizeof(kTune) / sizeof(kTune[0]);

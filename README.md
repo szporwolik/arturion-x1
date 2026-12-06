@@ -590,7 +590,7 @@ Four sounds, in this priority:
 |---|---|---|
 | `silent` | default, after boot, after STOP, after a lost panel | nothing |
 | `warning` | LB or RB is held — the engines are live | 2.8 kHz, 250 ms on, 750 ms off, repeating |
-| `tune` | the D-pad's **right** key is held | „Barka", note by note |
+| `tune` | the D-pad's **right** key is held | „Wlazł kotek na płotek", note by note |
 | `strain` | the arm's own current says it is fighting something | 1.2 / 1.6 / 2 kHz, 90 ms each, 900 ms of quiet |
 | `horn` | the horn is held (panel chip, `H`, or the pad button bound to it) | steady 2 kHz |
 
@@ -603,11 +603,15 @@ live in `config.h` (`BUZZER_WARNING_HZ`, `BUZZER_WARNING_ON_MS`,
 `BUZZER_WARNING_OFF_MS`, `BUZZER_HORN_HZ`, `BUZZER_STRAIN_*`).
 
 The melody is the one exception to "the buzzer only makes signals": holding the
-D-pad's right key plays „Barka", and letting go stops it mid-note. The notes are
-a `(frequency, duration)` table in `src/buzzer.cpp` — one line per note, `0 Hz`
-for a rest — so a note that sounds wrong is a one-line fix and nothing else
-changes. It plays from the beginning on every press and loops while the key is
-held; the tempo is whatever the table says.
+D-pad's right key plays „Wlazł kotek na płotek", and letting go stops it mid-note.
+That song is an eighteenth-century folk tune with no known author, which is why it
+is the one on the rover — a modern hymn or a pop song would be somebody's
+copyrighted melody and has no business in this repository. The notes are a
+`(frequency, duration)` table in `src/buzzer.cpp` — one line per note, `0 Hz` for
+a rest, written an octave above the printed melody because the buzzer is quiet at
+the bottom of its range — so a note that sounds wrong is a one-line fix and
+nothing else changes. It plays from the beginning on every press and loops while
+the key is held; the tempo is whatever the table says.
 
 Every sound is **hold-to-sound**. The panel repeats the `sound` frame five times
 a second while something is held, and the rover drops the request 400 ms after
