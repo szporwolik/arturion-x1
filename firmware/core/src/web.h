@@ -67,6 +67,16 @@ class WebController {
     return false;
   }
   bool armed() const { return armed_; }
+  // True while any joint is still being refreshed, which is the same condition
+  // that keeps the warning beep going: the arm (and the camera head) are live.
+  // The beacon on the roof reads this, so a glance from across the yard says
+  // "something on this rover is being driven" without listening for the sound.
+  bool servosActive() const {
+    for (uint8_t i = 0; i < 6; i += 1) {
+      if (servoDriven_[i]) return true;
+    }
+    return false;
+  }
   // The last time anything at all arrived from the network (a WebSocket frame or
   // an HTTP request). net_wifi uses it to tell "nobody is using me" from "the
   // link claims to be up but carries nothing".

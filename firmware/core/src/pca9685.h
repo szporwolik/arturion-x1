@@ -34,6 +34,11 @@ class Pca9685 {
   // No pulse at all: the joint goes slack instead of holding.
   bool off(uint8_t channel);
   void allOff();
+  // A light is not a servo: the chip's own "full on" / "full off" bits hold the
+  // output steady instead of sending a 50 Hz pulse train, which is what a Darlington
+  // input wants and what makes a lamp stay lit rather than flicker at 13 % duty.
+  bool fullOn(uint8_t channel);
+  bool fullOff(uint8_t channel);
 
   // True when this channel's normalised value is mirrored before it becomes a pulse.
   // The panel needs the answer to draw the arm the way the hardware moves it.
@@ -45,6 +50,7 @@ class Pca9685 {
  private:
   bool write8(uint8_t reg, uint8_t value);
   bool writeChannel(uint8_t channel, uint16_t offCounts);
+  bool writeFull(uint8_t channel, bool on);
 
   bool present_ = false;
   uint8_t failures_ = 0;

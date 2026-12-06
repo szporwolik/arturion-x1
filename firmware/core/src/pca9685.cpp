@@ -126,6 +126,34 @@ bool Pca9685::off(uint8_t channel) {
   return true;
 }
 
+// The chip's two special states live in the top bit of the ON and OFF registers:
+// "full on" makes the output a steady high, "full off" a steady low. A Darlington
+// input driven by a steady high is simply a lamp that is on, where a 50 Hz pulse
+// from the servo path would only light it for a few percent of every period.
+bool Pca9685::writeFull(uint8_t channel, bool on) {
+  if (!present_) return false;
+  if (channel >= PCA9685_CHANNELS) return false;
+  const uint8_t reg = static_cast<uint8_t>(REG_LED0_ON_L + 4 * channel);
+  const uint8_t data[4] = {0x00,
+                           static_cast<uint8_t>(on ? 0x10 : 0x00),
+                           0x00,
+                           static_cast<uint8_t>(on ? 0x00 : 0x10)};
+  if (i2cBus().writeRegisters(PCA9685_ADDR, reg, data, sizeof(data))) {
+    failures_ = 0;
+    micros_[channel] = 0;   // no pulse to report; the channel is a level now
+    return true;
+  }
+  if (++failures_ >= MAX_WRITE_FAILURES && present_) {
+    present_ = false;
+    Serial.printf("[pca] 0x%02X stopped answering (%u writes in a row) - lights and servos unavailable\n",
+                  PCA9685_ADDR, static_cast<unsigned>(failures_));
+  }
+  return false;
+}
+
+bool Pca9685::fullOn(uint8_t channel) { return writeFull(channel, true); }
+bool Pca9685::fullOff(uint8_t channel) { return writeFull(channel, false); }
+
 bool Pca9685::setPulse(uint8_t channel, uint16_t micros) {
   if (!present_) return false;
   if (channel >= PCA9685_CHANNELS) return false;

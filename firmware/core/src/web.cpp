@@ -1,3 +1,4 @@
+#include "beacon.h"
 #include "web.h"
 
 #include <ArduinoJson.h>
@@ -1455,6 +1456,11 @@ void WebController::broadcastTelemetry() {
   lights["front"] = lightFront_;
   lights["rear"] = lightRear_;
   lights["beacon"] = lightBeacon_;
+
+  // The yellow beacon: what the rover is really doing with the lamp, not what
+  // the panel asked for.
+  JsonObject beaconJson = doc["beacon"].to<JsonObject>();
+  beacon().fillJson(beaconJson);
 
   JsonObject buzzer = doc["buzzer"].to<JsonObject>();
   buzzer_.fillJson(buzzer, millis());

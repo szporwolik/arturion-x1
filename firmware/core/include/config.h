@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.46"
+#define FW_VERSION "0.4.47"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -458,3 +458,15 @@
 #define LIGHT_COUNT 8
 #define LIGHT_FIRST_CHANNEL 0
 #define LIGHT_CHANNEL(light) (LIGHT_FIRST_CHANNEL + (light))
+
+// The yellow beacon on the roof. One ULN2803A input, driven from its PCA channel,
+// lit while any joint is being driven - the visible twin of the warning beep, on
+// the same rhythm, so a glance from across the yard says "the arm is live" without
+// listening for the sound. Operator, 2026-12-06: "uln1 chcemy migac jak beep
+// aktywnych servo, to bedzie nasz zolty kogut". An index here, not a channel: moving
+// the beacon to another ULN input is this one number.
+#define LIGHT_BEACON 1
+#define LIGHT_BEACON_CHANNEL LIGHT_CHANNEL(LIGHT_BEACON)
+// Same numbers as the beep on purpose: the lamp and the tone are one signal.
+#define BEACON_ON_MS BUZZER_WARNING_ON_MS
+#define BEACON_OFF_MS BUZZER_WARNING_OFF_MS

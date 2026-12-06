@@ -250,19 +250,28 @@ twitches when touched is usually a signal-level or ground problem, not the PCA.
 50 Hz, 12-bit. The six joints were moved from 0-5 to 8-13 on 2026-12-05 (the servo
 leads now land on the second half of the header), which frees 0-7 for the eight
 ULN2803A channels — one per light, in the order the light functions were first
-planned. This is a wiring plan: the firmware still drives only the joints, and the
-`light` command sets UI state; nothing on channels 0-7 is written yet.
+planned. Channel 1 is no longer spare: it carries the yellow beacon since
+2026-12-06, the one light the firmware drives by itself.
 
 | Channel | Function | Channel | Function |
 |---|---|---|---|
 | 0 | ULN2803 B1 — left headlight | 8 | arm base |
-| 1 | ULN2803 B2 — right headlight | 9 | arm shoulder |
+| 1 | **ULN2803 B2 — yellow beacon, blinking** | 9 | arm shoulder |
 | 2 | ULN2803 B3 — camera light | 10 | arm elbow |
 | 3 | ULN2803 B4 — arm light | 11 | arm gripper |
 | 4 | ULN2803 B5 — rear light | 12 | camera pan |
 | 5 | ULN2803 B6 — side light | 13 | camera tilt |
 | 6 | ULN2803 B7 — signal light | 14 | spare |
 | 7 | ULN2803 B8 — auxiliary | 15 | spare |
+
+**The yellow beacon** (`LIGHT_BEACON` in `config.h`, one number to move it) blinks
+while any joint is being driven — the visible twin of the warning beep, on the same
+250 ms on / 750 ms off rhythm, so a glance from across the yard says "the arm is
+live" without listening. It goes dark 400 ms after the last servo frame, which is the
+servo hold timeout, and it is off whenever the rover is not driving a joint. Unlike a
+joint, the lamp is held with the chip's own full-on/full-off bits rather than a 50 Hz
+pulse, because a Darlington input wants a level and a lamp driven at 13 % duty only
+flickers.
 
 **How a light is wired.** The PCA9685 cannot drive an LED directly: an output sinks
 about 25 mA and sources less, and it must not be asked to carry a lamp. The ULN2803A

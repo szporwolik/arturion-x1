@@ -2,6 +2,7 @@
 #include <LittleFS.h>
 
 #include "config.h"
+#include "beacon.h"
 #include "buzzer.h"
 #include "console.h"
 #include "drive.h"
@@ -95,6 +96,8 @@ void setup() {
 
   g_drive.begin();
   g_buzzer.begin();
+  // The yellow beacon rides on the PCA9685, so it is started after the chip.
+  beacon().begin();
   g_range.begin();
   g_led.begin(PIN_STATUS_LED);
   mountFilesystem();
@@ -167,6 +170,9 @@ void loop() {
   g_buzzer.requestStrain(armStraining(now), now);
   g_buzzer.loop(now);
   g_web.loop();
+  // The yellow beacon blinks while any joint is being driven - the same
+  // condition and the same rhythm as the warning beep.
+  beacon().loop(now, g_web.servosActive());
   // Nothing but a keystroke over the cable: it never waits, so the control loop
   // keeps its timing whether anybody is typing or not.
   consoleLoop();
