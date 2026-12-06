@@ -62,6 +62,12 @@ class Lights {
   bool ok_ = true;
   uint32_t checkMs_ = 0;
   uint16_t rewrites_ = 0;
+  // What the last put-back was: which lamp, what the chip claimed, and when. A
+  // counter alone says "the chip lost something"; this says what, which is the
+  // difference between a brownout and a misread.
+  char lastFix_[8] = "";
+  char lastFixReg_[9] = "";
+  uint32_t lastFixMs_ = 0;
   // The channel under test, or -1. checkName_ is a copy of what the caller asked
   // for, not a pointer to it: the caller's string lives inside a command document
   // that is freed the moment the command returns, and a name that outlives its

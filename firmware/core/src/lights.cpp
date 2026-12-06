@@ -128,6 +128,9 @@ void Lights::loop(uint32_t nowMs, bool moving) {
     const bool chipOn = (regs[1] & 0x10) != 0;   // LEDn_ON_H bit 4 = full on
     if (on == chipOn) continue;
     rewrites_ += 1;
+    snprintf(lastFix_, sizeof(lastFix_), "%s", kLamps[i].name);
+    snprintf(lastFixReg_, sizeof(lastFixReg_), "%s", g_regs[i]);
+    lastFixMs_ = nowMs;
     if (rewrites_ <= 3 || rewrites_ % 60 == 0) {
       Serial.printf("[lights] %s was %s in the chip, putting it back %s (%u)\n", kLamps[i].name,
                     chipOn ? "on" : "off", on ? "on" : "off", static_cast<unsigned>(rewrites_));
@@ -185,6 +188,12 @@ void Lights::fillJson(JsonObject out) const {
   out["moving"] = moving_;
   out["ok"] = ok_;
   out["rewrites"] = rewrites_;
+  if (lastFix_[0] != '\0') {
+    JsonObject last = out["lastFix"].to<JsonObject>();
+    last["lamp"] = lastFix_;
+    last["reg"] = lastFixReg_;
+    last["ageMs"] = millis() - lastFixMs_;
+  }
   if (checkChannel_ >= 0) out["check"] = checkName_;
   JsonObject regs = out["reg"].to<JsonObject>();
   for (uint8_t i = 0; i < kLampCount; ++i) {

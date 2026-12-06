@@ -221,6 +221,30 @@ void Buzzer::requestSay(bool happy, uint8_t dir) {
   say_ = happy ? 1 : 2;
 }
 
+void Buzzer::jingle(bool ready) {
+  if (!attached_) return;
+  // Two sounds, both short, both at half duty so they carry across a room: power-on
+  // says "the board is running", ready says "the network is up, a panel can connect".
+  // They are the only blocking tones in the firmware, and they only ever run from
+  // setup or from the first pass of the loop, where nothing is waiting for the rover.
+  static const uint16_t kPower[] = {659, 988};
+  static const uint16_t kReady[] = {784, 1047, 1319};
+  const uint16_t* notes = ready ? kReady : kPower;
+  const uint8_t count = ready ? 3 : 2;
+  for (uint8_t i = 0; i < count; ++i) {
+    ledcWriteTone(PIN_BUZZER, notes[i]);
+    ledcWrite(PIN_BUZZER, kHalfDuty);
+    delay(90);
+    ledcWrite(PIN_BUZZER, 0);
+    delay(35);
+  }
+  state_ = State::Silent;
+  toneOn_ = false;
+  toneHz_ = 0;
+  phaseMs_ = millis();
+  Serial.printf("[buzzer] %s jingle\n", ready ? "ready" : "power-on");
+}
+
 void Buzzer::requestStrain(bool on, uint32_t nowMs) {
   if (on == strain_) return;
   strain_ = on;

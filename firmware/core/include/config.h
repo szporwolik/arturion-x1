@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.67"
+#define FW_VERSION "0.4.69"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -479,7 +479,7 @@
 // them. A PCA9685 that browns out comes back with every output off; the beacon
 // survives that only because it rewrites its own channel while it blinks. Once a
 // second is fast enough that nobody sees a lamp drop, and cheap: four bus reads.
-#define LIGHT_REFRESH_MS 1000UL
+#define LIGHT_REFRESH_MS 250UL
 // A wiring check blinks one channel at a time so a lamp can be matched to a channel
 // by eye. Four lamps on four channels is exactly the case where "it does not light"
 // is ambiguous, and a blinking lamp answers it from across the room.

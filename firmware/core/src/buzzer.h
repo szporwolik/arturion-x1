@@ -55,6 +55,11 @@ class Buzzer {
   // An interjection: one shot, no timeout, over as soon as its notes are. `dir` picks
   // which of the four motifs for that mood: 0 up, 1 down, 2 left, 3 right.
   void requestSay(bool happy, uint8_t dir);
+
+  // "I am alive" and "I am ready", played while the rover is still starting up. This
+  // one BLOCKS: it runs from setup, where there is nothing else to do, and the loop
+  // must never wait for a tune.
+  void jingle(bool ready);
   // Not a request: the rover's own measurement of its arm. It has no timeout,
   // because the current that raised it is also what drops it.
   void requestStrain(bool on, uint32_t nowMs);

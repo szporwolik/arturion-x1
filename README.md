@@ -647,6 +647,14 @@ asleep — cannot leave the horn howling or the tune playing. STOP ALL and a los
 control owner clear the buzzer outright, a latched fault ignores further requests
 because the engines are dead, and nothing resumes when the panel reconnects.
 
+Two chimes belong to the boot and are the only blocking tones in the firmware.
+Right after the buzzer exists the board plays **two notes** (G5 → B5) — "I am
+running" — and the first time the radio is really on a network it plays **three,
+rising** (G5 → C6 → E6) — "a panel can connect". The second one runs on the first
+pass of the loop that sees a link, so it also covers a rover that came up before
+the router did; nothing is waiting for the rover that early, which is why a third
+of a second of `delay()` is acceptable there and nowhere else.
+
 The horn chip in the drive card doubles as the telltale: it lights while the
 rover says it is making a noise, which is how a horn that is stuck on becomes
 visible. Its tooltip names the state and the telemetry carries the same

@@ -31,6 +31,9 @@ StatusLed g_led;
 EnvironmentSensor g_env;
 WebController g_web(g_drive, g_power, g_range, g_buzzer, g_env);
 uint32_t g_lastStatMs = 0;
+// Set once the ready chime has been played, so the loop announces the network
+// exactly once per boot.
+bool g_readyChimed = false;
 uint32_t g_lastWifiMs = 0;
 
 // The arm rail feeds six servos, so one joint fighting a stop shows up as the whole
@@ -98,6 +101,10 @@ void setup() {
 
   g_drive.begin();
   g_buzzer.begin();
+  // "I am alive": two notes right after the buzzer exists, so the board announces
+  // itself before the radio even tries. The ready chime comes from the loop, when the
+  // network is really up.
+  g_buzzer.jingle(false);
   g_range.begin();
   g_led.begin(PIN_STATUS_LED);
   mountFilesystem();
@@ -166,6 +173,14 @@ void setup() {
 
 void loop() {
   const uint32_t now = millis();
+  // "I am ready", once, the first time the radio is really on a network: the boot
+  // chime in setup says the board is running, this one says a panel can connect. It
+  // blocks for a third of a second, which is deliberate and happens once, before any
+  // panel exists to be kept waiting.
+  if (!g_readyChimed && wifiStatus().connected) {
+    g_readyChimed = true;
+    g_buzzer.jingle(true);
+  }
   g_power.poll(now);
   // The sonar poll is a state machine over an interrupt, never a wait: the
   // drive loop below keeps its 50 Hz whether an echo comes back or not.
