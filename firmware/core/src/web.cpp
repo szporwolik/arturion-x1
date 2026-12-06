@@ -129,6 +129,15 @@ void WebController::loop() {
   updateDrive();
   rampServos();
 
+  // How long the sockets just held this pass. The gap between two passes cannot
+  // see a block that happens *inside* one - the pass that waited five seconds in
+  // http_.handleClient() entered on time and left late - so a timeout decision
+  // taken here has to look at this number too, or it mistakes a frozen loop for a
+  // quiet operator. Measured 2026-12-07: a partial POST held the loop 5.1 s and
+  // the gap-based check saw none of it.
+  const uint32_t blockedMs = millis() - nowMs;
+  if (blockedMs > stallMaxMs_) stallMaxMs_ = blockedMs > 65535 ? 65535 : blockedMs;
+
   // A replaced panel is only picked up by a boot (LittleFS caches handles), and
   // the reply has to leave the socket first, so the restart is scheduled.
   if (panelRestartMs_ && millis() >= panelRestartMs_) {
@@ -137,7 +146,7 @@ void WebController::loop() {
     ESP.restart();
   }
 
-  const bool stalled = loopGapMs > COMMAND_TIMEOUT_MS;
+  const bool stalled = loopGapMs > COMMAND_TIMEOUT_MS || blockedMs > COMMAND_TIMEOUT_MS;
   if (armed_ && millis() - lastDriveMs_ > COMMAND_TIMEOUT_MS) {
     if (stalled) {
       // The loop was blocked, not the panel: the motors stop because nobody is
@@ -149,9 +158,14 @@ void WebController::loop() {
       drive_.setTargets(0.0f, 0.0f);
       drive_.cut();
       lastDriveMs_ = millis();
+      // The window restarts from here, in both clocks: the loop has decided the
+      // silence was its own fault and keeps the drive armed, so the failsafe
+      // must not count that same block a second time and report a gap of five
+      // seconds on a trip that really happened at three hundred milliseconds.
+      driveWatchdog().feed(lastDriveMs_);
       loopStalls_ += 1;
       Serial.printf("[ctrl] loop stall %lu ms, drive zeroed\n",
-                    static_cast<unsigned long>(loopGapMs));
+                    static_cast<unsigned long>(blockedMs > loopGapMs ? blockedMs : loopGapMs));
     } else {
       // Silence from the panel, not a decision by the operator: the wheels stop
       // because nobody is heard, but latching a fault would mean a Wi-Fi gap of
@@ -300,10 +314,25 @@ void WebController::rampServos() {
   }
 }
 
+// Cancel an unfinished ramp at the position the chip is already generating. The
+// target becomes the applied pulse, so rampServos() has nothing left to walk and
+// a `clear` cannot resume the old journey: the joint stands where the stop found
+// it. Release is untouched - a joint nobody refreshes is still let go after
+// SERVO_HOLD_TIMEOUT_MS.
+void WebController::freezeServos() {
+  for (uint8_t id = 0; id < SERVO_COUNT; id += 1) {
+    if (!servoDriven_[id]) continue;
+    const float held = servoApplied_[id] >= 0.0f ? servoApplied_[id] : servoOut_[id];
+    servoOut_[id] = held;
+    servos_[id] = held;
+  }
+}
+
 void WebController::stopAll(const char* reason) {
   stopTest("stop all");
   buzzer_.silence(reason);
   armed_ = false;
+  driveWatchdog().disarm();
   fault_ = true;
   faultText_ = reason;
   throttle_ = 0.0f;
@@ -313,6 +342,11 @@ void WebController::stopAll(const char* reason) {
   // rolling after a stop is a rover nobody is controlling.
   drive_.brake();
   drive_.cut();
+  // A ramp that was under way is cancelled at the position already on the wire:
+  // an emergency stop that lets the arm finish its journey is not a stop. The
+  // joints keep their torque and are released by the hold timeout as before -
+  // hold-or-release after STOP is the owner's decision, not this function's.
+  freezeServos();
   Serial.printf("[ctrl] STOP: %s\n", reason);
 
   JsonDocument doc;
@@ -337,6 +371,7 @@ void WebController::releaseDrive(const char* reason) {
   stopTest("release drive");
   buzzer_.silence(reason);
   armed_ = false;
+  driveWatchdog().disarm();
   throttle_ = 0.0f;
   steer_ = 0.0f;
   drive_.stop();
@@ -755,6 +790,7 @@ void WebController::handleTestArm(uint8_t client, JsonVariantConst doc) {
   // an operator asks for, and one armed mode at a time is the point.
   if (armed_) {
     armed_ = false;
+    driveWatchdog().disarm();
     drive_.stop();
     drive_.brake();
     drive_.cut();
@@ -1091,6 +1127,7 @@ void WebController::handleCommand(uint8_t client, const char* type,
       armed_ = true;
       drive_.enable(true);
       lastDriveMs_ = millis();
+      driveWatchdog().feed(lastDriveMs_);
       throttle_ = steer_ = 0.0f;
       drive_.setTargets(0, 0);
       // Starting a motor is not an overload: ignore the inrush for a moment.
@@ -1098,6 +1135,7 @@ void WebController::handleCommand(uint8_t client, const char* type,
       Serial.println("[ctrl] armed");
     } else {
       armed_ = false;
+      driveWatchdog().disarm();
       drive_.stop();
       // Releasing the deadman brakes instead of coasting: the rover has to be
       // standing still by the time the operator's thumb is off the button, not
@@ -1140,6 +1178,7 @@ void WebController::handleCommand(uint8_t client, const char* type,
     }
     drive_.setTargets(left, right);
     lastDriveMs_ = millis();
+    driveWatchdog().feed(lastDriveMs_);
     lastSeq_ = doc["seq"] | lastSeq_;
     ++commands_;
     return;
@@ -1262,6 +1301,12 @@ void WebController::handleCommand(uint8_t client, const char* type,
   }
 
   if (strcmp(type, "servo_us") == 0) {
+    if (fault_) {
+      // The same gate `servo` has: after a STOP the joints stay where the stop
+      // found them, and a raw pulse is not a way round that.
+      sendError(client, "fault latched, clear first");
+      return;
+    }
     const int id = doc["id"] | -1;
     if (id < 0 || id >= SERVO_COUNT) {
       sendError(client, "servo id out of range");
@@ -1288,6 +1333,18 @@ void WebController::handleCommand(uint8_t client, const char* type,
     if (!pca9685().setPulse(channel, static_cast<uint16_t>(us))) {
       sendError(client, "servo write failed");
       return;
+    }
+    // The ramp model has to learn where the joint now is: a raw pulse moved it,
+    // and the next freeze or the next ramp must start from the real position
+    // rather than from whatever the last ramp believed. The joint is still not
+    // "driven" - a bench sweep holds its pulse without a refresh loop, and the
+    // hold timeout would let go of it.
+    {
+      float unit = (hi > lo) ? static_cast<float>(us - lo) / static_cast<float>(hi - lo) : 0.5f;
+      if (pca9685().inverted(channel)) unit = 1.0f - unit;
+      servos_[id] = unit;
+      servoOut_[id] = unit;
+      servoApplied_[id] = unit;
     }
     sendAck(client, "servo_us");
     return;
@@ -1598,6 +1655,11 @@ void WebController::broadcastTelemetry() {
   net["stallMs"] = stallWindowMs_;  // worst pass gap in the last second
   net["clients"] = static_cast<int>(ws_.connectedClients());
 
+  // The failsafe outside the loop: how often it had to brake because the loop
+  // itself was the thing that had stopped answering.
+  JsonObject safety = doc["safety"].to<JsonObject>();
+  driveWatchdog().fillJson(safety);
+
   telemetryOut_.remove(0);
   serializeJson(doc, telemetryOut_);
   sendEveryone(telemetryOut_);
@@ -1638,8 +1700,14 @@ bool WebController::queueFrame(uint8_t client, const String& payload, bool criti
       txSkipped_ += 1;
       return false;
     }
+    // A reading that replaced another reading is congestion: the link did not
+    // drain the previous frame before the next one was ready. Counting the
+    // replacement is what lets the governor see a link that is merely too full
+    // rather than one that is taking a long time per write.
+    if (waiting) txSkipped_ += 1;
     sendNext_[client].remove(0);   // replaced below: the newest reading wins
   } else if (waiting && !sendNextCritical_[client]) {
+    txSkipped_ += 1;               // a fault pushed a reading out
     sendNext_[client].remove(0);   // a fault is worth more than a status
   } else if (waiting && sendNext_[client].length() + payload.length() + 10
                         > WS_SEND_MAX_BYTES) {
@@ -1706,6 +1774,7 @@ void WebController::resetSend(uint8_t client) {
   sendNext_[client].remove(0);
   sendNextCritical_[client] = false;
   sendOff_[client] = 0;
+  sendStartMs_[client] = 0;
   sendSinceMs_[client] = 0;
 }
 
@@ -1716,6 +1785,14 @@ bool WebController::flushClient(uint8_t client, uint32_t nowMs) {
     sendNext_[client].remove(0);
     sendNextCritical_[client] = false;
     sendOff_[client] = 0;
+    // Two clocks, two questions. sendStartMs_ is when this frame began to go on
+    // the wire, and its age is how long the whole frame took - that is the
+    // number the governor needs. sendSinceMs_ is when the socket last took a
+    // byte, and its age answers "has this client stopped reading". One clock
+    // cannot answer both: refreshing it on progress is right for the second
+    // question and, if it is also used for the first, makes every frame look
+    // instantaneous.
+    sendStartMs_[client] = nowMs;
     sendSinceMs_[client] = nowMs;
   }
 
@@ -1770,11 +1847,12 @@ bool WebController::flushClient(uint8_t client, uint32_t nowMs) {
   }
 
   socketRoom_ = 1;
-  const uint32_t took = nowMs - sendSinceMs_[client];
+  const uint32_t took = nowMs - sendStartMs_[client];
   if (took > txMaxMs_) txMaxMs_ = took > 65535 ? 65535 : took;
   if (took >= TELEMETRY_SLOW_SEND_MS) txSlow_ += 1;
   sendHead_[client].remove(0);
   sendOff_[client] = 0;
+  sendStartMs_[client] = 0;
   return true;
 }
 
@@ -1814,4 +1892,10 @@ void WebController::logSummary(Stream& log) {
              static_cast<unsigned>(ws_.connectedClients()), armed_ ? 1 : 0,
              fault_ ? faultText_.c_str() : "-",
              static_cast<unsigned>(ESP.getFreeHeap()));
+  // The watchdog only speaks when it acts; this line says whether it ever has.
+  log.printf("[stat] safety trips=%u lastGap=%lu ms loopStalls=%u txSlow=%u txSkip=%u\n",
+             static_cast<unsigned>(driveWatchdog().trips()),
+             static_cast<unsigned long>(driveWatchdog().lastGapMs()),
+             static_cast<unsigned>(loopStalls_), static_cast<unsigned>(txSlow_),
+             static_cast<unsigned>(txSkipped_));
 }

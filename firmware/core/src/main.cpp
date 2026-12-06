@@ -14,6 +14,7 @@
 #include "ota.h"
 #include "power_monitor.h"
 #include "range_sensor.h"
+#include "safety.h"
 #include "status_led.h"
 #include "web.h"
 
@@ -100,6 +101,9 @@ void setup() {
                 resetReasonName());
 
   g_drive.begin();
+  // The failsafe lives outside the loop on purpose: a socket can hold the loop
+  // for seconds, and the command window must not depend on the network.
+  driveWatchdog().begin();
   g_buzzer.begin();
   // "I am alive": two notes right after the buzzer exists, so the board announces
   // itself before the radio even tries. The ready chime comes from the loop, when the

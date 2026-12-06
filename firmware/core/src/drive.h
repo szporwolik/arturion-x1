@@ -98,3 +98,11 @@ class Drive {
   uint16_t rightRaw_ = 0;
   uint32_t lastUpdateMs_ = 0;
 };
+
+// The short brake, written straight to the pins by whoever must not wait for the
+// loop: four direction inputs high, both PWM channels zero. It touches no ramp
+// state on purpose - the control loop still believes whatever it believed, and
+// its next update overwrites these registers anyway. Called from the drive
+// watchdog task (src/safety.cpp) when the command window expires while the loop
+// is stuck in a socket.
+void driveShortBrake();

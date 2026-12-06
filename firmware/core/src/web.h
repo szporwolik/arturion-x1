@@ -13,6 +13,7 @@
 #include "i2c_bus.h"
 #include "power_monitor.h"
 #include "range_sensor.h"
+#include "safety.h"
 
 // The frame writer in the Arduino core can wait a full second per retry - ten
 // retries - for a socket to become writable, so one congested client stalls the
@@ -118,6 +119,8 @@ class WebController {
   void releaseDrive(const char* reason);
   // Walks every driven joint towards its target, one pulse per SERVO_RAMP_MS.
   void rampServos();
+  // Cancels an unfinished ramp at the position already written to the chip.
+  void freezeServos();
   void sendError(uint8_t client, const char* message);
   void sendAck(uint8_t client, const char* what);
   void grantControl(uint8_t client, const char* why);
@@ -176,6 +179,11 @@ class WebController {
   // behind wants the newest reading rather than every reading.
   String sendHead_[WEBSOCKETS_SERVER_CLIENT_MAX];
   size_t sendOff_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
+  // When the frame in the head slot began to go on the wire: its age is what the
+  // whole frame cost, which is the governor's input.
+  uint32_t sendStartMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
+  // When this client last took a byte: its age answers "has this peer stopped
+  // reading", which is a different question from the one above.
   uint32_t sendSinceMs_[WEBSOCKETS_SERVER_CLIENT_MAX] = {0};
   String sendNext_[WEBSOCKETS_SERVER_CLIENT_MAX];
   bool sendNextCritical_[WEBSOCKETS_SERVER_CLIENT_MAX] = {false};

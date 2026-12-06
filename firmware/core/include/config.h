@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.73"
+#define FW_VERSION "0.4.75"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -38,6 +38,10 @@
 #define POWER_TELEMETRY_DIVIDER 2
 #define DRIVE_UPDATE_PERIOD_MS 20UL // 50 Hz drive ramp
 #define COMMAND_TIMEOUT_MS 300UL    // stop drive when commands go stale
+// How often the drive watchdog task looks at that window. Ten milliseconds is
+// a fifth of the period the drive ramp runs at, so the brake can never be more
+// than one ramp step late, and the task costs microseconds per pass.
+#define SAFETY_PERIOD_MS 10UL
 #define CONTROL_OWNER_TIMEOUT_MS 8000UL  // owner heartbeat tolerance
 // A client that has not said anything for this long is treated as gone: its
 // socket may still be open but nothing is draining it, and a blocking write to

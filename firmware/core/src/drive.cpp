@@ -235,3 +235,17 @@ int8_t Drive::directionOf(float value) {
 uint16_t Drive::toDuty(float magnitude) {
   return static_cast<uint16_t>(constrain(magnitude, 0.0f, 1.0f) * PWM_MAX_DUTY);
 }
+
+void driveShortBrake() {
+  // A short brake is both inputs of a channel high, whatever the direction: the
+  // chip pulls the windings down through its low-side FETs and the rotor stops
+  // instead of rolling on. Wiring and the per-side inversion do not enter into
+  // it, which is why this can be written without touching any Drive state.
+  digitalWrite(PIN_STBY, HIGH);
+  digitalWrite(PIN_AIN1, HIGH);
+  digitalWrite(PIN_AIN2, HIGH);
+  digitalWrite(PIN_BIN1, HIGH);
+  digitalWrite(PIN_BIN2, HIGH);
+  pwmWrite(PIN_PWMA, 0, 0);
+  pwmWrite(PIN_PWMB, 1, 0);
+}
