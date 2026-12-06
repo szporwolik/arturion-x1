@@ -962,6 +962,7 @@ void WebController::handleSoundCommand(uint8_t client, JsonVariantConst doc) {
   if (fault_) return;
   buzzer_.requestWarning(doc["warning"] | false, millis());
   buzzer_.requestHorn(doc["horn"] | false, millis());
+  buzzer_.requestTune(doc["tune"] | false, millis());
 }
 
 void WebController::handleCommand(uint8_t client, const char* type,

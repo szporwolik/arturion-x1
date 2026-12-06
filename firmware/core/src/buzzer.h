@@ -16,8 +16,13 @@
 //                  quiet, repeating while the arm's current says it is fighting
 //                  something. A shape rather than a pitch, so it cannot be mistaken
 //                  for the beep below it or the horn above it.
+//   TUNE         - "Barka", note by note, while the D-pad's right key is held: the
+//                  one sound on this rover that is not a signal but a song.
 //   HORN         - a steady 2 kHz at half duty, which wins over both patterns; when
 //                  it is released the pattern that stands resumes where it left off
+//
+// Priority is horn, then strain, then the tune, then the warning beep: the two
+// alarms outrank the music, and the music outranks the "engines live" reminder.
 //
 // 2 kHz is the loud one on this element: measured by ear on 2026-12-04 with both
 // tones at half duty, so the horn gets the pitch that carries and the beep the
@@ -28,15 +33,22 @@
 // its timer is not the one driving the motors.
 class Buzzer {
  public:
-  enum class State : uint8_t { Silent, WarningBeep, Strain, Horn };
+  enum class State : uint8_t { Silent, WarningBeep, Strain, Tune, Horn };
+
+  // One melody step: a pitch and how long it lasts. 0 Hz is a rest.
+  struct Note {
+    uint16_t hz;
+    uint16_t ms;
+  };
 
   void begin();
   void loop(uint32_t nowMs);
 
-  // Both are hold-to-sound: the panel repeats them while a button is down, and a
-  // request that stops arriving expires on its own.
+  // All three are hold-to-sound: the panel repeats them while a button is down, and
+  // a request that stops arriving expires on its own.
   void requestWarning(bool on, uint32_t nowMs);
   void requestHorn(bool on, uint32_t nowMs);
+  void requestTune(bool on, uint32_t nowMs);
   // Not a request: the rover's own measurement of its arm. It has no timeout,
   // because the current that raised it is also what drops it.
   void requestStrain(bool on, uint32_t nowMs);
@@ -51,6 +63,7 @@ class Buzzer {
   // True while the panel keeps asking for the warning beep, which is what LB or RB
   // being held means. It expires on its own, so a lost release cannot leave it on.
   bool warningRequested() const { return warning_; }
+  bool tuneRequested() const { return tune_; }
   uint16_t toneHz() const { return toneHz_; }
   uint16_t beeps() const { return beeps_; }
 
@@ -64,6 +77,7 @@ class Buzzer {
   State state_ = State::Silent;
   bool warning_ = false;
   bool horn_ = false;
+  bool tune_ = false;
   bool strain_ = false;
   bool toneOn_ = false;
   bool attached_ = false;
@@ -71,6 +85,8 @@ class Buzzer {
   uint32_t phaseMs_ = 0;
   uint32_t warningSeenMs_ = 0;
   uint32_t hornSeenMs_ = 0;
+  uint32_t tuneSeenMs_ = 0;
   uint8_t strainStep_ = 0;
+  uint8_t tuneStep_ = 0;
   uint16_t beeps_ = 0;
 };

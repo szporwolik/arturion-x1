@@ -2399,8 +2399,9 @@ function pollPad() {
   lastPadTickMs = now;
 
   if (!pad) {
-    if (soundState.hornPad) {
+    if (soundState.hornPad || soundState.tunePad) {
       soundState.hornPad = false;
+      soundState.tunePad = false;
       pushSound();
     }
     return;
@@ -2456,6 +2457,16 @@ function pollPad() {
   if (hornHeld !== soundState.hornPad) {
     soundState.hornPad = hornHeld;
     pushSound();
+  }
+
+  // The D-pad's right key plays "Barka" for as long as it is held, and the silence
+  // that follows a release is the rover's own 400 ms timeout doing its job. Under RB
+  // that key turns the arm base instead, so the music stands aside there.
+  const tuneHeld = !armMode && held(PAD_DPAD_RIGHT);
+  if (tuneHeld !== soundState.tunePad) {
+    soundState.tunePad = tuneHeld;
+    pushSound();
+    if (tuneHeld) log(t('log.tune'));
   }
 
   state.padVector = driveMode && !armMode ? { s: steer, t: throttle } : { t: 0, s: 0 };
@@ -6029,8 +6040,10 @@ const soundState = {
   hornPad: false,
   hornKey: false,
   hornButton: false,
+  tunePad: false,
   warningSent: false,
   hornSent: false,
+  tuneSent: false,
   timer: null,
 };
 
@@ -6045,14 +6058,17 @@ function pushSound(refresh) {
   const quiet = state.passive || state.status !== 'online' || !!state.fault;
   const warning = quiet ? false : (activeDeadman() || isArmModeHeld());
   const horn = quiet ? false : soundHornHeld();
-  const active = warning || horn;
+  const tune = quiet ? false : soundState.tunePad;
+  const active = warning || horn || tune;
   // `refresh` comes from the repeat timer: the rover drops the request 400 ms
   // after the last frame, so a held button has to keep saying so. Every other
   // call only reports a change, which keeps the socket quiet.
-  if (refresh || warning !== soundState.warningSent || horn !== soundState.hornSent) {
-    send({ type: 'sound', warning, horn });
+  if (refresh || warning !== soundState.warningSent || horn !== soundState.hornSent
+    || tune !== soundState.tuneSent) {
+    send({ type: 'sound', warning, horn, tune });
     soundState.warningSent = warning;
     soundState.hornSent = horn;
+    soundState.tuneSent = tune;
   }
   if (active && !soundState.timer) {
     soundState.timer = setInterval(() => pushSound(true), SOUND_REFRESH_MS);
@@ -6309,6 +6325,7 @@ function setupKeyboard() {
     setDeadman('key', false);
     // Losing focus mid-honk must not leave the rover howling.
     soundState.hornKey = false;
+    soundState.tunePad = false;
     pushSound();
   });
 }

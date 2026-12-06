@@ -14,6 +14,24 @@ const uint32_t kHalfDuty = 1UL << (BUZZER_LEDC_BITS - 1);
 // both at half duty and 2 kHz vs 2.8 kHz, the 2 kHz tone was the loud one.
 const uint32_t kQuietDuty = 1UL << (BUZZER_LEDC_BITS - 2);
 
+// "Barka" - the sailing song, played while the D-pad's right key is held. Each
+// pair is (frequency in Hz, duration in ms) and 0 Hz is a rest. The tune is the
+// old habanera every Polish sailing songbook carries; at this length it is one
+// breath of it, repeated until the key goes up. A note that sounds wrong is a
+// one-line fix in this table and nothing else has to change.
+const Buzzer::Note kTune[] = {
+    {523, 300}, {523, 150}, {587, 150}, {659, 300}, {523, 300},
+    {440, 300}, {440, 150}, {494, 150}, {523, 300}, {440, 300},
+    {392, 300}, {392, 150}, {440, 150}, {494, 300}, {392, 300},
+    {349, 300}, {330, 150}, {294, 150}, {262, 600}, {0, 300},
+    {523, 300}, {523, 150}, {587, 150}, {659, 300}, {523, 300},
+    {440, 300}, {440, 150}, {494, 150}, {523, 300}, {440, 300},
+    {392, 300}, {440, 150}, {494, 150}, {523, 300}, {587, 300},
+    {523, 600}, {0, 400},
+};
+
+constexpr uint8_t kTuneNotes = sizeof(kTune) / sizeof(kTune[0]);
+
 }  // namespace
 
 void Buzzer::begin() {
@@ -32,7 +50,7 @@ void Buzzer::begin() {
                   static_cast<unsigned>(BUZZER_LEDC_CHANNEL));
   }
   state_ = State::Silent;
-  warning_ = horn_ = toneOn_ = false;
+  warning_ = horn_ = tune_ = toneOn_ = false;
   toneHz_ = 0;
   phaseMs_ = 0;
   beeps_ = 0;
@@ -48,6 +66,7 @@ const char* Buzzer::stateName(State state) {
   switch (state) {
     case State::WarningBeep: return "warning";
     case State::Strain: return "strain";
+    case State::Tune: return "tune";
     case State::Horn: return "horn";
     default: return "silent";
   }
@@ -90,6 +109,12 @@ void Buzzer::setState(State next, uint32_t nowMs) {
       strainStep_ = 0;
       if (applyTone(BUZZER_STRAIN_HZ_LOW)) gate(true);
       break;
+    case State::Tune:
+      // The song always starts from its first note, so a press is a beginning and
+      // not a resume somewhere in the middle.
+      tuneStep_ = 0;
+      if (kTune[0].hz != 0 && applyTone(kTune[0].hz)) gate(true);
+      break;
     default:
       gate(false);
       break;
@@ -107,6 +132,11 @@ void Buzzer::requestHorn(bool on, uint32_t nowMs) {
   hornSeenMs_ = nowMs;
 }
 
+void Buzzer::requestTune(bool on, uint32_t nowMs) {
+  tune_ = on;
+  tuneSeenMs_ = nowMs;
+}
+
 void Buzzer::requestStrain(bool on, uint32_t nowMs) {
   if (on == strain_) return;
   strain_ = on;
@@ -114,9 +144,10 @@ void Buzzer::requestStrain(bool on, uint32_t nowMs) {
 }
 
 void Buzzer::silence(const char* reason) {
-  const bool wasLoud = toneOn_ || warning_ || horn_ || strain_;
+  const bool wasLoud = toneOn_ || warning_ || horn_ || tune_ || strain_;
   warning_ = false;
   horn_ = false;
+  tune_ = false;
   strain_ = false;
   state_ = State::Silent;
   gate(false);
@@ -134,10 +165,31 @@ void Buzzer::loop(uint32_t nowMs) {
     horn_ = false;
     Serial.println("[buzzer] horn expired");
   }
+  if (tune_ && nowMs - tuneSeenMs_ > BUZZER_COMMAND_TIMEOUT_MS) {
+    tune_ = false;
+    Serial.println("[buzzer] tune stopped: the request stopped arriving");
+  }
 
   const State wanted = horn_ ? State::Horn
-      : (strain_ ? State::Strain : (warning_ ? State::WarningBeep : State::Silent));
+      : (strain_ ? State::Strain
+                 : (tune_ ? State::Tune : (warning_ ? State::WarningBeep : State::Silent)));
   if (wanted != state_) setState(wanted, nowMs);
+
+  if (state_ == State::Tune) {
+    // One note at a time, each one a timestamp: the melody loops for as long as the
+    // key is held, and nothing here waits for a note to finish.
+    if (nowMs - phaseMs_ >= kTune[tuneStep_].ms) {
+      tuneStep_ = static_cast<uint8_t>((tuneStep_ + 1) % kTuneNotes);
+      phaseMs_ = nowMs;
+      const uint16_t hz = kTune[tuneStep_].hz;
+      if (hz == 0) {
+        gate(false);
+      } else if (applyTone(hz)) {
+        gate(true);
+      }
+    }
+    return;
+  }
 
   if (state_ == State::Strain) {
     // The sequence is a shape and not a metronome: two short notes, a longer third,
@@ -182,6 +234,7 @@ void Buzzer::fillJson(JsonObject out, uint32_t nowMs) const {
   out["sounding"] = toneOn_;
   out["warning"] = warning_;
   out["horn"] = horn_;
+  out["tune"] = tune_;
   out["strain"] = strain_;
   out["hz"] = toneHz_;
   out["beeps"] = beeps_;

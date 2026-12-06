@@ -652,7 +652,7 @@ Client to core:
 | `servo` | `id` (0–5), `value` (0–1) | servo target; the joint walks to it at `servo.slewPerSec`, refused while a fault is latched |
 | `servo_cfg` | `slew` (0.2–20 /s), and optionally `id` (0–5) with `minUs`/`maxUs` | ramp rate for every joint, or one channel's pulse window; the ack carries what is in force |
 | `light` | `id` (`front`/`rear`/`beacon`), `on` | light state, stored only for now |
-| `sound` | `warning`, `horn` | hold-to-sound request for the buzzer; the panel repeats it five times a second while a button is down, and anything not refreshed within 400 ms stops |
+| `sound` | `warning`, `horn`, `tune` | hold-to-sound request for the buzzer; the panel repeats it five times a second while a button is down, and anything not refreshed within 400 ms stops. `tune` plays „Barka" (the D-pad's right key) |
 | `test_arm` | `armed`, `max` (0.05–0.60) | arm/disarm the bench diagnostic; disarms normal driving |
 | `test_drive` | `left`, `right` (-1…1) | hold-to-run setpoint, scaled by the test ceiling; the 300 ms watchdog applies |
 | `power` | `section` (`drive`/`arm`/`navcam`/`all`), `what` (`peak`/`energy`/`alarm`/`all`) | reset a peak, the energy counters or a latched overload |
@@ -1665,17 +1665,20 @@ Telemetry block:
 
 ```json
 "buzzer": {
-  "state": "warning", "sounding": true, "warning": true, "horn": false,
-  "hz": 2000, "beeps": 37, "attached": true,
-  "warningHz": 2000, "hornHz": 2800, "onMs": 150, "offMs": 350, "ageMs": 88
+  "state": "tune", "sounding": true, "warning": false, "horn": false,
+  "tune": true, "strain": false,
+  "hz": 523, "beeps": 37, "attached": true,
+  "warningHz": 2800, "hornHz": 2000, "onMs": 250, "offMs": 750, "ageMs": 88
 }
 ```
 
-`state` is `silent`, `warning` or `horn`; `sounding` says whether the gate is
-open at that instant, so a warning reads as a square wave of true/false;
-`attached` is false when LEDC refused the channel, in which case the rest of the
-firmware carries on as if the buzzer were absent. `beeps` counts completed beeps
-since boot and is what makes a stuck pattern visible at a glance.
+`state` is `silent`, `warning`, `tune`, `strain` or `horn`; `sounding` says
+whether the gate is open at that instant, so a warning reads as a square wave of
+true/false and the melody as its own rhythm of notes and rests; `hz` is the note
+being played while the tune runs. `attached` is false when LEDC refused the
+channel, in which case the rest of the firmware carries on as if the buzzer were
+absent. `beeps` counts completed beeps since boot and is what makes a stuck
+pattern visible at a glance.
 
 ## Current limitations
 
