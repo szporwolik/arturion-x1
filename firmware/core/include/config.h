@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.52"
+#define FW_VERSION "0.4.53"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -478,7 +478,9 @@
 // the beep. Operator, 2026-12-06: "jak serwa nieaktywne ale soft dziala, mig raz
 // na 5 sekund, a jak serwa LB lub RB aktywne to w syncu z sygnalem dzwiekowym".
 #define BEACON_IDLE_PERIOD_MS 5000
-#define BEACON_IDLE_ON_MS 80
+// 200 ms, not 80: a flash short enough to miss is not a heartbeat, and this one has
+// to be caught by a glance across the yard, not by watching for it.
+#define BEACON_IDLE_ON_MS 200
 // A Darlington input is on when the line is high, which is what the ULN2803A wants.
 // If a lamp ever ends up wired the other way round (lit when the channel is low),
 // this one number flips the meaning instead of the wiring.
