@@ -441,7 +441,12 @@ no pad it *is* the steering control (drag it with a mouse or a finger — pressi
 it is the deadman, letting go stops the rover), and with a pad attached the same
 dot becomes a read-out of the pad, blue and following the stick even while the
 rover stands still waiting for LB. A pad always outranks the picture, so the two
-can never fight over one set of wheels. The camera card also takes snapshots and
+can never fight over one set of wheels. Outside the arm mode the D-pad carries the
+things a hand reaches for without looking: its left key switches the headlights and
+its top and bottom keys step the display zoom one click per press (1x → 2x → 4x and
+back, no wrap-around), while a click of the right stick puts the camera back in the
+middle. Under RB the horizontal pair turns the arm base as it always did, so the
+zoom stands aside there. The camera card also takes snapshots and
 plays the module's audio stream, and holds a small picture column next to the
 frame: five presets (auto, night, dark,
 sun, manual), four sliders, seven colour-filter chips, two more chips that toggle the

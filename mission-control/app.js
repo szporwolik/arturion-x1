@@ -56,7 +56,7 @@ const GRIPPER_RATE = 0.9;     // units per second for the gripper
 const SERVO_SEND_MS = 60;
 const SERVO_EPSILON = 0.004;
 
-const MAPPING_VERSION = 4;
+const MAPPING_VERSION = 5;
 
 const DEFAULT_MAPPING = {
   version: MAPPING_VERSION,
@@ -69,10 +69,11 @@ const DEFAULT_MAPPING = {
   axes: { steer: 0, throttle: 1, pan: 2, tilt: 3 },
   invert: { steer: false, throttle: true, pan: false, tilt: true },
   // Y is the emergency stop and B clears it: both under the right thumb, no
-  // mode switch, no shoulder button. Lights moved to the D-pad (up), the horn to
-  // X, and the beacon took over A, which the lights freed; every one of them can
-  // be rebound in the settings like the rest.
-  buttons: { deadman: 4, stop: 3, armMode: 5, lights: 12, beacon: 0, clear: 1, horn: 2 },
+  // mode switch, no shoulder button. The headlights sit on the D-pad's left key
+  // (the top and bottom keys step the display zoom, the horizontal pair is the
+  // base while the arm is held), the horn is X and the beacon is A; every one of
+  // them can be rebound in the settings like the rest.
+  buttons: { deadman: 4, stop: 3, armMode: 5, lights: 14, beacon: 0, clear: 1, horn: 2 },
 };
 
 // v1 shipped B = beacon, Y = clear fault and Start = STOP.
@@ -226,12 +227,22 @@ function loadMappingFrom(raw) {
   // An older profile cannot be trusted to mean the same thing, so it is replaced
   // whole rather than merged - a stale axis is exactly what made the right stick
   // look like two elbows.
-  if (raw.version !== MAPPING_VERSION) {
+  //
+  // v5 moved the headlights from the D-pad's top key to its left one, because the
+  // top and bottom keys now step the display zoom. A v4 profile is merged like a
+  // current one, so a pad that was tuned by hand keeps its tuning; only a lights
+  // binding that still sits on the old default is moved.
+  const version = raw.version === 4 ? MAPPING_VERSION : raw.version;
+  if (version !== MAPPING_VERSION) {
     mappingMigrated = true;
     return JSON.parse(JSON.stringify(DEFAULT_MAPPING));
   }
 
   let buttons = { ...DEFAULT_MAPPING.buttons, ...(raw.buttons || {}) };
+  if (raw.version === 4 && buttons.lights === 12) {
+    buttons.lights = 14;
+    mappingMigrated = true;
+  }
   // A stored mapping that still carries a factory set is upgraded to the current
   // one; a hand-tuned mapping keeps whatever the operator chose.
   if (!raw.version && isLegacyDefaultButtons(raw.buttons, LEGACY_DEFAULT_BUTTONS)) {
@@ -416,6 +427,29 @@ function nearestZoom(value) {
 
 function displayZoom() {
   return nearestZoom(Number(state.camView.zoom) || 1);
+}
+
+// One place that changes the display zoom, so a pad press and a chip click can
+// never drift apart: the value is snapped to a step, drawn and stored. Nothing is
+// sent to the camera - the zoom is the panel's own crop of the frame it has.
+function setZoom(step) {
+  const value = nearestZoom(step);
+  if (value === displayZoom()) return false;
+  state.camView.zoom = value;
+  renderCamView();
+  store.set('cam.view', state.camView);
+  pushConfig();
+  log(t('log.camZoom', { zoom: value }));
+  return true;
+}
+
+// The D-pad steps through ZOOM_STEPS in the order the chips are drawn, and stops
+// at both ends instead of wrapping: a press that does nothing is better than a
+// picture that jumps from 4x to 1x under a child's thumb.
+function stepZoom(direction) {
+  const current = ZOOM_STEPS.indexOf(displayZoom());
+  const next = clamp(current + direction, 0, ZOOM_STEPS.length - 1);
+  return setZoom(ZOOM_STEPS[next]);
 }
 
 // The centre window of a w×h picture for the current display zoom.
@@ -2321,12 +2355,21 @@ function triggers(pad) {
   return { lt: clamp(lt, 0, 1), rt: clamp(rt, 0, 1) };
 }
 
+// The D-pad and the stick clicks as the standard mapping numbers them: 12-15 are
+// up/down/left/right and 11 is a press of the right stick. Named once, because the
+// zoom steps, the zoom-in/out pair and the camera centre all live on them.
+const PAD_DPAD_UP = 12;
+const PAD_DPAD_DOWN = 13;
+const PAD_DPAD_LEFT = 14;
+const PAD_DPAD_RIGHT = 15;
+const PAD_R3 = 11;
+
 function dpad(pad) {
   return {
-    up: buttonValue(pad, 12) > 0.5,
-    down: buttonValue(pad, 13) > 0.5,
-    left: buttonValue(pad, 14) > 0.5,
-    right: buttonValue(pad, 15) > 0.5,
+    up: buttonValue(pad, PAD_DPAD_UP) > 0.5,
+    down: buttonValue(pad, PAD_DPAD_DOWN) > 0.5,
+    left: buttonValue(pad, PAD_DPAD_LEFT) > 0.5,
+    right: buttonValue(pad, PAD_DPAD_RIGHT) > 0.5,
   };
 }
 
@@ -2395,6 +2438,18 @@ function pollPad() {
   if (presses.includes(bound.clear)) clearFault();
   if (presses.includes(bound.lights)) toggleLight('front');
   if (presses.includes(bound.beacon)) toggleLight('beacon');
+
+  // The D-pad's vertical pair steps the display zoom one click per press (edge,
+  // not level, so holding the key does not walk the whole ladder). Its horizontal
+  // pair belongs to the base while the arm is held, so the zoom stays out of the
+  // way there rather than fighting the joint.
+  if (!armMode) {
+    if (presses.includes(PAD_DPAD_UP)) stepZoom(1);
+    if (presses.includes(PAD_DPAD_DOWN)) stepZoom(-1);
+  }
+  // Clicking the right stick while the camera is in hand puts pan and tilt back in
+  // the middle - the one pose anybody can find again without reading the sliders.
+  if (presses.includes(PAD_R3) && driveMode && !armMode) centreCamera();
 
   // The horn is hold-to-sound, so it is read as a level, not an edge.
   const hornHeld = held(bound.horn);
@@ -2479,6 +2534,14 @@ function adjustServo(id, delta) {
   if (!Number.isFinite(delta) || delta === 0) return;
   if (armHoldActive && id < ARM_SERVO_COUNT) armTouched[id] = true;
   setServo(id, clamp(state.servos[id] + delta, 0, 1));
+}
+
+// Both camera joints back to the middle. Used by the right stick's click, which
+// is the quickest way back to a picture of straight ahead after panning around.
+function centreCamera() {
+  setServo(SERVO_PAN, 0.5);
+  setServo(SERVO_TILT, 0.5);
+  log(t('log.camCentre'));
 }
 
 function setServo(id, value, { fromSlider = false } = {}) {
@@ -5825,11 +5888,7 @@ function setupCamView() {
       if (!chip || chip.disabled) return;
       // A display zoom: the panel crops the frame it already has, so there is
       // nothing to send the camera and the picture changes on the next frame.
-      state.camView.zoom = Number(chip.dataset.zoom);
-      renderCamView();
-      store.set('cam.view', state.camView);
-      pushConfig();
-      log(t('log.camZoom', { zoom: chip.dataset.zoom }));
+      setZoom(chip.dataset.zoom);
     });
   }
 

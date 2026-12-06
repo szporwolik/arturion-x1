@@ -152,6 +152,7 @@ const I18N = {
   'log.camSizeBack': 'łącze wróciło — obraz z powrotem: {size}',
   'camview.sizeAuto': 'Panel sam obniżył rozmiar obrazu, bo łącze nie nadążało. Kliknij rozmiar, żeby wybrać ręcznie.',
   'log.camZoom': 'powiększenie {zoom}×',
+  'log.camCentre': 'kamera na środek',
 
   'audio.title': 'Dźwięk',
   'audio.gain': 'Wzmocnienie',
@@ -429,7 +430,7 @@ const I18N = {
     'help.deadman': 'Jazda z pada wymaga trzymania LB, z klawiatury — Shift. Puszczenie LB albo Shift natychmiast zatrzymuje napęd. Klawiatura: strzałki lub WASD jadą, Q i E obracają kamerę, L to światła, B (albo C) kasuje błąd, Y (albo Spacja) to STOP.',
     'help.stop': 'STOP (Y na padzie, Y albo Spacja na klawiaturze) zatrzaskuje błąd; trzeba go skasować (B na padzie, B albo C na klawiaturze), żeby znów uzbroić napęd.',
     'help.watchdog': 'Jeśli panel przestanie wysyłać komendy na 0,3 s, łazik zatrzyma się sam.',
-    'help.padscheme': 'Bez LB i RB gałki nic nie robią. LB: lewa gałka jedzie, prawa obraca kamerę. RB: oba analogi sterują ramieniem — lewa X baza, lewa Y bark, prawa X łokieć, prawa Y chwytak; D-pad też obraca bazę, a LT/RT ruszają chwytakiem. Przyciski (A światła, X kogut, B kasowanie błędu, Y STOP) działają zawsze.',
+    'help.padscheme': 'Bez LB i RB gałki nic nie robią. LB: lewa gałka jedzie, prawa obraca kamerę; kliknięcie prawego analoga stawia ją na środku. RB: oba analogi sterują ramieniem — lewa X baza, lewa Y bark, prawa X łokieć, prawa Y chwytak; D-pad też obraca bazę, a LT/RT ruszają chwytakiem. D-pad poza trybem ramienia: lewo — reflektory, góra/dół — zoom obrazu. Przyciski (A kogut, X klakson, B kasowanie błędu, Y STOP) działają zawsze.',
     'help.link': 'ŁĄCZE mówi, czy panel gada z łazikiem. SYGNAŁ pokazuje, jak mocno łazik słyszy Wi-Fi: liczby są ujemne i podane w dBm, więc im bliżej zera, tym lepiej. PAD: czy panel widzi pada.',
     'help.config': 'Ustawienia pada, adres kamery i język zapisują się w łaziku, więc nowe urządzenie dostaje je automatycznie.',
 
@@ -585,6 +586,7 @@ const I18N = {
   'log.camSizeBack': 'link recovered — picture back to: {size}',
   'camview.sizeAuto': 'The panel lowered the picture size because the link could not keep up. Click a size to choose by hand.',
   'log.camZoom': 'zoom {zoom}×',
+  'log.camCentre': 'camera back to centre',
 
   'audio.title': 'Sound',
   'audio.gain': 'Gain',
@@ -862,7 +864,7 @@ const I18N = {
     'help.deadman': 'Driving from the gamepad requires holding LB, from the keyboard — Shift. Releasing LB or Shift stops the drive immediately. Keyboard: arrows or WASD drive, Q and E turn the camera, L toggles the lights, B (or C) clears the fault, Y (or Space) is STOP.',
     'help.stop': 'STOP (Y on the gamepad, Y or Space on the keyboard) latches a fault; clear it (B on the gamepad, B or C on the keyboard) before arming again.',
     'help.watchdog': 'If commands stop arriving for 0.3 s the rover stops on its own.',
-    'help.padscheme': 'Without LB and RB the sticks do nothing. LB: the left stick drives, the right stick moves the camera. RB: both sticks move the arm — left X base, left Y shoulder, right X elbow, right Y gripper; the D-pad turns the base too, and LT/RT move the gripper. Buttons (A lights, X beacon, B clear fault, Y STOP) always work.',
+    'help.padscheme': 'Without LB and RB the sticks do nothing. LB: the left stick drives, the right stick moves the camera, and clicking the right stick puts it back in the middle. RB: both sticks move the arm — left X base, left Y shoulder, right X elbow, right Y gripper; the D-pad turns the base too, and LT/RT move the gripper. The D-pad outside the arm mode: left — headlights, up/down — picture zoom. Buttons (A beacon, X horn, B clear fault, Y STOP) always work.',
     'help.link': 'LINK tells you whether the panel talks to the rover. SIGNAL shows how well the rover hears Wi-Fi: the numbers are negative and given in dBm, so the closer to zero the better. PAD shows whether the panel sees a gamepad.',
     'help.config': 'Gamepad settings, the camera address and the language are stored on the rover, so a new device picks them up automatically.',
 
