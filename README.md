@@ -757,7 +757,7 @@ servos ramp and hold exactly like the arm's.
 
 The whole machine stands on a **plywood chassis 400 × 300 × 6 mm (30 × 40 cm)**,
 the blank the rover is built on. The mast is not modelled yet:
-[`mechanical/openscad/navcam-01-assembply.scad`](mechanical/openscad/navcam-01-assembply.scad)
+[`mechanical/openscad/navcam-01-assembly.scad`](mechanical/openscad/navcam-01-assembly.scad)
 holds what is known (the enclosure, the deck, the place on it) and lists what still
 has to be measured (mast height, tube diameter, where the base plate sits).
 
