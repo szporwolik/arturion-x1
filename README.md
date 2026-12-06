@@ -101,7 +101,7 @@ proven on real hardware:
 | Bumpers | 3 × lever microswitch | no | no — telemetry sends `null` | no |
 | Buzzer | KY-006 passive buzzer | yes — D4/GPIO4, middle pin unconnected | yes — LEDC channel 8, warning pattern, horn, tunes | yes — tunes and motifs recorded through the camera's microphone |
 | Power | 5 V power bank, nominal 10,000 mAh | yes | — | partly — 5 V rail measured by the INA219s |
-| Chassis | 400 × 300 × 6 mm plywood | yes — four wheels, printed hubs | — | yes — drives on a smooth floor |
+| Chassis | 400 × 300 × 6 mm plywood | yes — four plywood wheels | — | yes — drives on a smooth floor |
 
 ### Power distribution
 
@@ -960,7 +960,9 @@ Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/na
 - [x] Build and calibrate the robotic arm and the camera pan/tilt.
 - [x] Four driving lamps and the beacon, with a per-lamp wiring check and a register watchdog.
 - [x] Build four-wheel rolling chassis and validate steering on a smooth floor.
-- [x] Single wheel, hub, shaft and reduction: hubs printed, wheels rolling.
+- [ ] Fit the drive model's printed axle: the rover rolls on its wheels today, but
+  `drive-assembly.scad`'s hub, shaft, 6002 bearings and 4:1 gear pair have not been
+  printed and fitted yet - the wheels use the earlier, simpler mounting.
 - [x] Integrate camera and measure video latency and control responsiveness.
 - [ ] Verify the sonar against a ruler (the reading is a gauge; there is nothing to calibrate in the drive).
 - [ ] Verify motor stall current, power-bank behaviour and actual component masses.
