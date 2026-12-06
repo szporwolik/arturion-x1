@@ -38,6 +38,8 @@ const I18N = {
     'buzzer.state.warning': 'sygnał LB/RB',
     'buzzer.state.horn': 'klakson',
     'buzzer.state.tune': 'Wlazł kotek',
+    'buzzer.state.yes': 'Yes!',
+    'buzzer.state.no': 'No!',
     'log.tune': 'Wlazł kotek na płotek — trzymaj D-pad w prawo, żeby grało',
 
     'power.title': 'Zasilanie',
@@ -474,6 +476,8 @@ const I18N = {
     'buzzer.state.warning': 'LB/RB warning',
     'buzzer.state.horn': 'horn',
     'buzzer.state.tune': 'Wlazł kotek',
+    'buzzer.state.yes': 'Yes!',
+    'buzzer.state.no': 'No!',
     'log.tune': 'Wlazł kotek na płotek — hold the D-pad right to play it',
 
     'power.title': 'Power',

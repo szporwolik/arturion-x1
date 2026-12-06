@@ -584,23 +584,25 @@ second LEDC speed group, whose timer is not the one running the 20 kHz motor PWM
 Changing the buzzer's pitch therefore cannot retune the motor drive, and the
 reverse is true as well.
 
-Four sounds, in this priority:
+Five sounds, in this priority:
 
 | State | When | Sound |
 |---|---|---|
 | `silent` | default, after boot, after STOP, after a lost panel | nothing |
 | `warning` | LB or RB is held — the engines are live | 2.8 kHz, 250 ms on, 750 ms off, repeating |
-| `tune` | the D-pad's **right** key is held | „Wlazł kotek na płotek", note by note |
+| `tune` | the D-pad's **right** key is held, no shoulder down | „Wlazł kotek na płotek", note by note |
+| `yes` / `no` | that same key with **LB** / with **RB** down | two notes, up for yes, down for no |
 | `strain` | the arm's own current says it is fighting something | 1.2 / 1.6 / 2 kHz, 90 ms each, 900 ms of quiet |
 | `horn` | the horn is held (panel chip, `H`, or the pad button bound to it) | steady 2 kHz |
 
 The horn wins outright, even mid-beep, and hands back to the pattern that was
 standing when it is released — the rover rebuilds its state from the frames it
 receives, so two sounds never overlap and nothing has to be remembered. The two
-alarms (horn, strain) outrank the tune, and the tune outranks the warning beep,
-so a song can never drown out a warning that matters. All the pitches and timings
-live in `config.h` (`BUZZER_WARNING_HZ`, `BUZZER_WARNING_ON_MS`,
-`BUZZER_WARNING_OFF_MS`, `BUZZER_HORN_HZ`, `BUZZER_STRAIN_*`).
+alarms (horn, strain) outrank „yes"/„no", those outrank the tune, and the tune
+outranks the warning beep, so a song can never drown out a warning that matters.
+All the pitches and timings live in `config.h` (`BUZZER_WARNING_HZ`,
+`BUZZER_WARNING_ON_MS`, `BUZZER_WARNING_OFF_MS`, `BUZZER_HORN_HZ`,
+`BUZZER_STRAIN_*`).
 
 The melody is the one exception to "the buzzer only makes signals": holding the
 D-pad's right key plays „Wlazł kotek na płotek", and letting go stops it mid-note.
@@ -612,6 +614,14 @@ a rest, written an octave above the printed melody because the buzzer is quiet a
 the bottom of its range — so a note that sounds wrong is a one-line fix and
 nothing else changes. It plays from the beginning on every press and loops while
 the key is held; the tempo is whatever the table says.
+
+The same key talks while the engines are live: with **LB** down it says „Yes!"
+(659 → 988 Hz) and with **RB** down „No!" (523 → 349 Hz). Those are one-shot
+shapes with no request to refresh — a two-note motif is over in a third of a
+second, so nothing has to be timed out. The D-pad no longer turns the arm base:
+with no shoulder down its keys are the headlights, the zoom and the song, and the
+turret answers the horizontal of both sticks, which is where the thumb already is
+when the arm is in hand.
 
 Every sound is **hold-to-sound**. The panel repeats the `sound` frame five times
 a second while something is held, and the rover drops the request 400 ms after

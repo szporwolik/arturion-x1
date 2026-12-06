@@ -33,6 +33,18 @@ const Buzzer::Note kTune[] = {
 
 constexpr uint8_t kTuneNotes = sizeof(kTune) / sizeof(kTune[0]);
 
+// "Yes!" - two notes up, the shape a nod has. "No!" - the same interval the other
+// way, and lower, so the two cannot be confused with each other or with the horn.
+const Buzzer::Note kYes[] = {
+    {659, 110}, {988, 190},
+};
+const Buzzer::Note kNo[] = {
+    {523, 130}, {349, 260},
+};
+
+constexpr uint8_t kYesNotes = sizeof(kYes) / sizeof(kYes[0]);
+constexpr uint8_t kNoNotes = sizeof(kNo) / sizeof(kNo[0]);
+
 }  // namespace
 
 void Buzzer::begin() {
@@ -68,9 +80,21 @@ const char* Buzzer::stateName(State state) {
     case State::WarningBeep: return "warning";
     case State::Strain: return "strain";
     case State::Tune: return "tune";
+    case State::Yes: return "yes";
+    case State::No: return "no";
     case State::Horn: return "horn";
     default: return "silent";
   }
+}
+
+Buzzer::State Buzzer::wantedState() const {
+  if (horn_) return State::Horn;
+  if (strain_) return State::Strain;
+  if (say_ == 1) return State::Yes;
+  if (say_ == 2) return State::No;
+  if (tune_) return State::Tune;
+  if (warning_) return State::WarningBeep;
+  return State::Silent;
 }
 
 bool Buzzer::applyTone(uint16_t hz) {
@@ -116,6 +140,14 @@ void Buzzer::setState(State next, uint32_t nowMs) {
       tuneStep_ = 0;
       if (kTune[0].hz != 0 && applyTone(kTune[0].hz)) gate(true);
       break;
+    case State::Yes:
+    case State::No: {
+      const bool yes = next == State::Yes;
+      sayStep_ = 0;
+      const Note& first = yes ? kYes[0] : kNo[0];
+      if (first.hz != 0 && applyTone(first.hz)) gate(true);
+      break;
+    }
     default:
       gate(false);
       break;
@@ -138,6 +170,12 @@ void Buzzer::requestTune(bool on, uint32_t nowMs) {
   tuneSeenMs_ = nowMs;
 }
 
+void Buzzer::requestSay(bool yes) {
+  // One shot: the motif clears itself when its last note ends, so there is nothing
+  // to time out and a lost panel cannot leave a "Yes!" hanging.
+  say_ = yes ? 1 : 2;
+}
+
 void Buzzer::requestStrain(bool on, uint32_t nowMs) {
   if (on == strain_) return;
   strain_ = on;
@@ -145,11 +183,12 @@ void Buzzer::requestStrain(bool on, uint32_t nowMs) {
 }
 
 void Buzzer::silence(const char* reason) {
-  const bool wasLoud = toneOn_ || warning_ || horn_ || tune_ || strain_;
+  const bool wasLoud = toneOn_ || warning_ || horn_ || tune_ || strain_ || say_ != 0;
   warning_ = false;
   horn_ = false;
   tune_ = false;
   strain_ = false;
+  say_ = 0;
   state_ = State::Silent;
   gate(false);
   if (wasLoud && reason) Serial.printf("[buzzer] silent: %s\n", reason);
@@ -171,10 +210,31 @@ void Buzzer::loop(uint32_t nowMs) {
     Serial.println("[buzzer] tune stopped: the request stopped arriving");
   }
 
-  const State wanted = horn_ ? State::Horn
-      : (strain_ ? State::Strain
-                 : (tune_ ? State::Tune : (warning_ ? State::WarningBeep : State::Silent)));
+  const State wanted = wantedState();
   if (wanted != state_) setState(wanted, nowMs);
+
+  if (state_ == State::Yes || state_ == State::No) {
+    // An interjection is a shape and not a pattern: it ends on its last note and the
+    // state falls back to whatever was standing underneath it.
+    const bool yes = state_ == State::Yes;
+    const Note* table = yes ? kYes : kNo;
+    const uint8_t count = yes ? kYesNotes : kNoNotes;
+    if (nowMs - phaseMs_ >= table[sayStep_].ms) {
+      if (static_cast<uint8_t>(sayStep_ + 1) >= count) {
+        say_ = 0;
+        setState(wantedState(), nowMs);
+        return;
+      }
+      sayStep_ = static_cast<uint8_t>(sayStep_ + 1);
+      phaseMs_ = nowMs;
+      if (table[sayStep_].hz == 0) {
+        gate(false);
+      } else if (applyTone(table[sayStep_].hz)) {
+        gate(true);
+      }
+    }
+    return;
+  }
 
   if (state_ == State::Tune) {
     // One note at a time, each one a timestamp: the melody loops for as long as the
@@ -236,6 +296,7 @@ void Buzzer::fillJson(JsonObject out, uint32_t nowMs) const {
   out["warning"] = warning_;
   out["horn"] = horn_;
   out["tune"] = tune_;
+  out["say"] = say_ == 1 ? "yes" : (say_ == 2 ? "no" : "");
   out["strain"] = strain_;
   out["hz"] = toneHz_;
   out["beeps"] = beeps_;

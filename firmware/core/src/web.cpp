@@ -963,6 +963,14 @@ void WebController::handleSoundCommand(uint8_t client, JsonVariantConst doc) {
   buzzer_.requestWarning(doc["warning"] | false, millis());
   buzzer_.requestHorn(doc["horn"] | false, millis());
   buzzer_.requestTune(doc["tune"] | false, millis());
+  // A yes/no is a one-shot interjection, so an absent field means "nothing to say"
+  // rather than "stop saying it".
+  const JsonVariantConst say = doc["say"];
+  if (say.is<const char*>()) {
+    const char* word = say.as<const char*>();
+    if (strcmp(word, "yes") == 0) buzzer_.requestSay(true);
+    else if (strcmp(word, "no") == 0) buzzer_.requestSay(false);
+  }
 }
 
 void WebController::handleCommand(uint8_t client, const char* type,

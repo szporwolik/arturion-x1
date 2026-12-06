@@ -2357,21 +2357,12 @@ function triggers(pad) {
 
 // The D-pad and the stick clicks as the standard mapping numbers them: 12-15 are
 // up/down/left/right and 11 is a press of the right stick. Named once, because the
-// zoom steps, the zoom-in/out pair and the camera centre all live on them.
+// zoom steps, the zoom-in/out pair, the tune and the camera centre all live on them.
 const PAD_DPAD_UP = 12;
 const PAD_DPAD_DOWN = 13;
 const PAD_DPAD_LEFT = 14;
 const PAD_DPAD_RIGHT = 15;
 const PAD_R3 = 11;
-
-function dpad(pad) {
-  return {
-    up: buttonValue(pad, PAD_DPAD_UP) > 0.5,
-    down: buttonValue(pad, PAD_DPAD_DOWN) > 0.5,
-    left: buttonValue(pad, PAD_DPAD_LEFT) > 0.5,
-    right: buttonValue(pad, PAD_DPAD_RIGHT) > 0.5,
-  };
-}
 
 function pollPad() {
   const pads = listPads();
@@ -2459,11 +2450,17 @@ function pollPad() {
     pushSound();
   }
 
-  // The D-pad's right key plays "Wlazł kotek na płotek" for as long as it is held,
-  // and the silence that follows a release is the rover's own 400 ms timeout doing
-  // its job. Under RB that key turns the arm base instead, so the music stands aside
-  // there.
-  const tuneHeld = !armMode && held(PAD_DPAD_RIGHT);
+  // The D-pad's right key does one of three things, and which one depends on the
+  // shoulder that is down: with nothing held it plays "Wlazł kotek na płotek" for as
+  // long as it is held, with LB down it says "Yes!", with RB down it says "No!".
+  // Nothing is lost by that: the base turns on the sticks, which is where the thumb
+  // already is when the arm is in hand.
+  const dpadRight = presses.includes(PAD_DPAD_RIGHT);
+  if (dpadRight && state.status === 'online' && !state.passive && !state.fault) {
+    if (armMode) sendSay('no');
+    else if (driveMode) sendSay('yes');
+  }
+  const tuneHeld = !armMode && !driveMode && held(PAD_DPAD_RIGHT);
   if (tuneHeld !== soundState.tunePad) {
     soundState.tunePad = tuneHeld;
     pushSound();
@@ -2519,9 +2516,10 @@ function pollPad() {
     // minus below is the stick's own up/down flip, applied to the right stick as it is
     // to the left one above.
     if (Math.abs(ry) > 0) adjustServo(SERVO_SHOULDER, -ry * JOINT_RATE * dt);
-    const d = dpad(pad);
-    if (d.left) adjustServo(SERVO_BASE, -BASE_RATE * dt);
-    if (d.right) adjustServo(SERVO_BASE, BASE_RATE * dt);
+    // The D-pad is not a second base any more: with no shoulder held its left key is
+    // the headlights, up/down the zoom and right the song, and with RB down its right
+    // key says "No!" - the owner's own arrangement, 2026-12-06. The turret keeps the
+    // horizontal of both sticks.
     // Gripper on the triggers, and only on the triggers: RT closes, LT opens. Both
     // together cancel rather than fight - a jaw told to close and open in the same
     // frame is a way to sit on the mechanism's stop at half voltage. 0.05 is the
@@ -6050,6 +6048,21 @@ const soundState = {
 
 function soundHornHeld() {
   return soundState.hornPad || soundState.hornKey || soundState.hornButton;
+}
+
+// A one-shot interjection: "Yes!" with LB down, "No!" with RB down. The rover plays
+// a short shape and clears it by itself, so nothing has to be refreshed five times a
+// second like the horn. The current warning/horn/tune state rides along, because the
+// rover reads every field of the frame it is given.
+function sendSay(kind) {
+  if (state.passive || state.status !== 'online' || state.fault) return;
+  send({
+    type: 'sound',
+    warning: activeDeadman() || isArmModeHeld(),
+    horn: soundHornHeld(),
+    tune: soundState.tunePad,
+    say: kind,
+  });
 }
 
 function pushSound(refresh) {
