@@ -19,9 +19,9 @@
 //   TUNE         - "Wlazł kotek na płotek", note by note, while the D-pad's right
 //                  key is held: the one sound on this rover that is not a signal
 //                  but a song.
-//   YES / NO     - two-note interjections, played once and then gone: "Yes!" while
-//                  LB and the D-pad's right key are down, "No!" while RB and that
-//                  key are down.
+//   YES / NO     - two interjections, played once and then gone: a bright rising
+//                  arpeggio on any D-pad key while LB is held, a drooping chromatic
+//                  descent on any D-pad key while RB is held.
 //   HORN         - a steady 2 kHz at half duty, which wins over both patterns; when
 //                  it is released the pattern that stands resumes where it left off
 //
@@ -37,7 +37,7 @@
 // its timer is not the one driving the motors.
 class Buzzer {
  public:
-  enum class State : uint8_t { Silent, WarningBeep, Strain, Tune, Yes, No, Horn };
+  enum class State : uint8_t { Silent, WarningBeep, Strain, Tune, Happy, Sad, Horn };
 
   // One melody step: a pitch and how long it lasts. 0 Hz is a rest.
   struct Note {
@@ -53,8 +53,8 @@ class Buzzer {
   void requestWarning(bool on, uint32_t nowMs);
   void requestHorn(bool on, uint32_t nowMs);
   void requestTune(bool on, uint32_t nowMs);
-  // A yes/no interjection: one shot, no timeout, over as soon as its notes are.
-  void requestSay(bool yes);
+  // An interjection: one shot, no timeout, over as soon as its notes are.
+  void requestSay(bool happy);
   // Not a request: the rover's own measurement of its arm. It has no timeout,
   // because the current that raised it is also what drops it.
   void requestStrain(bool on, uint32_t nowMs);
@@ -86,7 +86,7 @@ class Buzzer {
   bool horn_ = false;
   bool tune_ = false;
   bool strain_ = false;
-  // 0 = nothing, 1 = "Yes!", 2 = "No!". A pending interjection outranks the tune but
+  // 0 = nothing, 1 = happy, 2 = sad. A pending interjection outranks the tune but
   // not the two alarms.
   uint8_t say_ = 0;
   bool toneOn_ = false;

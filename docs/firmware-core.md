@@ -652,7 +652,7 @@ Client to core:
 | `servo` | `id` (0–5), `value` (0–1) | servo target; the joint walks to it at `servo.slewPerSec`, refused while a fault is latched |
 | `servo_cfg` | `slew` (0.2–20 /s), and optionally `id` (0–5) with `minUs`/`maxUs` | ramp rate for every joint, or one channel's pulse window; the ack carries what is in force |
 | `light` | `id` (`front`/`rear`/`beacon`), `on` | light state, stored only for now |
-| `sound` | `warning`, `horn`, `tune`, `say` (`yes`/`no`) | hold-to-sound request for the buzzer; the panel repeats it five times a second while a button is down, and anything not refreshed within 400 ms stops. `tune` plays „Wlazł kotek na płotek" (the D-pad's right key, no shoulder down); `say` is a one-shot interjection — `yes` with LB and the same key, `no` with RB — that ends by itself |
+| `sound` | `warning`, `horn`, `tune`, `say` (`happy`/`sad`) | hold-to-sound request for the buzzer; the panel repeats it five times a second while a button is down, and anything not refreshed within 400 ms stops. `tune` plays „Wlazł kotek na płotek" (the D-pad's right key, no shoulder down); `say` is a one-shot interjection — any D-pad key with LB down says `happy`, with RB down `sad` — that ends by itself |
 | `test_arm` | `armed`, `max` (0.05–0.60) | arm/disarm the bench diagnostic; disarms normal driving |
 | `test_drive` | `left`, `right` (-1…1) | hold-to-run setpoint, scaled by the test ceiling; the 300 ms watchdog applies |
 | `power` | `section` (`drive`/`arm`/`navcam`/`all`), `what` (`peak`/`energy`/`alarm`/`all`) | reset a peak, the energy counters or a latched overload |
@@ -1672,7 +1672,7 @@ Telemetry block:
 }
 ```
 
-`state` is `silent`, `warning`, `tune`, `yes`, `no`, `strain` or `horn`; `sounding`
+`state` is `silent`, `warning`, `tune`, `happy`, `sad`, `strain` or `horn`; `sounding`
 says whether the gate is open at that instant, so a warning reads as a square wave
 of true/false and the melody as its own rhythm of notes and rests; `hz` is the note
 being played while the tune or an interjection runs, and `say` says which one-shot

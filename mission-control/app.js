@@ -2363,6 +2363,7 @@ const PAD_DPAD_DOWN = 13;
 const PAD_DPAD_LEFT = 14;
 const PAD_DPAD_RIGHT = 15;
 const PAD_R3 = 11;
+const PAD_DPAD_ALL = [PAD_DPAD_UP, PAD_DPAD_DOWN, PAD_DPAD_LEFT, PAD_DPAD_RIGHT];
 
 function pollPad() {
   const pads = listPads();
@@ -2450,15 +2451,14 @@ function pollPad() {
     pushSound();
   }
 
-  // The D-pad's right key does one of three things, and which one depends on the
-  // shoulder that is down: with nothing held it plays "Wlazł kotek na płotek" for as
-  // long as it is held, with LB down it says "Yes!", with RB down it says "No!".
-  // Nothing is lost by that: the base turns on the sticks, which is where the thumb
-  // already is when the arm is in hand.
-  const dpadRight = presses.includes(PAD_DPAD_RIGHT);
-  if (dpadRight && state.status === 'online' && !state.passive && !state.fault) {
-    if (armMode) sendSay('no');
-    else if (driveMode) sendSay('yes');
+  // Under a shoulder every key of the D-pad answers: LB makes a bright arpeggio,
+  // RB a drooping one. With neither held the keys keep their jobs - left is the
+  // headlights, up/down the zoom - and the right one plays the song for as long as
+  // it is held. Nothing is lost by that: the base turns on the sticks, which is
+  // where the thumb already is when the arm is in hand.
+  const dpadPressed = PAD_DPAD_ALL.some((index) => presses.includes(index));
+  if (dpadPressed && (armMode || driveMode)) {
+    sendSay(armMode ? 'sad' : 'happy');
   }
   const tuneHeld = !armMode && !driveMode && held(PAD_DPAD_RIGHT);
   if (tuneHeld !== soundState.tunePad) {
@@ -6050,10 +6050,10 @@ function soundHornHeld() {
   return soundState.hornPad || soundState.hornKey || soundState.hornButton;
 }
 
-// A one-shot interjection: "Yes!" with LB down, "No!" with RB down. The rover plays
-// a short shape and clears it by itself, so nothing has to be refreshed five times a
-// second like the horn. The current warning/horn/tune state rides along, because the
-// rover reads every field of the frame it is given.
+// A one-shot interjection: bright with LB down, drooping with RB down. The rover
+// plays a short shape and clears it by itself, so nothing has to be refreshed five
+// times a second like the horn. The current warning/horn/tune state rides along,
+// because the rover reads every field of the frame it is given.
 function sendSay(kind) {
   if (state.passive || state.status !== 'online' || state.fault) return;
   send({

@@ -591,7 +591,7 @@ Five sounds, in this priority:
 | `silent` | default, after boot, after STOP, after a lost panel | nothing |
 | `warning` | LB or RB is held — the engines are live | 2.8 kHz, 250 ms on, 750 ms off, repeating |
 | `tune` | the D-pad's **right** key is held, no shoulder down | „Wlazł kotek na płotek", note by note |
-| `yes` / `no` | that same key with **LB** / with **RB** down | two notes, up for yes, down for no |
+| `happy` / `sad` | **any** D-pad key with **LB** / with **RB** down | a rising arpeggio / a drooping descent, once |
 | `strain` | the arm's own current says it is fighting something | 1.2 / 1.6 / 2 kHz, 90 ms each, 900 ms of quiet |
 | `horn` | the horn is held (panel chip, `H`, or the pad button bound to it) | steady 2 kHz |
 
@@ -615,13 +615,15 @@ the bottom of its range — so a note that sounds wrong is a one-line fix and
 nothing else changes. It plays from the beginning on every press and loops while
 the key is held; the tempo is whatever the table says.
 
-The same key talks while the engines are live: with **LB** down it says „Yes!"
-(659 → 988 Hz) and with **RB** down „No!" (523 → 349 Hz). Those are one-shot
-shapes with no request to refresh — a two-note motif is over in a third of a
-second, so nothing has to be timed out. The D-pad no longer turns the arm base:
-with no shoulder down its keys are the headlights, the zoom and the song, and the
-turret answers the horizontal of both sticks, which is where the thumb already is
-when the arm is in hand.
+The same keys answer while the engines are live: with **LB** down any D-pad key
+plays a bright arpeggio (C5 → E5 → G5 → C6) and with **RB** down any D-pad key
+plays a drooping chromatic descent (A4 → G#4 → G4 → F#4) — the two shapes everybody
+already reads as "yes" and "no", built from intervals rather than from anybody's
+tune. Those are one-shot motifs with no request to refresh: a third of a second is
+over before anything would need to time out. The D-pad no longer turns the arm
+base: with no shoulder down its keys are the headlights, the zoom and the song, and
+the turret answers the horizontal of both sticks, which is where the thumb already
+is when the arm is in hand.
 
 Every sound is **hold-to-sound**. The panel repeats the `sound` frame five times
 a second while something is held, and the rover drops the request 400 ms after
