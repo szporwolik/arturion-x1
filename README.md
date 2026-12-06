@@ -269,9 +269,12 @@ one light the firmware drives by itself.
 rhythms. With nothing being driven it is a heartbeat: one short flash (200 ms) every
 five seconds - long enough to catch from across the room, and the only sign that the
 software is alive.
-While any joint is being driven it blinks in step with the warning beep - 250 ms on,
-750 ms off, the same two constants - so the lamp and the tone read as one signal. It
-goes dark 400 ms after the last servo frame, which is the servo hold timeout.
+While any joint is being driven it blinks fast - 120 ms on, 130 ms off, about four
+flashes a second - the way a beacon on a works vehicle does. It used to share the
+warning beep's slow 250/750 ms rhythm; the owner asked for the faster one, and the two
+now keep their own timing: the lamp says "working", the tone says "you are holding the
+engines". It goes dark 400 ms after the last servo frame, which is the servo hold
+timeout.
 
 As built on 2026-12-06 the lamp chain is +5 V -> resistor -> LED -> **ULN output 1C**,
 with **input 1B on PWM0**. It did not obey until the owner pulled the module's **COM**

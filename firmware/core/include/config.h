@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.53"
+#define FW_VERSION "0.4.54"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -470,9 +470,14 @@
 // 0, not 1. LIGHT_CHANNEL(0) is that channel; one number moves it again.
 #define LIGHT_BEACON 0
 #define LIGHT_BEACON_CHANNEL LIGHT_CHANNEL(LIGHT_BEACON)
-// Same numbers as the beep on purpose: the lamp and the tone are one signal.
-#define BEACON_ON_MS BUZZER_WARNING_ON_MS
-#define BEACON_OFF_MS BUZZER_WARNING_OFF_MS
+// While a joint is being driven the lamp blinks fast, the way a beacon on a works
+// vehicle does: 120 ms on, 130 ms off, about four flashes a second. It used to
+// share the warning beep's slow 250/750 rhythm, and the owner asked for the faster
+// one - "jak chce zeby czesciej migalo ... jak lb/rb jest wcisniety serwa aktywne". 
+// The beep keeps its own timing: the lamp says "working", the tone says "you are
+// holding the engines", and they no longer have to speak at the same speed.
+#define BEACON_ON_MS 120
+#define BEACON_OFF_MS 130
 // With nothing being driven the lamp is not dark, it is a heartbeat: one short
 // flash every five seconds says "the software is running" without the noise of
 // the beep. Operator, 2026-12-06: "jak serwa nieaktywne ale soft dziala, mig raz
