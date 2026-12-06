@@ -17,14 +17,15 @@
 #include "status_led.h"
 #include "web.h"
 
-// Outside the anonymous namespace on purpose: power_monitor.h declares it, so
-// the bench console can read the arm current while a servo is being moved.
+// Outside the anonymous namespace on purpose: power_monitor.h and range_sensor.h
+// declare them, so the bench console can read the arm current while a servo is being
+// moved and can ask the rangefinder whether its wire does anything at all.
 PowerMonitor g_power;
+RangeMonitor g_range;
 
 namespace {
 
 Drive g_drive;
-RangeMonitor g_range;
 Buzzer g_buzzer;
 StatusLed g_led;
 EnvironmentSensor g_env;

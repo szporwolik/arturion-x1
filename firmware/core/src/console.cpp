@@ -9,6 +9,7 @@
 #include "net_wifi.h"
 #include "pca9685.h"
 #include "power_monitor.h"
+#include "range_sensor.h"
 
 // The power monitor lives in main.cpp; the console only reads it.
 namespace {
@@ -129,6 +130,43 @@ void handleLine(char* line) {
     printWindows();
     return;
   }
+  if (strcmp(line, "sonar") == 0) {
+    // Does this wire do anything at all? Trigger read-back, edge count since boot and
+    // one blocking pulseIn(), printed where a cable can be watched.
+    JsonDocument out;
+    JsonObject test = out.to<JsonObject>();
+    g_range.front().selftest(test, millis());
+    Serial.printf("[con] sonar %s trig=%u echo=%u trigHigh=%d trigLow=%d echoLevel=%d edges=%u\n",
+                  test["name"] | "?", static_cast<unsigned>(test["trigPin"] | 0),
+                  static_cast<unsigned>(test["echoPin"] | 0), test["trigHigh"] | -1,
+                  test["trigLow"] | -1, test["echoLevel"] | -1,
+                  static_cast<unsigned>(test["edges"] | 0));
+    Serial.printf("[con] echo wire: %ld mV (raw %u) - 0 mV is a line held low, a jittery\n",
+                  static_cast<long>(test["echoMv"] | -1L),
+                  static_cast<unsigned>(test["echoRaw"] | 0));
+    Serial.println("[con]   number is a floating or disconnected pin");
+    Serial.printf("[con] pulseIn %ld us (%s) ok=%u timeout=%u status=%s\n",
+                  static_cast<long>(test["pulseUs"] | -1L),
+                  test["pulseCm"].is<float>() ? "echo" : "no echo",
+                  static_cast<unsigned>(test["ok"] | 0),
+                  static_cast<unsigned>(test["timeout"] | 0), test["status"] | "?");
+    return;
+  }
+
+  if (strcmp(line, "echo") == 0) {
+    // Twenty looks at the echo wire, 100 ms apart, so a hand can move a probe and
+    // watch the number answer. This is how the wire from the sensor to the divider is
+    // told apart from the sensor itself without a scope.
+    const uint8_t pin = SONAR_ECHO_PIN;
+    Serial.printf("[con] echo pin %u: level and millivolts, 20 samples\n", pin);
+    for (uint8_t i = 0; i < 20; ++i) {
+      Serial.printf("[con]   %2u  level %d  %4ld mV\n", i, digitalRead(pin),
+                    static_cast<long>(analogReadMilliVolts(pin)));
+      delay(100);
+    }
+    return;
+  }
+
   if (strcmp(line, "off") == 0) {
     pca9685().allOff();
     Serial.println("[con] all pulses off");

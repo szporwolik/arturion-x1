@@ -1316,6 +1316,25 @@ void WebController::handleCommand(uint8_t client, const char* type,
     return;
   }
 
+  if (strcmp(type, "sonar") == 0) {
+    // A bench self-test for a sensor that answers with nothing: trigger read-back,
+    // every echo edge since boot, and one blocking pulseIn(). Refused while armed,
+    // because pulseIn() waits up to the timeout and the drive must not wait for it.
+    if (armed_) {
+      sendError(client, "disarm first");
+      return;
+    }
+    JsonDocument out;
+    out["type"] = "sonar_selftest";
+    JsonObject test = out["selftest"].to<JsonObject>();
+    range_.front().selftest(test, millis());
+    String frame;
+    serializeJson(out, frame);
+    queueFrame(client, frame, true);
+    pumpSends();
+    return;
+  }
+
   if (strcmp(type, "light") == 0) {
     const char* id = doc["id"] | "";
     const bool on = doc["on"] | false;

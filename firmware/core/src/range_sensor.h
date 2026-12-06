@@ -42,6 +42,9 @@ class RangeSensor {
   // The measurement as the panel sees it: distance and status, and a plain-word
   // verdict for the card's label. Nothing here decides anything about the drive.
   void fillJson(JsonObject out, uint32_t nowMs) const;
+  // A bench self-test for a silent sensor: trigger read-back, echo edge count since
+  // boot, and one blocking pulseIn(). Only ever called from an explicit command.
+  void selftest(JsonObject out, uint32_t nowMs) const;
 
  private:
   enum class State : uint8_t { Idle, WaitRise, WaitFall };
@@ -102,3 +105,7 @@ class RangeMonitor {
   uint8_t count_ = 0;
   uint32_t lastDoneMs_ = 0;
 };
+
+// The rover's own monitor, defined in main.cpp: the console and the web controller
+// both read it, so the numbers on the cable and over the air cannot disagree.
+extern RangeMonitor g_range;

@@ -651,6 +651,7 @@ Client to core:
 | `clear` | – | clear a latched fault without arming |
 | `servo` | `id` (0–5), `value` (0–1) | servo target; the joint walks to it at `servo.slewPerSec`, refused while a fault is latched |
 | `servo_cfg` | `slew` (0.2–20 /s), and optionally `id` (0–5) with `minUs`/`maxUs` | ramp rate for every joint, or one channel's pulse window; the ack carries what is in force |
+| `sonar` | `selftest` (any value) | bench self-test of the first rangefinder: trigger read-back, echo edges since boot, echo millivolts and one blocking `pulseIn()`; refused while armed |
 | `lamps` | `check`: `posA` / `posB` / `stop` / `head` / `off` | a wiring check: blink that one PCA channel (1, 3, 2, 4) for 30 s so a lamp can be matched to a channel by eye, then hand it back to the logic; `off` cancels early |
 | `light` | `id` (`front`/`rear`/`beacon`), `on` | `front` switches the headlights on PCA channel 4; `rear` and `beacon` are still only remembered |
 | `sound` | `warning`, `horn`, `tune`, `say` | hold-to-sound request for the buzzer; the panel repeats it five times a second while a button is down, and anything not refreshed within 400 ms stops. `tune` plays „Wlazł kotek na płotek" (the D-pad's right key, no shoulder down); `say` is a one-shot interjection named by mood and key — `happy-up`, `happy-down`, `happy-left`, `happy-right`, `sad-up`, `sad-down`, `sad-left`, `sad-right` — that ends by itself, sent by any D-pad key with LB (happy) or RB (sad) held |

@@ -10,6 +10,10 @@ struct EchoCapture {
   volatile uint32_t riseUs = 0;
   volatile uint32_t fallUs = 0;
   volatile uint8_t edges = 0;   // bit 0 = rising seen, bit 1 = falling seen
+  // Every edge, valid or not: the difference between "the sensor answers and we
+  // reject it" and "nothing ever arrives on this wire", which is the first question
+  // a silent rangefinder asks.
+  volatile uint16_t edgeCount = 0;
 };
 
 const uint8_t kMaxSensors = 2;
@@ -19,6 +23,7 @@ uint8_t g_echoPin[kMaxSensors] = {0, 0};
 void IRAM_ATTR captureIsr(uint8_t slot) {
   if (slot >= kMaxSensors) return;
   EchoCapture& capture = g_capture[slot];
+  capture.edgeCount = static_cast<uint16_t>(capture.edgeCount + 1);
   if (digitalRead(g_echoPin[slot])) {
     if (!(capture.edges & 0x01)) {
       capture.riseUs = micros();
@@ -218,6 +223,52 @@ void RangeSensor::fillJson(JsonObject out, uint32_t nowMs) const {
     else verdict = "clear";
   }
   out["verdict"] = verdict;
+}
+
+// A bench self-test, asked for over the cable: does this wire do anything at all?
+// Three questions in one answer, because a silent rangefinder has three common
+// causes and they look identical from the telemetry:
+//   1. trigHigh / trigLow - the trigger pin read back after being driven. A pin
+//      shorted to ground reads 0 in both, which no amount of pinging fixes.
+//   2. edges - every transition the echo line has made since boot. Zero means
+//      nothing arrives on that wire (unplugged, sensor unpowered, divider open).
+//   3. pulseUs - one blocking pulseIn() right now, the oldest measurement there is.
+//      A valid echo is 58 us per centimetre there and back; -1 means the line never
+//      went high inside the window.
+void RangeSensor::selftest(JsonObject out, uint32_t nowMs) const {
+  out["name"] = name_;
+  out["trigPin"] = trigPin_;
+  out["echoPin"] = echoPin_;
+
+  digitalWrite(trigPin_, HIGH);
+  delayMicroseconds(5);
+  const int high = digitalRead(trigPin_);
+  digitalWrite(trigPin_, LOW);
+  delayMicroseconds(5);
+  const int low = digitalRead(trigPin_);
+  out["trigHigh"] = high;
+  out["trigLow"] = low;
+
+  out["echoLevel"] = digitalRead(echoPin_);
+  out["edges"] = g_capture[isrSlot_].edgeCount;
+  // GPIO34 is an ADC channel: millivolts say whether the line is held at zero or
+  // floating, which is the difference between a silent sensor and a broken divider.
+  out["echoMv"] = analogReadMilliVolts(echoPin_);
+  out["echoRaw"] = analogRead(echoPin_);
+
+  // One honest ping, measured without the interrupt in the way. This blocks for up
+  // to the timeout, which is why it only ever runs from an explicit command.
+  digitalWrite(trigPin_, HIGH);
+  delayMicroseconds(SONAR_TRIG_US);
+  digitalWrite(trigPin_, LOW);
+  const uint32_t widthUs = pulseIn(echoPin_, HIGH, static_cast<uint32_t>(SONAR_TIMEOUT_MS) * 1000UL);
+  const long pulse = static_cast<long>(widthUs);
+  out["pulseUs"] = pulse;
+  if (widthUs > 0) out["pulseCm"] = roundf((static_cast<float>(widthUs) / kMicrosPerCm) * 10.0f) / 10.0f;
+  else out["pulseCm"] = nullptr;
+  out["status"] = statusText(nowMs);
+  out["ok"] = okCount_;
+  out["timeout"] = timeoutCount_;
 }
 
 // ----------------------------------------------------------------- monitor --
