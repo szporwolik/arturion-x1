@@ -100,6 +100,16 @@ struct ViewSettings {
   int mirror = 1;   // the raw picture is mirrored; this one reversal puts it right
   int flip = 0;     // measured by the operator 2026-12-05: mirror alone is the correct pair
   char preset[12] = "auto";
+  // The exposure side of a preset. These live in sensor registers that a driver
+  // rebuild puts back to their factory values, so they have to be remembered
+  // here to survive a still, a size change or a recovery.
+  int gainceiling = 3;   // GAINCEILING_16X, what "auto" asks for
+  int ae_level = 0;
+  int aec2 = 1;
+  // False until a preset or an explicit setting has chosen them. A fresh boot
+  // therefore leaves the sensor's own exposure defaults alone, exactly as before
+  // these fields existed.
+  bool exposureSet = false;
 };
 
 static ViewSettings g_view;
@@ -139,9 +149,25 @@ static framesize_t streamFramesize() {
 // back inside it, so a rebuild can never free a buffer the stream still holds;
 // a rebuild holds it while the camera is closed, which freezes the picture for
 // a fraction of a second instead of tearing it.
+//
+// Every sensor call belongs to this contract. `esp_camera_sensor_get()` hands out
+// a pointer into driver state that `esp_camera_deinit()` frees, so an unguarded
+// set_* from the page server can land in a driver that another task is closing -
+// which is why the settings path and the stream's quality restore take it too.
+// Callers that already hold it use the `...Locked()` variants; the mutex is not
+// recursive, and taking it twice in one call path is a deadlock.
 static SemaphoreHandle_t g_camGate = nullptr;
 
-static void applyView() {
+static bool sensorLock(uint32_t timeoutMs) {
+  if (g_camGate == nullptr) return false;
+  return xSemaphoreTake(g_camGate, pdMS_TO_TICKS(timeoutMs)) == pdTRUE;
+}
+
+static void sensorUnlock() { xSemaphoreGive(g_camGate); }
+
+// Everything a preset or a slider changes, applied to whichever sensor is open
+// right now. The caller holds the gate.
+static void applyViewLocked() {
   sensor_t *s = esp_camera_sensor_get();
   if (s == nullptr) return;
   s->set_brightness(s, g_view.brightness);
@@ -151,15 +177,36 @@ static void applyView() {
   s->set_special_effect(s, g_view.effect);
   s->set_hmirror(s, g_view.mirror);
   s->set_vflip(s, g_view.flip);
+  // The exposure side only once somebody has chosen it: a driver rebuild puts
+  // these registers back to their factory values, and a rover nobody has touched
+  // must come up exactly as it did before these fields existed.
+  if (g_view.exposureSet) {
+    s->set_gainceiling(s, static_cast<gainceiling_t>(g_view.gainceiling));
+    s->set_ae_level(s, g_view.ae_level);
+    s->set_aec2(s, g_view.aec2);
+  }
+}
+
+// The same, taking the gate itself: for the page server, which knows nothing
+// about frames. It can wait: the stream holds the gate across one socket write,
+// and a settings request that arrives at that instant is read a few milliseconds
+// later rather than being dropped.
+static bool applyView() {
+  if (!sensorLock(5000)) {
+    Serial.println("settings: the camera gate is held by a wedged frame - not applied");
+    return false;
+  }
+  applyViewLocked();
+  sensorUnlock();
+  return true;
 }
 
 // Presets are bundles a seven-year-old can understand: "night" opens the gain
 // and the exposure, "sunny" closes them, "auto" hands everything back to the
-// sensor. They set the sliders too, so the panel always shows what is on.
+// sensor. They set the sliders too, so the panel always shows what is on. The
+// values are stored first and applied second, so a driver rebuild later can put
+// the same picture back.
 static void applyViewPreset(const char *name) {
-  sensor_t *s = esp_camera_sensor_get();
-  if (s == nullptr) return;
-
   strncpy(g_view.preset, name, sizeof(g_view.preset) - 1);
   g_view.preset[sizeof(g_view.preset) - 1] = 0;
   if (strcmp(name, "night") == 0) {
@@ -168,27 +215,27 @@ static void applyViewPreset(const char *name) {
     g_view.saturation = 0;
     g_view.sharpness = 1;
     g_view.effect = 0;
-    s->set_gainceiling(s, GAINCEILING_128X);
-    s->set_ae_level(s, 2);
-    s->set_aec2(s, 1);
+    g_view.gainceiling = GAINCEILING_128X;
+    g_view.ae_level = 2;
+    g_view.aec2 = 1;
   } else if (strcmp(name, "dark") == 0) {
     g_view.brightness = 2;
     g_view.contrast = 1;
     g_view.saturation = 0;
     g_view.sharpness = 0;
     g_view.effect = 0;
-    s->set_gainceiling(s, GAINCEILING_64X);
-    s->set_ae_level(s, 1);
-    s->set_aec2(s, 0);
+    g_view.gainceiling = GAINCEILING_64X;
+    g_view.ae_level = 1;
+    g_view.aec2 = 0;
   } else if (strcmp(name, "sunny") == 0) {
     g_view.brightness = -1;
     g_view.contrast = 1;
     g_view.saturation = 0;
     g_view.sharpness = 0;
     g_view.effect = 0;
-    s->set_gainceiling(s, GAINCEILING_8X);
-    s->set_ae_level(s, -1);
-    s->set_aec2(s, 0);
+    g_view.gainceiling = GAINCEILING_8X;
+    g_view.ae_level = -1;
+    g_view.aec2 = 0;
   } else {
     // "auto": the sensor decides, the sliders sit in the middle.
     strncpy(g_view.preset, "auto", sizeof(g_view.preset));
@@ -197,10 +244,11 @@ static void applyViewPreset(const char *name) {
     g_view.saturation = 0;
     g_view.sharpness = 0;
     g_view.effect = 0;
-    s->set_gainceiling(s, GAINCEILING_16X);
-    s->set_ae_level(s, 0);
-    s->set_aec2(s, 1);
+    g_view.gainceiling = GAINCEILING_16X;
+    g_view.ae_level = 0;
+    g_view.aec2 = 1;
   }
+  g_view.exposureSet = true;
   applyView();
 }
 
@@ -266,11 +314,15 @@ static bool applyZoomWindow(int zoom) {
   Serial.printf("Zoom %dx: okno %dx%d, wyjscie %dx%d\n", zoom, winW, winH, outX, outY);
   return true;
 }
+#endif
 
 // Opens the camera at one picture size. The driver sizes its frame buffers for
 // whatever is asked here, so a new size — or a full-resolution still — means
 // closing and opening the camera rather than turning a register.
-#endif
+//
+// Every caller holds g_camGate, including setup(), so this function and
+// applyViewLocked() below it are "locked" by contract.
+static bool g_sensorDefaultsDone = false;   // per-boot defaults applied once
 
 static bool startCamera(framesize_t fs, int zoom) {
   camera_config_t c = {};
@@ -313,11 +365,21 @@ static bool startCamera(framesize_t fs, int zoom) {
   // defaults in g_view: this used to force a vertical flip here on the assumption
   // that the module sat upside down, which fought the panel and turned a correct
   // picture upside down at every boot.
-  if (s->id.PID == OV3660_PID) {
-    g_view.saturation = -2;
+  //
+  // The colour default is applied once, at the first init of this boot - not on
+  // every rebuild. It used to be re-applied here, which meant a still (two
+  // rebuilds) or a size change quietly threw away whatever saturation the
+  // operator had chosen.
+  if (!g_sensorDefaultsDone) {
+    g_sensorDefaultsDone = true;
+    if (s->id.PID == OV3660_PID) {
+      g_view.saturation = -2;
+    }
   }
   s->set_framesize(s, fs);
-  applyView();
+  // The caller holds the gate (setup takes it too): this is the same state a
+  // rebuild is about to replace, so it must not take the lock again.
+  applyViewLocked();
 
   g_zoomOk = true;
   g_windowCrop = 1.0f;
@@ -1001,9 +1063,12 @@ static void serveStream(WiFiClient &client, WiFiClient &newcomer) {
   g_viewer = false;
   // The quality is a shared sensor setting, so hand it back the way it was found -
   // otherwise one congested session leaves the next viewer with a coarser picture.
-  sensor_t *sensor = esp_camera_sensor_get();
-  if (sensor != nullptr && streamQuality != CAM_JPEG_QUALITY) {
-    sensor->set_quality(sensor, CAM_JPEG_QUALITY);
+  // Under the gate like every other sensor write: a rebuild in the page task may
+  // be closing the driver at this instant, and set_quality() reaches into it.
+  if (streamQuality != CAM_JPEG_QUALITY && sensorLock(3000)) {
+    sensor_t *sensor = esp_camera_sensor_get();
+    if (sensor != nullptr) sensor->set_quality(sensor, CAM_JPEG_QUALITY);
+    sensorUnlock();
   }
   Serial.printf("stream: closed (%s), %u frames, last quality %u\n", endReason,
                 (unsigned)g_frames, (unsigned)streamQuality);
@@ -1323,7 +1388,13 @@ void setup() {
   g_camGate = xSemaphoreCreateMutex();
   if (g_camGate == nullptr) Serial.println("no camera mutex - the stream runs unprotected");
 
-  g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
+  // The gate is taken even here: startCamera() and applyViewLocked() are written
+  // to the rule that their caller holds it, and a rule with an exception is the
+  // kind that gets forgotten. Nothing else exists yet, so this never waits.
+  if (sensorLock(1000)) {
+    g_cameraOk = startCamera(streamFramesize(), g_stream.zoom);
+    sensorUnlock();
+  }
   if (!g_cameraOk) {
     Serial.println("the camera did not start - will retry shortly.");
   } else {
