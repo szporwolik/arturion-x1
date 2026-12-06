@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.49"
+#define FW_VERSION "0.4.51"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -482,9 +482,11 @@
 // A Darlington input is on when the line is high, which is what the ULN2803A wants.
 // If a lamp ever ends up wired the other way round (lit when the channel is low),
 // this one number flips the meaning instead of the wiring.
-// The lamp hung on PWM0 was lit while that channel had never been written, i.e.
-// while its output sat low - which means the LED is wired to sink (anode to +5 V
-// through its resistor, cathode to the channel), the way a PCA9685 is normally
-// used. So a high level is dark and a low level is lit, and this flag says so.
-// If the lamp ever comes out inverted after a rewiring, this is the one number.
-#define BEACON_ACTIVE_LOW 1
+// The lamp: +5 V -> resistor -> LED -> ULN output 1C, whose input 1B is PWM0. A
+// Darlington conducts when its input is high, so the lamp is lit when the channel
+// is high - the normal, active-high sense. Measured rather than reasoned: with the
+// previous build (which thought otherwise) the chip sat on its full-ON bit and the
+// lamp stayed lit, so full ON is lit and this flag belongs at 0. The reason an
+// untouched channel looks lit at all is the chip's own quirk: OFF count 0 means
+// "never switch off", so an unwritten channel sits on for the whole period.
+#define BEACON_ACTIVE_LOW 0

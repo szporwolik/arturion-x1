@@ -96,8 +96,6 @@ void setup() {
 
   g_drive.begin();
   g_buzzer.begin();
-  // The yellow beacon rides on the PCA9685, so it is started after the chip.
-  beacon().begin();
   g_range.begin();
   g_led.begin(PIN_STATUS_LED);
   mountFilesystem();
@@ -127,6 +125,10 @@ void setup() {
   // camera axes can be commanded, missing means a servo command is refused
   // instead of being swallowed.
   pca9685().begin();
+  // After the chip, not before: an unwritten PCA9685 channel sits at count zero,
+  // which the chip reads as "never switch off", so a beacon started earlier would
+  // leave the lamp glowing until the first pass of the loop.
+  beacon().begin();
 
   const bool station = wifiBegin(Serial);
   if (!station) {
