@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.48"
+#define FW_VERSION "0.4.49"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -465,7 +465,10 @@
 // listening for the sound. Operator, 2026-12-06: "uln1 chcemy migac jak beep
 // aktywnych servo, to bedzie nasz zolty kogut". An index here, not a channel: moving
 // the beacon to another ULN input is this one number.
-#define LIGHT_BEACON 1
+// Which ULN input and which PCA channel: the owner traced the yellow lamp to ULN
+// input 1B, which is PWM0 on the PCA board - "1b pwm0" - so the beacon is channel
+// 0, not 1. LIGHT_CHANNEL(0) is that channel; one number moves it again.
+#define LIGHT_BEACON 0
 #define LIGHT_BEACON_CHANNEL LIGHT_CHANNEL(LIGHT_BEACON)
 // Same numbers as the beep on purpose: the lamp and the tone are one signal.
 #define BEACON_ON_MS BUZZER_WARNING_ON_MS
@@ -479,4 +482,9 @@
 // A Darlington input is on when the line is high, which is what the ULN2803A wants.
 // If a lamp ever ends up wired the other way round (lit when the channel is low),
 // this one number flips the meaning instead of the wiring.
-#define BEACON_ACTIVE_LOW 0
+// The lamp hung on PWM0 was lit while that channel had never been written, i.e.
+// while its output sat low - which means the LED is wired to sink (anode to +5 V
+// through its resistor, cathode to the channel), the way a PCA9685 is normally
+// used. So a high level is dark and a low level is lit, and this flag says so.
+// If the lamp ever comes out inverted after a rewiring, this is the one number.
+#define BEACON_ACTIVE_LOW 1

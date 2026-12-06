@@ -250,13 +250,14 @@ twitches when touched is usually a signal-level or ground problem, not the PCA.
 50 Hz, 12-bit. The six joints were moved from 0-5 to 8-13 on 2026-12-05 (the servo
 leads now land on the second half of the header), which frees 0-7 for the eight
 ULN2803A channels — one per light, in the order the light functions were first
-planned. Channel 1 is no longer spare: it carries the yellow beacon since
-2026-12-06, the one light the firmware drives by itself.
+planned. Channel 0 carries the yellow beacon since
+2026-12-06 - the owner traced it to ULN input 1B, which is PWM0 - and it is the
+one light the firmware drives by itself.
 
 | Channel | Function | Channel | Function |
 |---|---|---|---|
-| 0 | ULN2803 B1 — left headlight | 8 | arm base |
-| 1 | **ULN2803 B2 — yellow beacon, blinking** | 9 | arm shoulder |
+| 0 | **ULN2803 B1 (1B / PWM0) — yellow beacon, blinking** | 8 | arm base |
+| 1 | ULN2803 B2 — left headlight (was planned for 0) | 9 | arm shoulder |
 | 2 | ULN2803 B3 — camera light | 10 | arm elbow |
 | 3 | ULN2803 B4 — arm light | 11 | arm gripper |
 | 4 | ULN2803 B5 — rear light | 12 | camera pan |
