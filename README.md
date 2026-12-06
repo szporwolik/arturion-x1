@@ -266,22 +266,22 @@ one light the firmware drives by itself.
 | 7 | ULN2803 B8 — auxiliary | 15 | spare |
 
 **The yellow beacon** (channel 0 = ULN 1B = PWM0, `LIGHT_BEACON` in `config.h`) has two
-rhythms. With nothing being driven it is a heartbeat: one short flash (80 ms) every
-five seconds, which is the only sign from across the room that the software is alive.
+rhythms. With nothing being driven it is a heartbeat: one short flash (200 ms) every
+five seconds - long enough to catch from across the room, and the only sign that the
+software is alive.
 While any joint is being driven it blinks in step with the warning beep - 250 ms on,
 750 ms off, the same two constants - so the lamp and the tone read as one signal. It
 goes dark 400 ms after the last servo frame, which is the servo hold timeout.
 
-As built on 2026-12-06 the lamp hangs straight off the PCA9685 output (anode to +5 V
-through its resistor, cathode to PWM0) and the ULN2803A is *not* in the path: a PCA9685
-output sinks about 25 mA, which is plenty for an indicator LED, and this one follows the
-channel perfectly that way. The lamp that would not go out was traced to a wire on the
-driver module that shorted that node to ground - with it removed the lamp blinks. A lamp
-that needs more current than the chip can sink does have to go through the Darlington,
-and then the input needs a 10 kOhm pull-up to +5 V: the PCA9685 output is open drain, so
-it can pull an input low but never drive it high, and an input left floating by a high-Z
-channel is an input that does whatever it likes. With that pull-up the sense inverts and
-`BEACON_ACTIVE_LOW` goes back to 1.
+As built on 2026-12-06 the lamp chain is +5 V -> resistor -> LED -> **ULN output 1C**,
+with **input 1B on PWM0**. It did not obey until the owner pulled the module's **COM**
+wire: COM is pin 10, the common cathode of the eight free-wheeling diodes, and it belongs
+on the load supply for motors and relays - with an LED load it has to be left open,
+otherwise the output is clamped and the Darlington cannot switch anything. A lamp that
+draws more than the PCA9685 can sink (about 25 mA) still goes through the Darlington,
+and then its input wants a 10 kOhm pull-up to +5 V, because an open-drain output can
+pull an input low but never drive it high and a high-Z channel leaves the input floating;
+with that pull-up the sense inverts and `BEACON_ACTIVE_LOW` goes back to 1.
 
 Telemetry reports `beacon.reg`, the four LED registers read back from the chip (00000000
 is the chip's "never switch off" default, 00000010 full off, 00100000 full on), and
