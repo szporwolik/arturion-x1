@@ -69,6 +69,10 @@ static volatile uint32_t g_frameBytes = 0;  // average JPEG size
 static volatile bool g_viewer = false;      // someone is watching the stream
 static volatile bool g_audioViewer = false; // someone is hearing the sound
 static volatile uint32_t g_lastStatusMs = 0;// last time anybody asked how it is
+static esp_reset_reason_t g_bootReason = ESP_RST_UNKNOWN;  // why this board last started
+// Defined further down, next to the boot log that prints it; /status needs it
+// too, so it is declared here.
+static const char *resetReasonName(esp_reset_reason_t reason);
 
 // The network we ended up on. Declared up here because /status reports it and
 // it also drives the reconnect loop.
@@ -570,6 +574,9 @@ static void handleStatus() {
   j += String((unsigned)g_streamH);
   j += F(",\"tempC\":");
   j += String(temperatureRead(), 1);
+  j += F(",\"reset\":\"");
+  j += resetReasonName(g_bootReason);
+  j += F("\"");
   j += F(",\"cpuMhz\":");
   j += String(getCpuFrequencyMhz());
   j += F("}");
@@ -1298,7 +1305,8 @@ void setup() {
   setCpuFrequencyMhz(CAM_CPU_MHZ);
   delay(1200);
   Serial.println();
-  Serial.printf("Reset: %s\n", resetReasonName(esp_reset_reason()));
+  g_bootReason = esp_reset_reason();
+  Serial.printf("Reset: %s\n", resetReasonName(g_bootReason));
   Serial.println("ARTURION-X1 " NAVCAM_HOSTNAME " " NAVCAM_FW_VERSION);
   Serial.printf("CPU %u MHz, transmit %d dBm\n", (unsigned)getCpuFrequencyMhz(), CAM_TX_POWER_DBM);
 

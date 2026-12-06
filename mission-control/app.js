@@ -3161,10 +3161,22 @@ async function toggleAudio() {
   else stopScope();
 }
 
+// The operator asked for sound and should not have to ask twice. A pump that died
+// with the link leaves audioWanted true and audioPlaying false, and this beat is
+// what brings it back once the camera answers again; the wait between attempts
+// keeps a camera without sound from being hammered.
+let audioRetryAt = 0;
 
-/* --------------------------------------------------------------- image plots */
+function audioWatchdog() {
+  if (!state.audioWanted || state.audioPlaying || !state.camLive) return;
+  if (state.audioFailures >= 2) return;
+  const now = performance.now();
+  if (now < audioRetryAt) return;
+  audioRetryAt = now + 3000;
+  startAudioWanted();
+}
 
-// Two plots computed in the browser from the camera picture: how bright the
+/* --------------------------------------------------------------- image plots */// Two plots computed in the browser from the camera picture: how bright the
 // scene is, and how much it changes between frames. While the video runs they
 // are fed straight from the canvas that already holds the last decoded frame —
 // no timer, no request, one frame of delay — so they follow the picture instead
@@ -3821,27 +3833,45 @@ async function pumpAudio(url) {
 }
 
 async function pumpLoop(reader, fmt, gen, carry, blockBytes) {
-  let pending = carry;
-  while (audioPump.gen === gen) {
-    while (pending.length >= blockBytes) {
-      scheduleBlock(pending.subarray(0, blockBytes), fmt);
-      pending = pending.subarray(blockBytes);
+  try {
+    let pending = carry;
+    while (audioPump.gen === gen) {
+      while (pending.length >= blockBytes) {
+        scheduleBlock(pending.subarray(0, blockBytes), fmt);
+        pending = pending.subarray(blockBytes);
+      }
+      const { value, done } = await reader.read();
+      if (done) break;
+      const merged = new Uint8Array(pending.length + value.length);
+      merged.set(pending);
+      merged.set(value, pending.length);
+      pending = merged;
+      // A router buffer that flushes at once must not turn into a queue of stale
+      // audio: keep the newest two blocks and jump the clock back to live.
+      if (audioPump.next - scope.audio.currentTime > PUMP_MAX_BEHIND) {
+        const keep = blockBytes * 2;
+        if (pending.length > keep) pending = pending.subarray(pending.length - keep);
+        pumpLate();
+        audioPump.next = scope.audio.currentTime + audioPump.reserve;
+      }
+      pumpRelax(performance.now());
     }
-    const { value, done } = await reader.read();
-    if (done) break;
-    const merged = new Uint8Array(pending.length + value.length);
-    merged.set(pending);
-    merged.set(value, pending.length);
-    pending = merged;
-    // A router buffer that flushes at once must not turn into a queue of stale
-    // audio: keep the newest two blocks and jump the clock back to live.
-    if (audioPump.next - scope.audio.currentTime > PUMP_MAX_BEHIND) {
-      const keep = blockBytes * 2;
-      if (pending.length > keep) pending = pending.subarray(pending.length - keep);
-      pumpLate();
-      audioPump.next = scope.audio.currentTime + audioPump.reserve;
+  } finally {
+    // The sound is an endless fetch on its own port, and a Wi-Fi hiccup, a camera
+    // reboot or a second viewer taking the stream ends it without anybody asking.
+    // The panel used to keep believing the sound was playing, so every later start
+    // returned early and the operator had to press the button twice to get it back
+    // ("trzeba jeszcze raz ... wlaczac dzwiek"). Leaving the loop means "not
+    // playing", and audioWatchdog() starts a fresh one if sound is still wanted.
+    if (audioPump.gen === gen) {
+      audioPump.mode = 'idle';
+      if (state.audioPlaying) {
+        state.audioPlaying = false;
+        updateAudioState();
+        stopScope();
+        log(t('log.audioLost'), 'warn');
+      }
     }
-    pumpRelax(performance.now());
   }
 }
 
@@ -5713,8 +5743,22 @@ async function syncCamView() {
     const res = await fetch(`${origin}/settings`, { cache: 'no-store' });
     if (!res.ok) return;
     const applied = await res.json();
-    state.camView = { ...camViewDefaults(), ...applied };
+    // The picture settings live in the camera and are adopted from it, because the
+    // panel is only their remote control. The stream size does not: that is the
+    // operator's choice, and adopting the camera's answer replaced "Wysoka" with
+    // whatever the camera had been left at, so a dropped picture came back small
+    // and had to be clicked up again ("kilka razy stracilem obraz i wtedy trzeba
+    // jeszcze raz klikac na wysoko").
+    const wanted = Number(state.camView.size);
+    state.camView = {
+      ...camViewDefaults(),
+      ...applied,
+      size: Number.isFinite(wanted) ? wanted : Number(applied.size),
+      zoom: displayZoom(),
+    };
     renderCamView();
+    // And the camera is told again, in case it was left on something else.
+    applyStreamSize(effectiveStreamSize());
   } catch {
     /* camera unreachable: keep the last known values */
   }
@@ -6540,6 +6584,7 @@ function boot() {
     }
     watchStreamStall();
     if (state.status === 'online') watchLinkBudget(Date.now());
+    audioWatchdog();
   }, 1000);
 }
 
