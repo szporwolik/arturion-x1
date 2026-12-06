@@ -1223,18 +1223,24 @@ void WebController::handleCommand(uint8_t client, const char* type,
     }
     servos_[id] = constrain(doc["value"] | 0.5f, 0.0f, 1.0f);
     // A frame without `hold` is a one-shot pose (the console, a test rig); a frame with
-    // hold:false is the operator letting go and releases the joint at once.
+    // hold:false is the operator letting go and releases the joint at once. The joint
+    // index is NOT the channel: it is 0..5 on a chip whose joints live on channels
+    // 8..13, so a release has to go through SERVO_CHANNEL() like every other write.
+    // It did not, and the bug was invisible for as long as channels 0..3 carried no
+    // hardware - the day the four driving lamps were wired to 1, 2, 3 and 4, letting
+    // go of RB switched the position lamps (channels 1 and 3), the stop lamp (2) and
+    // the beacon (0) off, and they came back 250 ms later on the lamp re-assert beat:
+    // the "single flash when RB is released" of 2026-12-06.
     if (doc["hold"].is<bool>() && !(doc["hold"] | true)) {
-      pca9685().off(static_cast<uint8_t>(id));
+      pca9685().off(SERVO_CHANNEL(id));
       servoDriven_[id] = false;
       servoApplied_[id] = -1.0f;
       sendAck(client, "servo");
       return;
     }
     servoHoldMs_[id] = millis();
-    // Ids 0..3 are the arm (base, shoulder, elbow, gripper) on PCA channels 0..3,
-    // id 4 and 5 are camera pan and tilt on 4 and 5 — the same numbers, which is
-    // why this is a lookup and not a mapping table.
+    // Joints 0..5 live on PCA channels 8..13 (SERVO_FIRST_CHANNEL), which is why every
+    // write in this file goes through SERVO_CHANNEL() and none of them uses the id.
     if (!pca9685().present()) {
       sendError(client, "servo driver missing");
       return;
