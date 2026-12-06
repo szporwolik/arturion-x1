@@ -8,6 +8,7 @@
 #include "drive.h"
 #include "environment_sensor.h"
 #include "i2c_bus.h"
+#include "lights.h"
 #include "pca9685.h"
 #include "net_wifi.h"
 #include "ota.h"
@@ -129,6 +130,10 @@ void setup() {
   // which the chip reads as "never switch off", so a beacon started earlier would
   // leave the lamp glowing until the first pass of the loop.
   beacon().begin();
+  // The two position lamps are lit here and stay lit for as long as the firmware
+  // runs; the stop lamp starts lit because the rover is standing, and the
+  // headlights start dark until somebody switches them on.
+  lamps().begin();
 
   const bool station = wifiBegin(Serial);
   if (!station) {
@@ -179,6 +184,11 @@ void loop() {
   // panel only sends servo frames when the stick moves, so without it the lamp
   // fell back to its slow heartbeat the moment the stick stopped.
   beacon().loop(now, g_web.servosActive() || g_buzzer.warningRequested());
+  // The stop lamp follows the wheels: dark while either side is turning, lit the
+  // moment they stop. Read from the drive's own duty, so the lamp cannot disagree
+  // with the motors.
+  lamps().loop(std::fabs(g_drive.leftDuty()) > LIGHT_MOVING_DUTY ||
+                std::fabs(g_drive.rightDuty()) > LIGHT_MOVING_DUTY);
   // Nothing but a keystroke over the cable: it never waits, so the control loop
   // keeps its timing whether anybody is typing or not.
   consoleLoop();

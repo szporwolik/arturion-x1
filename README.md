@@ -249,21 +249,34 @@ twitches when touched is usually a signal-level or ground problem, not the PCA.
 
 50 Hz, 12-bit. The six joints were moved from 0-5 to 8-13 on 2026-12-05 (the servo
 leads now land on the second half of the header), which frees 0-7 for the eight
-ULN2803A channels — one per light, in the order the light functions were first
-planned. Channel 0 carries the yellow beacon since
-2026-12-06 - the owner traced it to ULN input 1B, which is PWM0 - and it is the
-one light the firmware drives by itself.
+ULN2803A channels - one per light. Channels 0-4 are wired and driven since
+2026-12-06: the beacon on 0 and the four driving lamps on 1-4, in the order the
+owner gave with the harness in his hand ("pwm 1 i pwm 3 do swiatla pozycyjne, pwm 2
+stop, pwm 4 reflektory"). 5-7 are still unwritten.
 
 | Channel | Function | Channel | Function |
 |---|---|---|---|
-| 0 | **ULN2803 B1 (1B / PWM0) — yellow beacon, blinking** | 8 | arm base |
-| 1 | ULN2803 B2 — left headlight (was planned for 0) | 9 | arm shoulder |
-| 2 | ULN2803 B3 — camera light | 10 | arm elbow |
-| 3 | ULN2803 B4 — arm light | 11 | arm gripper |
-| 4 | ULN2803 B5 — rear light | 12 | camera pan |
-| 5 | ULN2803 B6 — side light | 13 | camera tilt |
-| 6 | ULN2803 B7 — signal light | 14 | spare |
-| 7 | ULN2803 B8 — auxiliary | 15 | spare |
+| 0 | **ULN2803 1B (PWM0) — yellow beacon, blinking** | 8 | arm base |
+| 1 | ULN2803 2B — **position lamp, lit whenever the rover runs** | 9 | arm shoulder |
+| 2 | ULN2803 3B — **stop lamp, lit while standing, dark while moving** | 10 | arm elbow |
+| 3 | ULN2803 4B — **second position lamp, lit whenever the rover runs** | 11 | arm gripper |
+| 4 | ULN2803 5B — **headlights, switched by the operator** | 12 | camera pan |
+| 5 | ULN2803 6B — free | 13 | camera tilt |
+| 6 | ULN2803 7B — free | 14 | spare |
+| 7 | ULN2803 8B — free | 15 | spare |
+
+**The four driving lamps** (`src/lights.cpp`, channels in `config.h` as
+`LIGHT_POSITION_A_CHANNEL`, `LIGHT_STOP_CHANNEL`, `LIGHT_POSITION_B_CHANNEL` and
+`LIGHT_HEAD_CHANNEL`) are on for a reason each. The two position lamps are written once
+at boot and never again: they mean "the computer is running", which is the one thing a
+lamp can say that the software knows for certain. The stop lamp follows the drive's own
+duty - lit while the wheels stand, dark while either side turns - so it cannot disagree
+with the motors, and its sense is the owner's ("normalnie świecą, a jak robot jedzie to
+gasną"). The headlights are the operator's: the panel chip, the pad binding and the `L`
+key all send `{"type":"light","id":"front","on":...}`, which is now wired to the chip
+instead of only being remembered. Telemetry carries a `lamps` block with the four states
+and the same register readback the beacon has, so a lamp that stays dark while the chip
+says full-on is a wiring answer rather than a software guess.
 
 **The yellow beacon** (channel 0 = ULN 1B = PWM0, `LIGHT_BEACON` in `config.h`) has two
 rhythms. With nothing being driven it is a heartbeat: one 200 ms flash every **two**

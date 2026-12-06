@@ -10,6 +10,7 @@
 #include <lwip/sockets.h>
 
 #include "config.h"
+#include "lights.h"
 #include "net_wifi.h"
 #include "pca9685.h"
 #include "secrets.h"
@@ -1307,6 +1308,9 @@ void WebController::handleCommand(uint8_t client, const char* type,
     const bool on = doc["on"] | false;
     if (strcmp(id, "front") == 0) {
       lightFront_ = on;
+      // The lamp itself follows the command: PWM4 is the headlights, and the panel
+      // chip is the only thing that switches them.
+      lamps().setHead(on);
     } else if (strcmp(id, "rear") == 0) {
       lightRear_ = on;
     } else if (strcmp(id, "beacon") == 0) {
@@ -1492,6 +1496,10 @@ void WebController::broadcastTelemetry() {
   lights["front"] = lightFront_;
   lights["rear"] = lightRear_;
   lights["beacon"] = lightBeacon_;
+
+  // The four driving lamps: what the chip is really holding, not what was asked.
+  JsonObject lampsJson = doc["lamps"].to<JsonObject>();
+  lamps().fillJson(lampsJson);
 
   // The yellow beacon: what the rover is really doing with the lamp, not what
   // the panel asked for.

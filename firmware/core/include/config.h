@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.60"
+#define FW_VERSION "0.4.61"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -458,6 +458,23 @@
 #define LIGHT_COUNT 8
 #define LIGHT_FIRST_CHANNEL 0
 #define LIGHT_CHANNEL(light) (LIGHT_FIRST_CHANNEL + (light))
+
+// The four driving lamps, as the owner wired them on 2026-12-06: "pwm 1 i pwm 3 do
+// swiatla pozycyjne ... pwm 2 to maja byc swiatla stop ... pwm 4 to maja byc
+// reflektory". These are PCA9685 channel numbers, not indices into the list above:
+// PWM0 is the beacon, and the two modules never share a channel.
+#define LIGHT_POSITION_A_CHANNEL 1
+#define LIGHT_POSITION_B_CHANNEL 3
+#define LIGHT_STOP_CHANNEL 2
+#define LIGHT_HEAD_CHANNEL 4
+// A Darlington input is on when the line is high, which is what the ULN2803A wants -
+// the same measured sense as the beacon's own flag, and here for the same reason: if
+// a lamp ever ends up wired the other way round, one number flips it instead of the
+// wiring.
+#define LIGHT_ACTIVE_LOW 0
+// The stop lamp follows the wheels, and "moving" is the drive's own duty: below this
+// the wheels are not turning and the lamp is lit. Above it they are, and it is dark.
+#define LIGHT_MOVING_DUTY 0.02f
 
 // The yellow beacon on the roof. One ULN2803A input, driven from its PCA channel,
 // lit while any joint is being driven - the visible twin of the warning beep, on

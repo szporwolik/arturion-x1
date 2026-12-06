@@ -783,8 +783,8 @@ Core to client:
 Telemetry fields: `ms`, `uptime`, `armed`, `fault`, `throttle`, `steer`,
 `left`, `right` (duty, -1..1), `seq`, `cmd`, `rssi`, `mode` (`sta`/`ap`),
 `ip`, `ssid`, `clients`, `control`, `controlName`, `controlIp`, `fw`, `heap`,
-`fs`, `cpu`, `temp`, `volt`, `distance`, `bump`, `servos`, `lights`, `bridge`,
-`test`, `sonar`, `buzzer`, `net` and `power` (see below). Sensor values are `null` until
+`fs`, `cpu`, `temp`, `volt`, `distance`, `bump`, `servos`, `lights`, `lamps`,
+`bridge`, `test`, `sonar`, `buzzer`, `net` and `power` (see below). Sensor values are `null` until
 the hardware exists. `distance` is the sonar median in centimetres or `null`; `bump` is four
 booleans in the order front-left, front-right, rear-left, rear-right, or `null`
 while the switches are unwired; `volt` is supply volts or `null` without a
@@ -798,6 +798,11 @@ that missed the `owner` frame still learns about a hand-over within 100 ms.
 
 - `heap` is `{free, total}` in bytes; the panel shows used/total.
 - `fs` is `{used, total}` for the LittleFS partition.
+- `lamps` is `{position, stop, head, moving, ok, reg}`: the four driving lamps on
+  PCA9685 channels 1-4 (two position lamps, the stop lamp and the headlights), what
+  the firmware is holding, and the four LED registers read back after each write the
+  way `beacon.reg` does. `stop` is `!moving`, and `moving` is the drive's own duty
+  above `LIGHT_MOVING_DUTY`, so the lamp cannot disagree with the wheels.
 - `net` is `{skip, slow, maxMs, room, div, stall, stallMs, clients}`: frames the
   send queue replaced or dropped on purpose (a fresher reading took the slot, or a
   client that had stopped reading was closed), frames that needed longer than
