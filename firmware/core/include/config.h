@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.54"
+#define FW_VERSION "0.4.55"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -482,7 +482,9 @@
 // flash every five seconds says "the software is running" without the noise of
 // the beep. Operator, 2026-12-06: "jak serwa nieaktywne ale soft dziala, mig raz
 // na 5 sekund, a jak serwa LB lub RB aktywne to w syncu z sygnalem dzwiekowym".
-#define BEACON_IDLE_PERIOD_MS 5000
+// Two seconds, not five: the owner asked for it to be noticeable while the rover
+// stands still - "do konca na postoju dioda by mogla czesciej migac, co 2 sekundy".
+#define BEACON_IDLE_PERIOD_MS 2000
 // 200 ms, not 80: a flash short enough to miss is not a heartbeat, and this one has
 // to be caught by a glance across the yard, not by watching for it.
 #define BEACON_IDLE_ON_MS 200

@@ -174,7 +174,11 @@ void loop() {
   g_web.loop();
   // The yellow beacon blinks while any joint is being driven - the same
   // condition and the same rhythm as the warning beep.
-  beacon().loop(now, g_web.servosActive());
+  // Two sources, one question: a joint being driven, or LB/RB being held on the
+  // pad. The second one is what the operator sees as "the servos are live": the
+  // panel only sends servo frames when the stick moves, so without it the lamp
+  // fell back to its slow heartbeat the moment the stick stopped.
+  beacon().loop(now, g_web.servosActive() || g_buzzer.warningRequested());
   // Nothing but a keystroke over the cable: it never waits, so the control loop
   // keeps its timing whether anybody is typing or not.
   consoleLoop();

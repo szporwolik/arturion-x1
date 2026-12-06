@@ -48,6 +48,9 @@ class Buzzer {
   const char* stateName() const { return stateName(state_); }
   static const char* stateName(State state);
   bool sounding() const { return toneOn_; }
+  // True while the panel keeps asking for the warning beep, which is what LB or RB
+  // being held means. It expires on its own, so a lost release cannot leave it on.
+  bool warningRequested() const { return warning_; }
   uint16_t toneHz() const { return toneHz_; }
   uint16_t beeps() const { return beeps_; }
 

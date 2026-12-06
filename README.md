@@ -266,15 +266,12 @@ one light the firmware drives by itself.
 | 7 | ULN2803 B8 — auxiliary | 15 | spare |
 
 **The yellow beacon** (channel 0 = ULN 1B = PWM0, `LIGHT_BEACON` in `config.h`) has two
-rhythms. With nothing being driven it is a heartbeat: one short flash (200 ms) every
-five seconds - long enough to catch from across the room, and the only sign that the
-software is alive.
-While any joint is being driven it blinks fast - 120 ms on, 130 ms off, about four
-flashes a second - the way a beacon on a works vehicle does. It used to share the
-warning beep's slow 250/750 ms rhythm; the owner asked for the faster one, and the two
-now keep their own timing: the lamp says "working", the tone says "you are holding the
-engines". It goes dark 400 ms after the last servo frame, which is the servo hold
-timeout.
+rhythms. With nothing being driven it is a heartbeat: one 200 ms flash every **two**
+seconds, the sign from across the room that the software is alive. The fast blink starts
+when **LB or RB is held on the pad** - the same "engines live" signal that makes the
+warning beep - and also whenever a joint is actually being driven: 120 ms on, 130 ms off,
+about four flashes a second, the way a beacon on a works vehicle looks. It goes dark 400 ms
+after the last such signal, which is the hold timeout, and the slow heartbeat resumes.
 
 As built on 2026-12-06 the lamp chain is +5 V -> resistor -> LED -> **ULN output 1C**,
 with **input 1B on PWM0**. It did not obey until the owner pulled the module's **COM**
