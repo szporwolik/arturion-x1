@@ -171,6 +171,13 @@ bool Ina219::readSample(uint32_t nowMs) {
 
   const float magnitude = fabsf(currentMa);
   if (magnitude > peakMa_) peakMa_ = magnitude;
+  // The lowest bus voltage since boot, the twin of the peak current: a lamp that
+  // flickers with the arm is either being rewritten or being starved, and this is
+  // the number that says which.
+  if (!hasMin_ || busV_ < minV_) {
+    minV_ = busV_;
+    hasMin_ = true;
+  }
 
   // Integrate only over a sane interval: after a long stall the elapsed time
   // says nothing about what the load was doing in between.

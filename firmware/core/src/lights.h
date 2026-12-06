@@ -62,6 +62,16 @@ class Lights {
   bool ok_ = true;
   uint32_t checkMs_ = 0;
   uint16_t rewrites_ = 0;
+  // Why a lamp had to be put back, split by what the chip claimed:
+  //   lostReset - the four registers read all zero, which is what a chip that lost
+  //               power or was re-initialised looks like;
+  //   lostOff   - full-off, so somebody switched it off on purpose;
+  //   lostPwm   - a pulse count where a level belongs, so somebody wrote this channel
+  //               through the servo path.
+  // A plain counter cannot tell those apart, and the fix is different for each.
+  uint16_t lostReset_ = 0;
+  uint16_t lostOff_ = 0;
+  uint16_t lostPwm_ = 0;
   // What the last put-back was: which lamp, what the chip claimed, and when. A
   // counter alone says "the chip lost something"; this says what, which is the
   // difference between a brownout and a misread.

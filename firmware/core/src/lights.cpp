@@ -128,12 +128,22 @@ void Lights::loop(uint32_t nowMs, bool moving) {
     const bool chipOn = (regs[1] & 0x10) != 0;   // LEDn_ON_H bit 4 = full on
     if (on == chipOn) continue;
     rewrites_ += 1;
+    // What the channel held when it was wrong. All four bytes zero is a reset; the
+    // full-off bit is somebody switching it off; anything else is a pulse that came
+    // through the servo path.
+    const bool allZero = regs[0] == 0 && regs[1] == 0 && regs[2] == 0 && regs[3] == 0;
+    const bool fullOff = regs[3] == 0x10;
+    if (allZero) lostReset_ += 1;
+    else if (fullOff) lostOff_ += 1;
+    else lostPwm_ += 1;
     snprintf(lastFix_, sizeof(lastFix_), "%s", kLamps[i].name);
     snprintf(lastFixReg_, sizeof(lastFixReg_), "%s", g_regs[i]);
     lastFixMs_ = nowMs;
     if (rewrites_ <= 3 || rewrites_ % 60 == 0) {
-      Serial.printf("[lights] %s was %s in the chip, putting it back %s (%u)\n", kLamps[i].name,
-                    chipOn ? "on" : "off", on ? "on" : "off", static_cast<unsigned>(rewrites_));
+      Serial.printf("[lights] %s was %s in the chip, putting it back %s (%u: reset %u off %u pwm %u)\n",
+                    kLamps[i].name, g_regs[i], on ? "on" : "off",
+                    static_cast<unsigned>(rewrites_), static_cast<unsigned>(lostReset_),
+                    static_cast<unsigned>(lostOff_), static_cast<unsigned>(lostPwm_));
     }
     writeChannel(kLamps[i].channel, on);
   }
@@ -188,6 +198,10 @@ void Lights::fillJson(JsonObject out) const {
   out["moving"] = moving_;
   out["ok"] = ok_;
   out["rewrites"] = rewrites_;
+  out["lost"] = String(lostReset_) + "/" + lostOff_ + "/" + lostPwm_;
+  out["lostReset"] = lostReset_;
+  out["lostOff"] = lostOff_;
+  out["lostPwm"] = lostPwm_;
   if (lastFix_[0] != '\0') {
     JsonObject last = out["lastFix"].to<JsonObject>();
     last["lamp"] = lastFix_;

@@ -194,6 +194,7 @@ void PowerMonitor::fillJson(JsonObject root, uint32_t nowMs) const {
     // dressed up as live.
     if (live) {
       out["mv"] = lroundf(device.busVoltage() * 1000.0f);
+      out["minMv"] = isnan(device.minV()) ? 0 : lroundf(device.minV() * 1000.0f);
       out["ma"] = lroundf(device.currentMa());
       out["mw"] = lroundf(device.powerMw());
       out["shunt"] = lroundf(device.shuntMillivolts() * 100.0f) / 100.0f;
