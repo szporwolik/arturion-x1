@@ -26,35 +26,62 @@ void Beacon::begin() {
 
 void Beacon::write(bool on) {
   if (!pca9685().present()) return;
-  writeOk_ = on ? pca9685().fullOn(channel()) : pca9685().fullOff(channel());
+  const bool level = BEACON_ACTIVE_LOW ? !on : on;
+  writeOk_ = level ? pca9685().fullOn(channel()) : pca9685().fullOff(channel());
+  // Read the four registers back straight away: a lamp that stays lit while
+  // the chip was told to switch it off is a wiring answer, not a software one,
+  // and this is what tells the two apart from the desk.
+  pca9685().readChannelRegs(channel(), regs_);
 }
 
+// Two rhythms, one lamp:
+//   idle   - a single short flash every five seconds. Not decoration: it is the
+//            only sign, from across the room, that the software is alive.
+//   active - blinking in step with the warning beep while any joint is driven.
+// Nothing here waits; the phase is a timestamp and the chip is only written when
+// the phase changes.
 void Beacon::loop(uint32_t nowMs, bool servosActive) {
-  if (!servosActive) {
-    if (active_) {
-      active_ = false;
-      lit_ = false;
-      write(false);
+  if (servosActive) {
+    if (!active_) {
+      // First pass with the joints live: light up at once, so the lamp answers the
+      // stick in the same frame the beep starts.
+      active_ = true;
+      lit_ = true;
+      phaseMs_ = nowMs;
+      write(true);
+      return;
     }
+    const uint32_t span = lit_ ? BEACON_ON_MS : BEACON_OFF_MS;
+    if (nowMs - phaseMs_ < span) return;
+    // Advance by the span rather than to "now": a pass that arrives late must not
+    // stretch the rhythm, which is what makes the lamp look like it is stumbling.
+    phaseMs_ += span;
+    if (nowMs - phaseMs_ > BEACON_ON_MS + BEACON_OFF_MS) phaseMs_ = nowMs;
+    lit_ = !lit_;
+    write(lit_);
     return;
   }
-  if (!active_) {
-    // First pass with the joints live: light up at once, so the lamp answers the
-    // stick in the same frame the beep starts.
-    active_ = true;
-    lit_ = true;
+
+  if (active_) {
+    // The joints stopped: dark, and the heartbeat starts from this moment.
+    active_ = false;
+    lit_ = false;
     phaseMs_ = nowMs;
-    write(true);
+    write(false);
     return;
   }
-  const uint32_t span = lit_ ? BEACON_ON_MS : BEACON_OFF_MS;
-  if (nowMs - phaseMs_ < span) return;
-  // Advance by the span rather than to "now": a pass that arrives late must not
-  // stretch the rhythm, which is what makes the lamp look like it is stumbling.
-  phaseMs_ += span;
-  if (nowMs - phaseMs_ > BEACON_ON_MS + BEACON_OFF_MS) phaseMs_ = nowMs;
-  lit_ = !lit_;
-  write(lit_);
+  const uint32_t since = nowMs - phaseMs_;
+  if (lit_) {
+    if (since < BEACON_IDLE_ON_MS) return;
+    lit_ = false;
+    phaseMs_ = nowMs;
+    write(false);
+    return;
+  }
+  if (since < BEACON_IDLE_PERIOD_MS) return;
+  lit_ = true;
+  phaseMs_ = nowMs;
+  write(true);
 }
 
 void Beacon::off(const char* reason) {
@@ -74,4 +101,8 @@ void Beacon::fillJson(JsonObject out) const {
   out["onMs"] = BEACON_ON_MS;
   out["offMs"] = BEACON_OFF_MS;
   out["ok"] = writeOk_;
+  char hex[13];
+  snprintf(hex, sizeof(hex), "%02X%02X%02X%02X", regs_[0], regs_[1], regs_[2], regs_[3]);
+  out["reg"] = hex;
+
 }

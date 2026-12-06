@@ -151,6 +151,12 @@ bool Pca9685::writeFull(uint8_t channel, bool on) {
   return false;
 }
 
+bool Pca9685::readChannelRegs(uint8_t channel, uint8_t* out4) {
+  if (!present_ || channel >= PCA9685_CHANNELS) return false;
+  return i2cBus().readRegisters(PCA9685_ADDR,
+                                static_cast<uint8_t>(REG_LED0_ON_L + 4 * channel), out4, 4);
+}
+
 bool Pca9685::fullOn(uint8_t channel) { return writeFull(channel, true); }
 bool Pca9685::fullOff(uint8_t channel) { return writeFull(channel, false); }
 

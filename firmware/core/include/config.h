@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.47"
+#define FW_VERSION "0.4.48"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -470,3 +470,13 @@
 // Same numbers as the beep on purpose: the lamp and the tone are one signal.
 #define BEACON_ON_MS BUZZER_WARNING_ON_MS
 #define BEACON_OFF_MS BUZZER_WARNING_OFF_MS
+// With nothing being driven the lamp is not dark, it is a heartbeat: one short
+// flash every five seconds says "the software is running" without the noise of
+// the beep. Operator, 2026-12-06: "jak serwa nieaktywne ale soft dziala, mig raz
+// na 5 sekund, a jak serwa LB lub RB aktywne to w syncu z sygnalem dzwiekowym".
+#define BEACON_IDLE_PERIOD_MS 5000
+#define BEACON_IDLE_ON_MS 80
+// A Darlington input is on when the line is high, which is what the ULN2803A wants.
+// If a lamp ever ends up wired the other way round (lit when the channel is low),
+// this one number flips the meaning instead of the wiring.
+#define BEACON_ACTIVE_LOW 0

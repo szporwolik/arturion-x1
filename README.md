@@ -264,14 +264,19 @@ planned. Channel 1 is no longer spare: it carries the yellow beacon since
 | 6 | ULN2803 B7 — signal light | 14 | spare |
 | 7 | ULN2803 B8 — auxiliary | 15 | spare |
 
-**The yellow beacon** (`LIGHT_BEACON` in `config.h`, one number to move it) blinks
-while any joint is being driven — the visible twin of the warning beep, on the same
-250 ms on / 750 ms off rhythm, so a glance from across the yard says "the arm is
-live" without listening. It goes dark 400 ms after the last servo frame, which is the
-servo hold timeout, and it is off whenever the rover is not driving a joint. Unlike a
+**The yellow beacon** (`LIGHT_BEACON` in `config.h`, one number to move it) has two
+rhythms. With nothing being driven it is a heartbeat: one short flash (80 ms) every
+five seconds, which is the only sign from across the room that the software is alive.
+While any joint is being driven it blinks in step with the warning beep - 250 ms on,
+750 ms off, the same two constants - so the lamp and the tone read as one signal. It
+goes dark 400 ms after the last servo frame, which is the servo hold timeout. Unlike a
 joint, the lamp is held with the chip's own full-on/full-off bits rather than a 50 Hz
 pulse, because a Darlington input wants a level and a lamp driven at 13 % duty only
-flickers.
+flickers. Telemetry reports `beacon.reg`, the four LED registers read back from the
+chip: `00000010` is full off, `00100000` is full on, and that is how a lamp that does
+not obey is told apart from a chip that was never told. If a lamp is ever wired for
+sinking logic (lit when the channel is low), `BEACON_ACTIVE_LOW` flips the meaning
+without touching the wiring.
 
 **How a light is wired.** The PCA9685 cannot drive an LED directly: an output sinks
 about 25 mA and sources less, and it must not be asked to carry a lamp. The ULN2803A

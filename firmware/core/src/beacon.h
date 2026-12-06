@@ -36,6 +36,7 @@ class Beacon {
   bool lit_ = false;
   bool writeOk_ = true;
   uint32_t phaseMs_ = 0;
+  uint8_t regs_[4] = {0, 0, 0, 0};   // last readback of the four LEDn registers
 };
 
 Beacon& beacon();

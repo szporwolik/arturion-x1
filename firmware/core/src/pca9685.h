@@ -39,6 +39,10 @@ class Pca9685 {
   // input wants and what makes a lamp stay lit rather than flicker at 13 % duty.
   bool fullOn(uint8_t channel);
   bool fullOff(uint8_t channel);
+  // The four LEDn registers as the chip really holds them (ON_L, ON_H, OFF_L,
+  // OFF_H). A lamp that does not do what it was told is either the chip or the
+  // wiring, and this is how the two are told apart from the desk.
+  bool readChannelRegs(uint8_t channel, uint8_t* out4);
 
   // True when this channel's normalised value is mirrored before it becomes a pulse.
   // The panel needs the answer to draw the arm the way the hardware moves it.
