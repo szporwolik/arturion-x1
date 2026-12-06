@@ -35,7 +35,7 @@ $env:OTA_PASSWORD = "the same password as in secrets.h"
 cd firmware/core
 pio run -e core-ota -t upload          # uses arturion-x1.local
 # if this computer cannot resolve .local:
-pio run -e core-ota -t upload --upload-port arturion-x1.local
+pio run -e core-ota -t upload --upload-port <the rover's address>
 ```
 
 The old image stays in the other application slot until the new one has booted,
@@ -1690,27 +1690,34 @@ pattern visible at a glance.
 
 ## Current limitations
 
-- The drive is wired and the firmware drives it, but no wheel has turned yet:
-  the first run needs an operator, a bench and blocks under the rover.
+- The drive is wired, every wheel has turned in every direction and the rover
+  drives on the floor; the bench numbers are in
+  [bench-tests.md](./bench-tests.md). What is still missing is a measured stall
+  current, so the overload threshold stays a starting value.
 - The INA219 thresholds are starting values, never calibrated against these
   motors and servos. Treat "protection active" as "the detector is running".
 - The servos are driven and calibrated on the bench: the PCA9685 answers, all six
-  channels move, and the windows in `config.h` are the by-eye ones. The lighting
-  driver is still UI state only (no lamp is switched yet), the bump switches are
+  channels move, and the windows in `config.h` are the by-eye ones. See
+  [arm-calibration.md](./arm-calibration.md). The four lamps and the beacon are
+  wired through the ULN2803A and are driven by the firmware; the bump switches are
   unwired, and the MPU6050 is on the I²C bus plan but nothing reads it.
-- The HC-SR04 readings have not yet been compared against a ruler. The band
+- The HC-SR04 measures and shows what it measures; it reads across the range on
+  the rover, but the numbers have not yet been compared against a ruler. The band
   edges (50/25/15 cm) are display colours, not measured stopping distances.
-- The buzzer is compiled and driven, but no tone has been heard on the real
-  board yet: the pitch, the loudness and the claim that its LEDC timer is
-  independent of the motor PWM are all still to be checked by ear and with the
-  wheels on blocks. ARM and NAVCAM overloads latch and are reported, but nothing removes servo
+- The buzzer sounds on the real board - the warning pattern, the horn, the eight
+  motifs, the tune and both boot chimes have been recorded through the camera's
+  microphone - but how loud it is, and how it sounds, are the operator's ear away
+  from being described honestly.
+- ARM and NAVCAM overloads latch and are reported, but nothing removes servo
   power: the MOSFET switch per rail is not fitted.
 - No encoders, so no measured speed is reported.
 - The camera is linked by the browser directly (its MJPEG stream is parsed by
   the panel and drawn to a canvas; stills and sound come from the camera's own
   endpoints); the rover never touches the video.
-- Both boards have DHCP reservations on the home network: `arturion-x1.local` for the
-  rover and `arturion-x1-cam01.local` for the camera. The panel still addresses the camera by
-  name, so the numbers are only a fallback for a device without mDNS.
+- Both boards hold DHCP reservations on the home network, and the addresses move
+  when a board is swapped: the current rover address is in `/api/status` and in the
+  panel's settings dialog, and the camera answers on `arturion-x1-cam01.local`. The panel
+  addresses both by name, so the numbers are only a fallback for a device without
+  mDNS.
 - Control is plain HTTP/WS on a trusted local network. Do not expose it to the
   internet.

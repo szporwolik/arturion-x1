@@ -27,7 +27,6 @@ class Beacon {
   // that never changes cannot be told apart from a chip that never switched - and
   // that is exactly the question a new light asks.
   void force(int level);
-  int forced() const { return forced_; }
 
   bool active() const { return active_; }   // something has the joints live
   bool lit() const { return lit_; }         // the lamp is on in this phase

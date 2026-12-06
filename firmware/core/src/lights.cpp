@@ -88,17 +88,16 @@ void Lights::setHead(bool on) {
 void Lights::loop(uint32_t nowMs, bool moving) {
   // A wiring check owns its channel for as long as it runs: blink it, leave every
   // other lamp alone, and put the logic back in charge when it expires.
-  if (checkChannel_ >= 0) {
+  if (checkLamp_ >= 0) {
     if (nowMs >= checkUntilMs_) {
-      Serial.printf("[lights] check %s expired\n", checkName_);
-      checkChannel_ = -1;
-      checkName_[0] = '\0';
+      Serial.printf("[lights] check %s expired\n", kLamps[checkLamp_].name);
+      checkLamp_ = -1;
       writeAll();
     } else {
       if (nowMs - checkPhaseMs_ >= LIGHT_CHECK_BLINK_MS) {
         checkPhaseMs_ = nowMs + (nowMs - checkPhaseMs_ - LIGHT_CHECK_BLINK_MS);
         checkLit_ = !checkLit_;
-        writeChannel(static_cast<uint8_t>(checkChannel_), checkLit_);
+        writeChannel(kLamps[checkLamp_].channel, checkLit_);
       }
       return;
     }
@@ -150,8 +149,8 @@ void Lights::loop(uint32_t nowMs, bool moving) {
     } else {
       lostPwm_ += 1;
     }
-    snprintf(lastFix_, sizeof(lastFix_), "%s", kLamps[i].name);
     snprintf(lastFixReg_, sizeof(lastFixReg_), "%s", g_regs[i]);
+    lastFixLamp_ = static_cast<int8_t>(i);
     lastFixMs_ = nowMs;
     if (rewrites_ <= 3 || rewrites_ % 60 == 0) {
       Serial.printf("[lights] %s was %s in the chip, putting it back %s (%u: reset %u off %u pwm %u)\n",
@@ -181,27 +180,26 @@ void Lights::writeAll() {
 
 bool Lights::check(const char* which, uint32_t nowMs) {
   if (which == nullptr || which[0] == '\0' || strcmp(which, "off") == 0) {
-    if (checkChannel_ >= 0) {
-      Serial.printf("[lights] check %s done\n", checkName_);
+    if (checkLamp_ >= 0) {
+      Serial.printf("[lights] check %s done\n", kLamps[checkLamp_].name);
     }
-    checkChannel_ = -1;
-    checkName_[0] = '\0';
+    checkLamp_ = -1;
     checkUntilMs_ = 0;
     writeAll();
     return true;
   }
-  int8_t channel = -1;
+  int8_t lamp = -1;
   for (uint8_t i = 0; i < kLampCount; ++i) {
-    if (strcmp(which, kLamps[i].name) == 0) channel = static_cast<int8_t>(kLamps[i].channel);
+    if (strcmp(which, kLamps[i].name) == 0) lamp = static_cast<int8_t>(i);
   }
-  if (channel < 0) return false;
-  checkChannel_ = channel;
-  snprintf(checkName_, sizeof(checkName_), "%s", which);
+  if (lamp < 0) return false;
+  checkLamp_ = lamp;
   checkLit_ = false;
   checkPhaseMs_ = nowMs;
   checkUntilMs_ = nowMs + LIGHT_CHECK_MS;
-  Serial.printf("[lights] check: blinking %s on channel %d for %lu s\n", checkName_,
-                static_cast<int>(channel), static_cast<unsigned long>(LIGHT_CHECK_MS / 1000UL));
+  Serial.printf("[lights] check: blinking %s on channel %u for %lu s\n", kLamps[lamp].name,
+                static_cast<unsigned>(kLamps[lamp].channel),
+                static_cast<unsigned long>(LIGHT_CHECK_MS / 1000UL));
   return true;
 }
 
@@ -217,13 +215,13 @@ void Lights::fillJson(JsonObject out) const {
   out["lostOff"] = lostOff_;
   out["lostPwm"] = lostPwm_;
   out["recoveries"] = recoveries_;
-  if (lastFix_[0] != '\0') {
+  if (lastFixLamp_ >= 0) {
     JsonObject last = out["lastFix"].to<JsonObject>();
-    last["lamp"] = lastFix_;
+    last["lamp"] = kLamps[lastFixLamp_].name;
     last["reg"] = lastFixReg_;
     last["ageMs"] = millis() - lastFixMs_;
   }
-  if (checkChannel_ >= 0) out["check"] = checkName_;
+  if (checkLamp_ >= 0) out["check"] = kLamps[checkLamp_].name;
   JsonObject regs = out["reg"].to<JsonObject>();
   for (uint8_t i = 0; i < kLampCount; ++i) {
     regs[kLamps[i].name] = g_regs[i];

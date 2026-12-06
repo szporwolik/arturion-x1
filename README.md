@@ -22,11 +22,21 @@ teaches more than a plan that happened to work, and this repository carries both
 
 ## Project status
 
-The electronics are being assembled on a 90 × 150 mm prototyping board: the
-controller, the motor driver and the three current monitors are wired, and the
-first bench tests of the drive are next. Everything below distinguishes what is
-mounted, what the firmware implements, and what has actually been measured on
-hardware.
+The rover is assembled and drives. Four plywood wheels on a 400 × 300 mm
+plywood chassis, two N20 gearmotors through a TB6612FNG, three INA219 monitors on
+the 5 V rails, four lamps and a beacon on a PCA9685 through a ULN2803A, six
+servos (four for the arm, two for camera pan/tilt), an HC-SR04 on the nose, a
+buzzer, and the XIAO ESP32-S3 camera on its mast. Mission control runs in a
+browser, the rover is a plain Wi-Fi client, and both boards update over the air.
+
+What that means in practice, and what it does not: the drive, the monitors, the
+lamps, the buzzer, the rangefinder and the camera stream have all been exercised
+on this hardware and the numbers are in [docs/bench-tests.md](docs/bench-tests.md)
+and [docs/firmware-core.md](docs/firmware-core.md). The parts that are still
+promises are listed as unchecked in the roadmap below — bump sensors and the IMU
+are not wired, motor stall current and the overload thresholds have not been
+measured against a meter, and the rover has no encoders, so speed and distance
+remain estimates.
 
 ## Planned capabilities
 
@@ -78,20 +88,20 @@ proven on real hardware:
 | Subsystem | Part | Mounted | Firmware | Tested on hardware |
 |---|---|---|---|---|
 | Main controller | ESP32-WROOM-32D, HW-394, 30-pin, USB-C | yes | yes | yes — boots, joins Wi-Fi, serves the panel |
-| Motor driver | TB6612FNG | yes | yes — 20 kHz LEDC, 10 bit, ramps, modes | no — nothing has turned yet |
-| Current monitor | 3 × INA219, R100 (0.1 Ω) shunt | yes | yes — 20 Hz sampling, peaks, energy | no — readings not yet checked against a meter |
-| Lighting driver | ULN2803A | yes | no — lights are still UI state only | no |
-| Drive motors | 2 × GA12-N20, 100 RPM | yes | yes — differential mix, soft start | no |
+| Motor driver | TB6612FNG | yes | yes — 20 kHz LEDC, 10 bit, ramps, modes | yes — every wheel in every direction, 29-cycle bench run |
+| Current monitor | 3 × INA219, R100 (0.1 Ω) shunt | yes | yes — 20 Hz sampling, peaks, energy | yes — currents consistent with the bench runs; still not compared against a meter |
+| Lighting driver | ULN2803A | yes | yes — four lamps and the beacon on PCA9685 channels 0–4 | yes — every channel blinked on its own and matched by eye |
+| Drive motors | 2 × GA12-N20, 100 RPM | yes | yes — differential mix, soft start | yes — 41–52 mA per wheel at full duty, reversible, symmetric |
 | Servo controller | PCA9685 | yes — 0x40 on the 90 × 150 board, servo V+ from its header | yes — 50 Hz, 12-bit, per-channel windows, ramped targets | yes — six channels driven from the bench console and the sweeps |
-| Arm servos | 4 × Miuzei metal-gear 9 g | yes | yes — ramped, hold-to-run, per-joint calibration in `config.h` | yes — travel and current measured on the bench, positions confirmed by eye |
-| Camera servos | 2 × pan/tilt | yes (mast) | yes — same ramp as the arm | no — not measured yet |
+| Arm servos | 4 × Miuzei metal-gear 9 g | yes | yes — ramped, hold-to-run, per-joint calibration in `config.h` | yes — see [docs/arm-calibration.md](docs/arm-calibration.md) |
+| Camera servos | 2 × pan/tilt | yes (mast) | yes — same ramp as the arm | yes — the mast pans and tilts; endpoints set by eye |
 | Camera | Seeed XIAO ESP32-S3 Sense | yes (mast) | yes (separate firmware) | yes — stream, stills, audio |
-| IMU | MPU6050 | planned | no | no |
-| Distance | HC-SR04 | yes — VCC 5 V, TRIG GPIO33, ECHO GPIO34 via a 68k/100k divider | yes — 10 Hz, interrupt-driven echo, 5-sample median | software only — no echo has been measured yet |
-| Bumpers | 3 × lever microswitch | planned | no — telemetry sends `null` | no |
-| Buzzer | KY-006 passive buzzer | yes — D4/GPIO4, middle pin unconnected | yes — LEDC channel 8, warning pattern and horn | no — no tone has been heard yet |
+| IMU | MPU6050 | no | no | no |
+| Distance | HC-SR04 | yes — VCC 5 V, TRIG GPIO33, ECHO GPIO34 via a 68k/100k divider | yes — 10 Hz, interrupt-driven echo, 5-sample median | yes — live readings across the range; not yet checked against a ruler |
+| Bumpers | 3 × lever microswitch | no | no — telemetry sends `null` | no |
+| Buzzer | KY-006 passive buzzer | yes — D4/GPIO4, middle pin unconnected | yes — LEDC channel 8, warning pattern, horn, tunes | yes — tunes and motifs recorded through the camera's microphone |
 | Power | 5 V power bank, nominal 10,000 mAh | yes | — | partly — 5 V rail measured by the INA219s |
-| Chassis | 400 × 300 × 6 mm plywood | no | — | no |
+| Chassis | 400 × 300 × 6 mm plywood | yes — four wheels, printed hubs | — | yes — drives on a smooth floor |
 
 ### Power distribution
 
@@ -408,8 +418,11 @@ The band edges (50 / 25 / 15 cm) only paint the gauge and the chart. They are
 The buzzer needs no wheel and no arm, and it is the quickest way to hear whether
 the board and the wiring agree:
 
-1. Power the rover and open the panel. Nothing should be audible — the buzzer is
-   silent from boot until something asks for a sound.
+1. Power the rover and listen: two notes (G5 → B5) mean the board is running,
+   and a few seconds later three rising notes (G5 → C6 → E6) mean it is on the
+   Wi-Fi. A rover powered before the router is up plays the first and the second
+   when the link finally appears. Silence after that is correct — nothing else
+   sounds until something asks for it.
 2. Hold the gamepad deadman (LB) or Shift on the keyboard: the warning pattern
    starts, 150 ms of tone every half second, and stops the moment the button is
    released. RB does the same, and holding both does not double the sound.
@@ -431,19 +444,24 @@ the board and the wiring agree:
 ```text
 arturion-x1/
 ├── firmware/
-│   ├── core/           # Main ESP32 firmware (PlatformIO, HTTP + WebSocket)
-│   └── navcam/         # Camera firmware
-├── mission-control/    # HTML, CSS and JavaScript frontend
+│   ├── core/            # Main ESP32 firmware (PlatformIO, HTTP + WebSocket)
+│   │   ├── include/     # config.h, secrets.example.h
+│   │   ├── src/         # one module per job: drive, arm, lights, buzzer, …
+│   │   └── partitions_arturion.csv
+│   └── navcam/          # Camera firmware (stream, stills, microphones)
+├── mission-control/     # HTML, CSS and JavaScript frontend
 ├── hardware/
-│   ├── electronics/    # BOM, pinout and wiring notes
+│   ├── electronics/     # BOM, pinout and wiring notes
 │   └── schematics/
 ├── mechanical/
-│   ├── openscad/        # Parametric source models (drive-assembly.scad)
-│   ├── stl/
+│   ├── openscad/        # Parametric sources: drive, enclosures, accessories, camera
+│   ├── stl/             # Exported parts
 │   └── 3mf/
-├── docs/               # Architecture and build documentation
-├── missions/           # Experiments and mission logs
-├── assets/             # Logo and shared media
+├── tools/bench/         # Bench harnesses that drive the rover over its own protocol
+├── docs/                # Architecture, firmware and measurement documentation
+├── missions/            # Experiments and mission logs
+├── assets/              # Logo and shared media
+├── LICENSE              # MIT
 └── README.md
 ```
 
@@ -616,7 +634,7 @@ second LEDC speed group, whose timer is not the one running the 20 kHz motor PWM
 Changing the buzzer's pitch therefore cannot retune the motor drive, and the
 reverse is true as well.
 
-Five sounds, in this priority:
+Seven sounds, in this priority:
 
 | State | When | Sound |
 |---|---|---|
@@ -801,8 +819,8 @@ every 20 s and scans again every 60 s, which is what picks the rover up when the
 hotspot is switched on *after* the rover has booted.
 
 The rover's address is whatever the router or the phone hands out, so the panel's
-settings dialog keeps a rover-address field (`arturion-x1.local` at home,
-`arturion-x1.local`, or the address the phone lists for its client). With no
+settings dialog keeps a rover-address field (`arturion-x1.local`, or the address
+the router or the phone lists for its client). With no
 network there is nothing to connect to: the status LED shows **three short blinks
 every two seconds** and the rover keeps scanning, so "alone" no longer looks like
 "dead".
@@ -841,9 +859,11 @@ handled explicitly:
   flight and one waiting. While the socket is congested a newer telemetry frame
   takes the waiting slot, because a stale reading is worth less than the next
   one; a fault, a hand-over or an `ack` is marked critical and is never dropped
-  to make room for a gauge. A client that has taken nothing for four seconds is
-  closed rather than resumed: half a frame on the wire cannot be repaired, and
-  the panel reconnects in under a second.
+  to make room for a gauge. A client that has taken nothing for fifteen seconds
+  (`WS_SEND_STUCK_MS`) is closed rather than resumed: half a frame on the wire
+  cannot be repaired, and the panel reconnects in under a second. The limit is
+  generous on purpose — at four seconds a merely slow link was closed and the
+  panel showed a disconnect loop every few seconds.
 - **Nothing is written to a socket that is still negotiating.** `WebSocketsServer`
   reports a client as connected from the moment its TCP socket is accepted, while
   the browser is still waiting for the HTTP 101 — writing telemetry into it kills
@@ -866,7 +886,7 @@ panel and a frozen rover look identical from a browser; `stallMs` is what tells
 them apart. Measured after the 0.3.2 flash: one panel alone sees 9.8 Hz with
 `stallMs` ≤ 27 ms, and with a second socket that stops reading attached, the loop
 still never blocks (`stallMs` ≤ 98 ms) while the stalled peer is closed after
-four seconds. Under 0.3.1 the same peer blocked the loop for 4.1 s.
+fifteen seconds. Under 0.3.1 the same peer blocked the loop for 4.1 s.
 ## Firmware updates over Wi-Fi
 
 The first firmware on each board goes in through the cable. After that both the
@@ -935,15 +955,17 @@ Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/na
 - [x] Soft start for the drive ramp.
 - [x] HC-SR04 distance sensor and its 60 s chart (a gauge: it never touches the motors).
 - [x] KY-006 buzzer: warning signal while LB/RB is held, horn with priority, failsafe timeouts.
-- [ ] Confirm the buzzer's pitch and loudness on the real board, and that its LEDC channel never disturbs the motor PWM.
+- [x] Confirm the buzzer's pitch and loudness on the real board, and that its LEDC channel never disturbs the motor PWM.
+- [x] Six servos on the PCA9685, calibrated against the arm's measured workspace.
+- [x] Build and calibrate the robotic arm and the camera pan/tilt.
+- [x] Four driving lamps and the beacon, with a per-lamp wiring check and a register watchdog.
+- [x] Build four-wheel rolling chassis and validate steering on a smooth floor.
+- [x] Single wheel, hub, shaft and reduction: hubs printed, wheels rolling.
+- [x] Integrate camera and measure video latency and control responsiveness.
 - [ ] Verify the sonar against a ruler (the reading is a gauge; there is nothing to calibrate in the drive).
-- [ ] Verify motor stall current, power-bank behavior and actual component masses.
+- [ ] Verify motor stall current, power-bank behaviour and actual component masses.
 - [ ] Calibrate the overload thresholds against measured motor and servo currents.
-- [ ] Assemble and test a single wheel, hub, shaft and reduction gearbox.
-- [ ] Build four-wheel rolling chassis and validate steering on a smooth floor.
-- [ ] Add servo control (PCA9685), sensors and lighting.
-- [ ] Integrate camera and measure video latency and control responsiveness.
-- [ ] Build and calibrate the robotic arm and pan/tilt mechanism.
+- [ ] Wire the bump sensors and the IMU.
 - [ ] Document the first mission.
 
 ## Safety and limitations
@@ -993,4 +1015,7 @@ provide a physical means of disconnecting power.
 
 ## License
 
-Not selected yet. No open-source license is implied until one is added by the project owner.
+MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Szymon Porwolik. The third-party
+parts this project borrows ideas from keep their own licences, listed where they
+are used (the arm's inspiration and the camera enclosure are noted in
+[docs/engineering-notes.md](docs/engineering-notes.md)).

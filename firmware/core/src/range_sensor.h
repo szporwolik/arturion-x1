@@ -32,12 +32,9 @@ class RangeSensor {
   float rawCm() const { return rawCm_; }
   uint32_t lastValidMs() const { return lastValidMs_; }
   uint32_t ageMs(uint32_t nowMs) const;
-  uint8_t medianCount() const { return medianCount_; }
 
   uint16_t okCount() const { return okCount_; }
   uint16_t timeoutCount() const { return timeoutCount_; }
-  uint16_t rangeCount() const { return rangeCount_; }
-  uint16_t retryCount() const { return retryCount_; }
 
   // The measurement as the panel sees it: distance and status, and a plain-word
   // verdict for the card's label. Nothing here decides anything about the drive.
@@ -65,7 +62,8 @@ class RangeSensor {
 
   float medianCm_ = NAN;
   float rawCm_ = NAN;
-  float window_[SONAR_MEDIAN_N] = {0};  uint8_t windowCount_ = 0;
+  float window_[SONAR_MEDIAN_N] = {0};
+  uint8_t windowCount_ = 0;
   uint8_t windowNext_ = 0;
   uint8_t medianCount_ = 0;
   uint32_t lastValidMs_ = 0;

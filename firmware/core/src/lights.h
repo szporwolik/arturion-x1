@@ -48,7 +48,6 @@ class Lights {
   // nobody drives - and with four lamps on four channels that is exactly the
   // question a new harness asks.
   bool check(const char* which, uint32_t nowMs);
-  const char* checking() const { return checkName_; }
 
  private:
   void writeChannel(uint8_t channel, bool on);
@@ -74,21 +73,19 @@ class Lights {
   uint16_t lostPwm_ = 0;
   uint16_t recoveries_ = 0;
   bool rebuilding_ = false;
-  // What the last put-back was: which lamp, what the chip claimed, and when. A
-  // counter alone says "the chip lost something"; this says what, which is the
-  // difference between a brownout and a misread.
-  char lastFix_[8] = "";
+  // What the last put-back was, as an index into the lamp table plus the register it
+  // read: a counter alone says "the chip lost something", this says what, which is
+  // the difference between a brownout and a misread. An index rather than a copied
+  // name, so there is no buffer to size and no chance of one outliving its source.
+  int8_t lastFixLamp_ = -1;
   char lastFixReg_[9] = "";
   uint32_t lastFixMs_ = 0;
-  // The channel under test, or -1. checkName_ is a copy of what the caller asked
-  // for, not a pointer to it: the caller's string lives inside a command document
-  // that is freed the moment the command returns, and a name that outlives its
-  // document is how the telemetry grew a corrupted frame on 2026-12-06.
-  int8_t checkChannel_ = -1;
+  // The lamp under test, as an index into the table, or -1: an index outlives the
+  // command document the name came from, and it is what the check actually needs.
+  int8_t checkLamp_ = -1;
   bool checkLit_ = false;
   uint32_t checkPhaseMs_ = 0;
   uint32_t checkUntilMs_ = 0;
-  char checkName_[8] = "";
 };
 
 Lights& lamps();

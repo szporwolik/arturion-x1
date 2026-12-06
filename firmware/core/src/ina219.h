@@ -35,10 +35,8 @@ class Ina219 {
   Status status(uint32_t nowMs, uint32_t staleMs) const;
 
   float peakMa() const { return peakMa_; }
-  // The lowest bus voltage measured since boot (or since resetMin), NAN until the
-  // first conversion.
+  // The lowest bus voltage measured since boot, NAN until the first conversion.
   float minV() const { return hasMin_ ? minV_ : NAN; }
-  void resetMin() { hasMin_ = false; }
   float chargeMah() const { return chargeMah_; }
   float energyWh() const { return energyWh_; }
   void resetPeak() { peakMa_ = 0.0f; }
