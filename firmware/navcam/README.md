@@ -91,6 +91,36 @@ presets never half-apply. `auto` hands control back to the sensor. The panel
 stores the last values in the rover's `/config.json` (`cam.view`) and pushes
 them here when it connects.
 
+**A setting survives the driver being rebuilt.** Six things rebuild the camera —
+a still (`/capture` rebuilds twice, at 1600×1200 and back), a change of `size`, an
+automatic recovery, the boot retry — and each one closes the driver and opens it
+again, which resets every sensor register. So the settings live in `ViewSettings`
+and are re-applied by one function on every rebuild:
+
+- brightness, contrast, saturation, sharpness, effect, mirror and flip, always;
+- the exposure side of a preset (`gainceiling`, `ae_level`, `aec2`) once somebody
+  has chosen a preset, because before that the sensor's own defaults are what a
+  fresh boot has always looked like;
+- the colour default for this sensor (`saturation = -2` on an OV3660) only at the
+  first `esp_camera_init()` of a boot, never again. It used to be re-applied on
+  every rebuild, so taking a photo quietly changed the picture while the panel
+  still showed the same preset name.
+
+Measured 2026-12-07 with `tools/bench/cam-settings.py`: after preset *sunny* and a
+hand-set saturation, a still moved the frame by 0.5 % of luma and 3.2 % of chroma
+and a size round trip by 0.9 % and 2.1 %, against 2.7 % of drift with nothing
+happening at all. The same script measures what the old behaviour cost by setting
+the forced value on purpose: 27 % of chroma.
+
+**Everything that touches the sensor holds one mutex.** `g_camGate` is taken for a
+whole frame grab, for a rebuild, and — since 2026-12-07 — also by `/settings` and
+by the quality restore at the end of a stream, which used to call into the driver
+unprotected. `esp_camera_sensor_get()` returns a pointer into driver state that
+`esp_camera_deinit()` frees, so an unguarded `set_*` can land in a driver another
+task is closing. Callers that already hold the gate use the `…Locked()` variants;
+the mutex is not recursive and taking it twice in one path is a deadlock.
+`tools/bench/cam-stress.py` is the "everything at once" check.
+
 Every answer carries `Access-Control-Allow-Origin: *`. That is what lets the
 panel read pixels (brightness histogram, motion trace) and sound (spectrogram,
 spectrum, oscillogram) **straight from the camera**, instead of asking the rover

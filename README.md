@@ -458,6 +458,7 @@ arturion-x1/
 │   ├── stl/             # Exported parts
 │   └── 3mf/
 ├── tools/bench/         # Bench harnesses that drive the rover over its own protocol
+├── tools/host-test/     # Firmware logic built for the PC: the drive failsafe, with a stub Arduino
 ├── docs/                # Architecture, firmware and measurement documentation
 ├── missions/            # Experiments and mission logs
 ├── assets/              # Logo and shared media
@@ -839,9 +840,20 @@ second and the motors stop. It releases the drive rather than latching a fault �
 a gap in the stream is the link, not the operator, and the bench showed one 572 ms
 telemetry gap in a three-minute run was enough to trip it, so holding the deadman
 again is all it takes to go on. Only STOP, a drive overcurrent and the bootloader
-latch something to clear. The watchdog is meant to catch a lost panel, not a
-congested one, so the things that can make a *healthy* rover look silent are
-handled explicitly:
+latch something to clear.
+
+**That watchdog does not live in the control loop.** A socket can hold the loop for
+seconds — the framework's HTTP server waits up to five seconds for a request body —
+and a timeout that only runs inside a loop that is not running is not a timeout.
+The 300 ms window is therefore enforced by a small task of its own (`safety.cpp`),
+which reads the armed flag and the age of the last drive command and, when the
+window expires, writes the motor driver's short brake straight to the pins until a
+fresh command or a disarm arrives. It decides nothing else: latching, `clear` and
+re-arming stay where they were. Measured on 2026-12-07: a partial HTTP request held
+the loop for 5.1 s, the brake came at 301 ms, and no fault was latched.
+
+The watchdog is meant to catch a lost panel, not a congested one, so the things
+that can make a *healthy* rover look silent are handled explicitly:
 
 - **A frame is never written into a full socket.** `NetworkClient::write` waits
   for a closed window in one-second slices, up to ten times, then drops the
@@ -1014,6 +1026,14 @@ provide a physical means of disconnecting power.
 ## First mission
 
 **Mission 001 — First Drive:** demonstrate controlled forward/reverse motion, steering and automatic stop on loss of communication.
+
+## Reviews and known issues
+
+- [docs/review-2026-12-07.md](docs/review-2026-12-07.md) — five findings from a
+  code review (a blocked loop that could outlive the drive timeout, STOP leaving a
+  servo ramp running, unguarded sensor access on the camera, settings lost on a
+  rebuild, a governor fed a clock that always read zero), what was fixed, and how
+  each fix was measured.
 
 ## License
 

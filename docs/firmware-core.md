@@ -923,6 +923,17 @@ drives, the parent wants to watch. Exactly one panel holds the sticks:
   duty is cut and the bridge brakes, but nothing latches, because a gap in the
   stream is a Wi-Fi problem and not a decision by the operator. Holding the
   deadman again arms it.
+- **The 300 ms window is enforced outside the control loop.** The loop can be held
+  for seconds by a socket — the framework's HTTP server waits up to
+  `HTTP_MAX_DATA_WAIT` (5 s) for a request body — and a timeout checked inside a
+  loop that is not running is not a timeout. `DriveWatchdog`
+  (`src/safety.{h,cpp}`, a FreeRTOS task, 10 ms period) reads the armed flag and the
+  timestamp of the last accepted drive frame, and writes the TB6612 short brake
+  straight to the pins when the window expires, keeping it written until a fresh
+  command or a disarm arrives. It makes no other decision: `clear`, latching and
+  re-arming stay in `WebController`. Measured on 2026-12-07: a partial HTTP request
+  held the loop for 5.1 s and the brake came at 301 ms, with telemetry reporting
+  `safety.trips`, `safety.gapMs` and `net.stall`/`net.stallMs` afterwards.
 - Releasing the deadman brakes the rover where it is instead of letting it coast:
   the wheels must be stopped by the time the operator's thumb is off the button,
   which is what "I am not controlling it any more" has to mean for a machine that
@@ -1011,6 +1022,17 @@ servo command is refused with servo driver missing instead of being swallowed.
 - **The first command to a joint is not ramped**: a channel that has never been
   given a pulse is slack, so it has no position to ramp from. It is written where
   the operator asked and ramped from there.
+- **A STOP cancels the ramp it interrupts.** `stopAll()` calls `freezeServos()`,
+  which sets every driven joint's target to the pulse already written to the chip:
+  the joint stands where the stop found it instead of finishing a journey nobody
+  asked it to finish any more, and `clear` cannot resume the old ramp. What happens
+  next is the hold timeout, unchanged — a joint nobody refreshes is released after
+  `SERVO_HOLD_TIMEOUT_MS`. Whether a stopped arm should hold or go slack is still
+  the owner's decision, and this function does not make it.
+- **`servo_us` obeys the fault too.** A raw pulse used to be a way past a latched
+  STOP; it now answers `fault latched, clear first` like every other servo command,
+  and it records the pulse in the ramp model so a later freeze or ramp starts from
+  where the joint really is.
 - Telemetry carries servo: {present, minUs, maxUs, slewPerSec} and /api/status the
   same, so a rover without the driver looks normal and a rover with it can be told
   apart. `servos[]` is the pulse the joints are being *driven* with, not the last
@@ -1135,6 +1157,34 @@ matters more than elegance. What the panel does on its own, without a reload:
 | Camera stalls without closing the socket | after 4 s without a new frame the panel says `obraz stanął`, relinks, and shows the honest empty state instead of a frozen picture |
 | Camera answers only on the other address | the name is tried first, the access-point address second, and both again on every retry |
 | Tab hidden or closed | socket closed on purpose (no silent client), drive released by the command timeout |
+
+### Measuring a link that is struggling
+
+The send queue distinguishes two things that look alike from a browser: a link
+that is slow, and a peer that has stopped reading. They need two clocks, and using
+one for both is what hid congestion until 2026-12-07:
+
+- `sendStartMs_` is when the frame in flight began to go on the wire. Its age is
+  what the frame cost, and that is what the governor's `txSlow_` and `txMaxMs_`
+  are made of. Every successful partial write refreshed the *other* clock, so
+  measuring the frame with it reported zero for the frame that had just finished
+  and the governor never saw a slow link.
+- `sendSinceMs_` is when the socket last took a byte. Its age answers "has this
+  peer stopped reading", and reaching `WS_SEND_STUCK_MS` closes the client,
+  because half a frame on the wire cannot be repaired.
+
+A replaced waiting frame now counts as congestion as well (`txSkipped_`): a link
+that cannot drain the frame it already has is exactly the link that should drop to
+a lower telemetry rate. Measured with `tools/bench/tx-pressure.js` on 2026-12-07: a
+second client reading one frame per 250 ms produced `net.slow` 0 → 11,
+`net.maxMs` 2713 ms and `net.div` 5, and the rate came back to 10 Hz once that
+client left.
+
+The stall counters were half-blind in the same way: the gap between two *passes*
+cannot see a block that happens *inside* one. `net.stallMs` and the `stalled` test
+that decides between "cut now" and "release the drive" also look at how long the
+sockets held the current pass, which is the number that matters — a pass that
+waited 5.1 s in `http_.handleClient()` entered on time.
 
 On the camera side the same idea: a sensor that returns no frames for ~half a
 second gets its driver torn down and restarted (three failed recoveries in a row
