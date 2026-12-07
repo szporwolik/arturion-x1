@@ -299,9 +299,9 @@ The panel is served by the core and works without any installation:
   adds voltage, power, peak, energy, charge, the plot caption and the two reset
   buttons. Hiding rows changes the card's height, and the `ResizeObserver` on
   the grid redraws the canvases into their new box, so no chart is left
-  squashed. Measured at 1920×1080: the card is 489 px compact against 853 px in
-  detail, which is what lets the drawings, the power card and telemetry share a
-  1080p screen without a scroll for the right column.
+  squashed. Measured at 1920×1080 on the published panel: the card is 464 px
+  compact against 828 px in detail, which is what lets the drawings, the power
+  card and telemetry share a 1080p screen without a scroll for the right column.
 - **Credit line**: under the grid, `By Artur and Szymon · see source code` with
   the repository mark, so the build has a name on it and a way back to the
   source. It is plain text and one link: no scripts, no fonts, no network calls.
