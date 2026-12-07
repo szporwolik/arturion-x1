@@ -3,7 +3,7 @@
 // Identity ------------------------------------------------------------------
 // Both boards carry the same number, always: one build, one version, so a board
 // left behind on the shelf is visible in the footer instead of hiding.
-#define FW_VERSION "0.5.0"
+#define FW_VERSION "0.5.1"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------

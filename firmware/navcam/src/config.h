@@ -10,7 +10,7 @@
 
 // Both boards carry the same number, always: the rover's config.h says the same
 // thing, and the footer prints both so a mismatch cannot go unnoticed.
-#define NAVCAM_FW_VERSION "0.5.0"
+#define NAVCAM_FW_VERSION "0.5.1"
 
 // --------------------------------------------------------------------- camera
 // The OV2640/OV3660 on the Sense expansion board, wired to fixed GPIOs.
