@@ -1,86 +1,213 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="ARTURION-X1 logo" width="340">
+  <img src="assets/logo.svg" alt="ARTURION-X1 logo" width="300">
 </p>
 
 # ARTURION-X1
 
 **Small rover. Big curiosity.**
 
-ARTURION-X1 is an experimental Mars-inspired rover built by a father and his seven-year-old son, Artur. It combines 3D-printed mechanisms, a plywood chassis, ESP32 microcontrollers and a browser-based mission control station into an affordable, modular educational robotics platform.
+**PL ·** Budujemy ten łazik razem: tata i Artur, który miał siedem lat, gdy zaczęliśmy w 2026 roku. Uczymy się mechaniki, elektroniki i programowania — obaj, po drodze, z prawem do pomyłek. To repozytorium jest dokumentacją projektu i pamiątką wspólnie spędzonego czasu.
 
-ARTURION stands for **Advanced Robotic Terrain Unit for Remote Inspection, Observation and Navigation**. X1 denotes the first experimental platform.
+**EN ·** We are building this rover together: a dad and Artur, who was seven when we started in 2026. We are both learning mechanics, electronics and programming as we go, with room to get things wrong. This repository documents the project and keeps a record of our time together.
 
-## Why it exists
+<p align="center">
+  <a href="docs/pics/20261207_012826.jpg">
+    <img src="docs/pics/20261207_012826.jpg" alt="ARTURION-X1 on the floor, with plywood wheels, a yellow sampling arm, a rear camera mast and its headlights on" width="480">
+  </a>
+  <br>
+  <em>7 December 2026 · Wheels, an arm, a camera and lights. Still plenty to learn.</em>
+</p>
 
-Artur was seven when we started, and the idea was never to build the best rover
-anyone has ever seen. It was to have a good time together and to learn something
-at every step: wheels, gears, motors, current, radio, code. That is also why we
-gave each other room to get it wrong — a measurement that turns out to be wrong, a
-part that does not fit, an idea that looks silly an hour later. Nobody gets told
-off for a mistake here: a mistake that is found, understood and written down
-teaches more than a plan that happened to work, and this repository carries both.
+[Our story](#our-story) · [The rover today](#the-rover-today) · [Build and explore](#build-and-explore) · [Project map](#project-map) · [Engineering notebook](#engineering-notebook)
 
-## Project status
+## Our story
 
-The rover is assembled and drives. Four plywood wheels on a 400 × 300 mm
-plywood chassis, two N20 gearmotors through a TB6612FNG, three INA219 monitors on
-the 5 V rails, four lamps and a beacon on a PCA9685 through a ULN2803A, six
-servos (four for the arm, two for camera pan/tilt), an HC-SR04 on the nose, a
-buzzer, and the XIAO ESP32-S3 camera on its mast. Mission control runs in a
-browser, the rover is a plain Wi-Fi client, and both boards update over the air.
+It began with a cardboard box and a set of empty filament spools. The idea was
+to make something that could move, then find out what else we could make it do.
+A Mars-inspired rover gave us a reason to learn about wheels, gears, motors,
+electricity, radio and code together.
 
-What that means in practice, and what it does not: the drive, the monitors, the
-lamps, the buzzer, the rangefinder and the camera stream have all been exercised
-on this hardware and the numbers are in [docs/bench-tests.md](docs/bench-tests.md)
-and [docs/firmware-core.md](docs/firmware-core.md). The parts that are still
-promises are listed as unchecked in the roadmap below — bump sensors and the IMU
-are not wired, motor stall current and the overload thresholds have not been
-measured against a meter, and the rover has no encoders, so speed and distance
-remain estimates.
+The most important rule belongs to both of us: **fun and learning come first,
+and mistakes are allowed.** Dad does not have to know every answer. A part that
+does not fit or an explanation that turns out to be wrong is worth recording,
+along with what we tried next.
 
-## Planned capabilities
+### 1 December · A box on wheels
 
-- Four-wheel chassis with two independently controlled DC gearmotors and differential steering.
-- Browser-based mission control with keyboard, touch and compatible gamepad input.
-- Live FPV video from a dedicated ESP32-S3 camera module.
-- Six servo channels: four for a sampling arm and two for camera pan/tilt.
-- Three current-monitored circuits with live charts and overload alarms.
-- Ultrasonic ranging, contact bump sensors, lighting and audible alerts.
-- Local command watchdog and automatic motor stop on communication loss.
-- Modular printed mounts, replaceable gears and interchangeable wheels.
-- Offline operation on a local network: the home router at home, a phone hotspot
-  in the yard — no internet and no cloud service in the loop.
-- Optional simulated mission communication delay and telemetry logging.
+<p align="center">
+  <a href="docs/pics/20261201_204919.jpg">
+    <img src="docs/pics/20261201_204919.jpg" alt="The early cardboard rover body with reused filament spools for wheels" width="340" loading="lazy">
+  </a>
+</p>
 
-## System architecture
+Cardboard for the body, reused filament spools for the wheels. This is where the
+story starts. The chassis and wheels would change, but this version belongs here
+as much as the later one.
+
+### 3 December · Wires and wheels
+
+| Electronics taking shape | Working on the drive |
+|:---:|:---:|
+| <a href="docs/pics/20261203_021058.jpg"><img src="docs/pics/20261203_021058.jpg" alt="The controller and wired electronic modules on a prototyping board held in a bench vise" width="340" loading="lazy"></a> | <a href="docs/pics/20261203_021115.jpg"><img src="docs/pics/20261203_021115.jpg" alt="A wheel and gear assembly on the cutting mat, beside a small motor and a gamepad" width="340" loading="lazy"></a> |
+| A controller, drivers, current monitors and a growing bundle of wires. | A wheel, gears and a small motor: the drive becoming something we can test. |
+
+The project was becoming several smaller problems we could work on separately:
+how to turn a wheel, how to power it, and how to tell it when to stop.
+
+### 4 December · From the bench to the floor
+
+<p align="center">
+  <a href="docs/pics/20261204_030144.jpg">
+    <img src="docs/pics/20261204_030144.jpg" alt="A wheel assembly at the edge of the workbench with a bottle suspended below it for a load experiment" width="340" loading="lazy">
+  </a>
+</p>
+
+The bottle experiment is part of the learning record, not a calibrated torque
+measurement. A bottle on a line makes the question of load very concrete, and the
+things on the workbench were coming together into something Artur could drive.
+
+### 5 December · Room for an arm
+
+<p align="center">
+  <a href="docs/pics/20261205_044144.jpg">
+    <img src="docs/pics/20261205_044144.jpg" alt="The plywood rover on four wheels with a yellow robotic arm and exposed wiring during assembly" width="440" loading="lazy">
+  </a>
+</p>
+
+The yellow arm brings new questions: how far a joint can move, what happens when
+it carries a load, and how to keep the rover balanced. The wiring is still out
+in the open, with each part accessible while we work.
+
+By 7 December, the rover in the photo at the top has a camera on a mast,
+headlights and its name on the body. The photos keep the intermediate versions
+visible too. They are part of what we built together.
+
+*Original photos: [docs/pics](docs/pics). Dates above follow the photo filenames;
+click any photo to open the full-size image.*
+
+## The rover today
+
+ARTURION-X1 is a working, evolving educational prototype. It drives on a
+four-wheel plywood chassis, carries a servo arm and a camera, and is controlled
+from a browser on the same local network.
+
+ARTURION stands for **Advanced Robotic Terrain Unit for Remote Inspection,
+Observation and Navigation**. X1 is our first experimental platform.
+
+| Part | Its job |
+|---|---|
+| **Core** — ESP32-WROOM-32D | Hosts Mission Control, handles commands, drive control, sensors and telemetry. |
+| **Drive** — two GA12-N20 motors and TB6612FNG | Powers the rear wheels independently for differential steering. |
+| **Arm and camera mount** — six servos, PCA9685 | Four joints for the arm; pan and tilt for the camera. |
+| **Navcam** — XIAO ESP32-S3 Sense | Sends live video, snapshots and microphone audio directly to the browser. |
+| **Mission Control** — HTML, CSS and JavaScript | Polish/English interface with gamepad, keyboard and touch controls, video and telemetry. |
+| **Measurements and signals** | Three INA219 current monitors, HC-SR04 distance readout, lighting and a buzzer; optional AHT20/BMP280 air readings. |
+| **Structure** | Plywood chassis and wheels, printed parts, removable fasteners and parametric OpenSCAD designs. |
+
+Both boards join the home Wi-Fi or a phone hotspot. The rover does not create its
+own access point. Once built and configured, operation needs a local network,
+not an internet connection or a cloud service.
 
 ```mermaid
-flowchart TD
-  G[Gamepad / keyboard / touch] --> B[Browser: Mission Control]
-  B <-->|WebSocket commands and telemetry| C[ESP32-WROOM-32D Core]
-  V[XIAO ESP32-S3 Sense] -->|HTTP MJPEG| B
-  C -. same Wi-Fi network .- V
-  C -->|LEDC 20 kHz| D[TB6612FNG motor driver]
-  D --> M[Two N20 gearmotors]
-  I1[INA219 0x41] -.measures.- D
-  C -->|I2C| I1
-  C --> P[PCA9685 servo controller]
-  P --> S[Arm and camera servos]
-  I2[INA219 0x44] -.measures arm servos.- S
-  I3[INA219 0x45] -.measures camera servos.- S
-  C --> L[ULN2803A lighting driver]
-  C --> N[Sensors: sonar, bumpers, IMU]
-  C -->|I2C| I2
-  C -->|I2C| I3
+flowchart LR
+  Input["Gamepad / keyboard / touch"] --> Browser["Browser: Mission Control"]
+  Browser <-->|Commands and telemetry| Core["ESP32 core"]
+  Camera["XIAO ESP32-S3 camera"] -->|Video and audio| Browser
+  Core --> Drive["Motor driver and rear wheels"]
+  Core --> PWM["PCA9685: arm, camera servos and lights"]
+  Core <-->|Readings| Sensors["Current monitors and sensors"]
 ```
 
-The main ESP32 hosts the web interface and handles real-time control. The camera
-module produces its own JPEG/MJPEG stream; the browser renders it directly. The
-rover runs no access point of its own: both boards are clients of the same
-network (the home router, or a phone hotspot away from home), so video never
-passes through the core — it only carries telemetry and commands.
+The camera has its own firmware and network connection. Its live video goes
+straight to the browser, leaving the core to serve the panel and control the
+rover.
 
-## Hardware overview
+### What is still being learned
+
+The [bench notes](docs/bench-tests.md) and
+[arm calibration record](docs/arm-calibration.md) distinguish tests from
+assumptions. In particular:
+
+- Motor stall current, overload thresholds and battery runtime still need
+  measurements under representative loads.
+- There are no wheel encoders; speed and travelled distance are estimates.
+- The sonar is a distance gauge, **not an automatic obstacle brake**. Bump
+  sensors and the IMU are not wired.
+- Some CAD describes the next iteration rather than the hardware in the photos.
+- Reliability work is ongoing. Short bench tests and software tests do not
+  establish that the complete rover, camera and panel can run unattended 24/7.
+
+## Build and explore
+
+The two boards are separate PlatformIO projects. Start with the guide for the
+board you are working on:
+
+| I want to… | Start here |
+|---|---|
+| Build or flash the main controller, understand commands and telemetry | [Core firmware guide](docs/firmware-core.md) |
+| Build or flash the camera, inspect video and audio endpoints | [Navcam guide](firmware/navcam/README.md) |
+| Change the browser panel | [mission-control](mission-control) and the [web asset pipeline](docs/firmware-core.md#web-asset-pipeline) |
+| Print or adapt a mechanical part | [Mechanical models and measurements](mechanical/README.md) |
+| Understand the arm's limits and calibration | [Arm calibration](docs/arm-calibration.md) |
+| Reproduce a hardware experiment | [Bench tools](tools/bench/README.md) and [recorded results](docs/bench-tests.md) |
+| Run firmware logic tests on a PC | [Host tests](tools/host-test/README.md) |
+| Read about faults we found and investigated | [Review notes](docs/review-2026-12-07.md) |
+| Understand design decisions and contributor rules | [Engineering notes](docs/engineering-notes.md) |
+
+Create each board's local `secrets.h` from its example, then configure the network
+credentials there. Keep those files out of Git:
+
+- Core: [include/secrets.example.h](firmware/core/include/secrets.example.h).
+- Camera: [src/secrets.h.example](firmware/navcam/src/secrets.h.example).
+
+With PlatformIO installed and both local configurations prepared, these commands
+build from the repository root without flashing either board:
+
+```powershell
+pio run -d firmware/core -e core
+pio run -d firmware/navcam -e navcam
+```
+
+The core's build bundles the panel from `mission-control/`; edit those sources,
+not the generated files in `firmware/core/data/`. First installation also needs
+the panel filesystem, as described in the core guide. Each board has its own
+firmware version and update procedure.
+
+To use the configured rover, join the same network and open
+`http://arturion-x1.local/`, or the core's IP address if the name does not resolve.
+The camera normally uses `arturion-x1-cam01.local`; its address can be changed in
+the panel settings. Opening [mission-control/index.html](mission-control/index.html)
+locally lets you inspect the interface, but without a rover connection its readings
+are not live.
+
+## Project map
+
+```text
+firmware/core/          Main ESP32 firmware and panel build pipeline
+firmware/navcam/        Camera and microphone firmware
+mission-control/       Browser panel sources
+mechanical/            Parametric CAD, exports and mechanical notes
+hardware/              Electronics and schematic directories
+tools/bench/           Hardware experiment scripts
+tools/host-test/       Firmware logic tests for the PC
+docs/                  Build guides, calibration, measurements and reviews
+docs/pics/             Our photo story
+missions/              Space for mission records
+assets/                Project logo and shared media
+```
+
+## Engineering notebook
+
+The detailed notes below keep the wiring, experiments, mistakes and fixes that
+shaped the rover. Expand the part you need. Measurements describe the setup and
+software used in that experiment, not a guaranteed specification for every build.
+For current pin assignments and limits, check the board's configuration alongside
+the hardware in front of you.
+
+<details>
+<summary><strong>Hardware, wiring and first bench experiments</strong></summary>
+
+### Hardware overview
 
 What is on the board today, what the firmware does with it, and what has been
 proven on real hardware:
@@ -92,18 +219,18 @@ proven on real hardware:
 | Current monitor | 3 × INA219, R100 (0.1 Ω) shunt | yes | yes — 20 Hz sampling, peaks, energy | yes — currents consistent with the bench runs; still not compared against a meter |
 | Lighting driver | ULN2803A | yes | yes — four lamps and the beacon on PCA9685 channels 0–4 | yes — every channel blinked on its own and matched by eye |
 | Drive motors | 2 × GA12-N20, 100 RPM | yes | yes — differential mix, soft start | yes — 41–52 mA per wheel at full duty, reversible, symmetric |
-| Servo controller | PCA9685 | yes — 0x40 on the 90 × 150 board, servo V+ from its header | yes — 50 Hz, 12-bit, per-channel windows, ramped targets | yes — six channels driven from the bench console and the sweeps |
-| Arm servos | 4 × Miuzei metal-gear 9 g | yes | yes — ramped, hold-to-run, per-joint calibration in `config.h` | yes — see [docs/arm-calibration.md](docs/arm-calibration.md) |
+| Servo controller | PCA9685 | yes — 0x40; servo signals on PWM8–13, separate arm/camera power branches as described below | yes — 50 Hz, 12-bit, per-joint windows, ramped targets | yes — six channels driven from the bench console and the sweeps |
+| Arm servos | 4 × replacement positional micro servos, 9 g class; exact replacement brand not recorded | yes — the original Miuzei MG90S batch was replaced | yes — ramped, hold-to-run, per-joint calibration in `config.h` | yes — see [replacement and calibration notes](docs/arm-calibration.md#servo-replacement) |
 | Camera servos | 2 × pan/tilt | yes (mast) | yes — same ramp as the arm | yes — the mast pans and tilts; endpoints set by eye |
 | Camera | Seeed XIAO ESP32-S3 Sense | yes (mast) | yes (separate firmware) | yes — stream, stills, audio |
 | IMU | MPU6050 | no | no | no |
-| Distance | HC-SR04 | yes — VCC 5 V, TRIG GPIO33, ECHO GPIO34 via a 68k/100k divider | yes — 10 Hz, interrupt-driven echo, 5-sample median | yes — live readings across the range; not yet checked against a ruler |
+| Distance | HC-SR04 | yes — VCC 5 V, TRIG GPIO33, ECHO GPIO34 via a 5.6 kΩ / 10 kΩ divider | yes — 10 Hz, interrupt-driven echo, 5-sample median | yes — live readings across the range; not yet checked against a ruler |
 | Bumpers | 3 × lever microswitch | no | no — telemetry sends `null` | no |
 | Buzzer | KY-006 passive buzzer | yes — D4/GPIO4, middle pin unconnected | yes — LEDC channel 8, warning pattern, horn, tunes | yes — tunes and motifs recorded through the camera's microphone |
 | Power | 5 V power bank, nominal 10,000 mAh | yes | — | partly — 5 V rail measured by the INA219s |
 | Chassis | 400 × 300 × 6 mm plywood | yes — four plywood wheels | — | yes — drives on a smooth floor |
 
-### Power distribution
+#### Power distribution
 
 ```mermaid
 flowchart LR
@@ -119,7 +246,7 @@ flowchart LR
   GND[Common ground star] --- PB
 ```
 
-- The three servo/light rails are separate branches, each behind its own INA219,
+- The drive, arm and camera-servo rails are separate branches, each behind its own INA219,
   so a stuck servo cannot hide inside a total.
 - Motor and servo return currents go to the distribution point, never through
   the controller board.
@@ -130,7 +257,7 @@ flowchart LR
 - `STBY` has a 10 kΩ pull-down to ground, so the bridge is inert before the ESP32
   has even booted.
 
-### ESP32 pinout
+#### ESP32 pinout
 
 | GPIO | Function | Status |
 |---|---|---|
@@ -144,7 +271,7 @@ flowchart LR
 | 21 | I²C SDA | wired |
 | 22 | I²C SCL | wired |
 | 33 | HC-SR04 TRIG | wired |
-| 34 | HC-SR04 ECHO (input only, via 68 kΩ / 100 kΩ divider) | wired |
+| 34 | HC-SR04 ECHO (input only, via 5.6 kΩ / 10 kΩ divider) | wired |
 | 36 | Bumper 1 (input only, needs a pull-up) | planned |
 | 39 | Bumper 2 (input only, needs a pull-up) | planned |
 | 35 | Bumper 3 (input only, needs a pull-up) | planned |
@@ -171,7 +298,7 @@ value still turns the rover the same way whichever channel is which.
 GPIO4 is a strapping pin: it is sampled at reset. A passive buzzer is a coil that
 draws nothing on its own, so it cannot hold the pin at an unwanted level, but the
 firmware still leaves the buzzer's LEDC channel at zero duty until it has booted
-and never plays a tone during startup.
+before playing the boot chimes described below.
 
 GPIO2 is the blue LED most of these boards carry next to the USB socket (D2 on
 the silkscreen), and it is a strapping pin too — so it is touched only in
@@ -183,23 +310,26 @@ is connected and the wheels are disarmed, **fast blink** (4 Hz) = the drive is
 armed. If a particular board wires the LED the other way round,
 `STATUS_LED_ACTIVE_HIGH` in `config.h` flips it and nothing else changes.
 
-### HC-SR04 divider
+#### HC-SR04 divider
 
 The HC-SR04 answers a 5 V echo, so it cannot reach an ESP32 pin directly:
 
 ```mermaid
 flowchart LR
-  E[HC-SR04 ECHO, 5 V] -->|R1 68 kΩ| N[GPIO34]
-  N -->|R2 100 kΩ| G[GND]
+  E[HC-SR04 ECHO, 5 V] -->|R1 5.6 kΩ| N[GPIO34]
+  N -->|R2 10 kΩ| G[GND]
   V[VCC 5 V] --> S[HC-SR04]
   T[GPIO33] -->|TRIG, 10 µs| S
 ```
 
-`5 V × 100 / (68 + 100) = 2.98 V`, which is inside what GPIO34 accepts and above
-its logic threshold. VCC comes from the 5 V rail, ground is common. TRIG is a
-push-pull output from the ESP32 and needs nothing else.
+The installed resistor values, confirmed by the owner on 2026-12-07, are
+**5.6 kΩ and 10 kΩ**, superseding the earlier 68 kΩ / 100 kΩ notes. R1 is between
+ECHO and GPIO34; R2 is between GPIO34 and GND. With this arrangement,
+`5 V × 10 / (5.6 + 10) ≈ 3.21 V` at GPIO34. This is a nominal calculation,
+not a voltage measurement. VCC comes from the 5 V rail and ground is common;
+TRIG connects to GPIO33.
 
-### I²C bus
+#### I²C bus
 
 100 kHz, 3.3 V logic, `Wire.setTimeOut(12 ms)` so a stuck device cannot stall the
 control loop.
@@ -235,7 +365,7 @@ which of the two answered), and the rule is the one to follow for the next senso
 the young engineer plugs in: probe at boot, publish `present: false` when the
 probe fails, and let the panel hide the card.
 
-### PCA9685 jumpers and power
+#### PCA9685 jumpers and power
 
 | what | how | why |
 |---|---|---|
@@ -255,31 +385,42 @@ read the silkscreen before powering: swapping `VCC` and `V+` puts the servo supp
 on the logic pin. Outputs are 3.3 V logic; a servo that ignores commands but
 twitches when touched is usually a signal-level or ground problem, not the PCA.
 
-### PCA9685 channel map
+#### PCA9685 channel map
 
-50 Hz, 12-bit. The six joints were moved from 0-5 to 8-13 on 2026-12-05 (the servo
-leads now land on the second half of the header), which frees 0-7 for the eight
-ULN2803A channels - one per light. Channels 0-4 are wired and driven since
-2026-12-06: the beacon on 0 and the four driving lamps on 1-4, in the order the
-owner gave with the harness in his hand ("pwm 1 i pwm 3 do swiatla pozycyjne, pwm 2
-stop, pwm 4 reflektory"). 5-7 are still unwritten.
+50 Hz, 12-bit. Checked against [the core configuration](firmware/core/include/config.h)
+on 2026-12-07. **A PCA9685 output number is not a servo command ID:**
+`SERVO_CHANNEL(id) = 8 + id`. The six servo signals moved from PWM0–5 to PWM8–13
+on 2026-12-05. PWM0–7 are allocated to the ULN2803A; five lighting channels are
+currently used, with PWM5–7 reserved.
 
-| Channel | Function | Channel | Function |
-|---|---|---|---|
-| 0 | **ULN2803 1B (PWM0) — yellow beacon, blinking** | 8 | arm base |
-| 1 | ULN2803 2B — **position lamp, lit whenever the rover runs** | 9 | arm shoulder |
-| 2 | ULN2803 3B — **stop lamp, lit while standing, dark while moving** | 10 | arm elbow |
-| 3 | ULN2803 4B — **second position lamp, lit whenever the rover runs** | 11 | arm gripper |
-| 4 | ULN2803 5B — **headlights, switched by the operator** | 12 | camera pan |
-| 5 | ULN2803 6B — free | 13 | camera tilt |
-| 6 | ULN2803 7B — free | 14 | spare |
-| 7 | ULN2803 8B — free | 15 | spare |
+| PCA9685 output | Connection | Function | Servo command ID |
+|---|---|---|---:|
+| PWM0 | ULN2803A 1B → 1C | Yellow beacon: idle heartbeat / active blinking | — |
+| PWM1 | ULN2803A 2B → 2C | Position lamp A, on while the rover is powered and running | — |
+| PWM2 | ULN2803A 3B → 3C | Stop lamp, on while stationary | — |
+| PWM3 | ULN2803A 4B → 4C | Position lamp B, on while the rover is powered and running | — |
+| PWM4 | ULN2803A 5B → 5C | Operator-controlled headlights | — |
+| PWM5–7 | Allocated to ULN2803A 6B–8B | Reserved lighting outputs; no lamp function assigned | — |
+| PWM8 | Servo signal | Arm base | 0 |
+| PWM9 | Servo signal | Arm shoulder | 1 |
+| PWM10 | Servo signal | Arm elbow | 2 |
+| PWM11 | Servo signal | Gripper | 3 |
+| PWM12 | Servo signal | Camera pan | 4 |
+| PWM13 | Servo signal | Camera tilt | 5 |
+| PWM14–15 | Spare | Unassigned | — |
+
+The ULN2803A switches the **lights**, not the servos. Servo signal wires go
+directly to PWM8–13; their power comes from the respective monitored branches.
+Both the lights and beacon are currently active-high (`LIGHT_ACTIVE_LOW = 0`,
+`BEACON_ACTIVE_LOW = 0`). Earlier calibration logs use the channel numbering and
+hardware present at the time; use this map when identifying today's outputs.
 
 **The four driving lamps** (`src/lights.cpp`, channels in `config.h` as
 `LIGHT_POSITION_A_CHANNEL`, `LIGHT_STOP_CHANNEL`, `LIGHT_POSITION_B_CHANNEL` and
-`LIGHT_HEAD_CHANNEL`) are on for a reason each. The two position lamps are written once
-at boot and never again: they mean "the computer is running", which is the one thing a
-lamp can say that the software knows for certain. The stop lamp follows the drive's own
+`LIGHT_HEAD_CHANNEL`) are on for a reason each. The two position lamps are enabled
+at boot. The firmware periodically checks the lamp registers and restores the requested
+state if they no longer match; they are not simply written once and forgotten.
+The stop lamp follows the drive's own
 duty - lit while the wheels stand, dark while either side turns - so it cannot disagree
 with the motors, and its sense is the owner's ("normalnie świecą, a jak robot jedzie to
 gasną"). The headlights are the operator's: the panel chip, the pad binding and the `L`
@@ -292,7 +433,7 @@ says full-on is a wiring answer rather than a software guess.
 firmware, not the supply** (found 2026-12-06 after the owner pointed out that both
 kinds of lamp are LEDs). Releasing a joint calls `pca9685().off(channel)`, and that
 call was passing the **joint index** where a channel belongs: joints 0..3 are PCA
-channels **8..13**, but the release wrote channels **0, 1, 2 and 3** — the beacon,
+channels **8..11**, but the release wrote channels **0, 1, 2 and 3** — the beacon,
 both position lamps and the stop lamp — leaving them at `00000000` until the lamp
 re-assert beat put them back 250 ms later. The headlights are channel 4 and no joint
 id reaches 4, which is exactly why they never blinked. The bug had been there since
@@ -317,13 +458,10 @@ after the last such signal, which is the hold timeout, and the slow heartbeat re
 
 As built on 2026-12-06 the lamp chain is +5 V -> resistor -> LED -> **ULN output 1C**,
 with **input 1B on PWM0**. It did not obey until the owner pulled the module's **COM**
-wire: COM is pin 10, the common cathode of the eight free-wheeling diodes, and it belongs
-on the load supply for motors and relays - with an LED load it has to be left open,
-otherwise the output is clamped and the Darlington cannot switch anything. A lamp that
-draws more than the PCA9685 can sink (about 25 mA) still goes through the Darlington,
-and then its input wants a 10 kOhm pull-up to +5 V, because an open-drain output can
-pull an input low but never drive it high and a high-Z channel leaves the input floating;
-with that pull-up the sense inverts and `BEACON_ACTIVE_LOW` goes back to 1.
+wire. That is the recorded observation. The earlier explanation that COM
+necessarily clamps an LED output was not established by this test and contradicted
+the wiring notes below. Keep the observation separate from that diagnosis; verify
+the actual module connections and output configuration before changing the wiring.
 
 Telemetry reports `beacon.reg`, the four LED registers read back from the chip (00000000
 is the chip's "never switch off" default, 00000010 full off, 00100000 full on), and
@@ -361,7 +499,7 @@ PCA9685 LED0..7 ────────┴── ULN IN (pin 1..8)
   its address jumper moved and its prescaler set to ~1 kHz — the chip that runs the
   servos cannot change frequency without moving six joints.
 
-### First drive on the bench
+#### First drive on the bench
 
 1. Put the rover on blocks so both wheels turn freely and nothing can drive off
    the table.
@@ -389,7 +527,7 @@ button any more.
 
 Never test on a surface where the rover can fall, and never leave a test armed.
 
-### First test of the distance sensor
+#### First test of the distance sensor
 
 The same card does the sensor, and none of it needs a wheel to turn:
 
@@ -413,7 +551,7 @@ The same card does the sensor, and none of it needs a wheel to turn:
 The band edges (50 / 25 / 15 cm) only paint the gauge and the chart. They are
 `SONAR_NEAR_CM`, `SONAR_CLOSE_CM` and `SONAR_COLLISION_CM` in `config.h`.
 
-### First test of the buzzer
+#### First test of the buzzer
 
 The buzzer needs no wheel and no arm, and it is the quickest way to hear whether
 the board and the wiring agree:
@@ -439,40 +577,12 @@ the board and the wiring agree:
    charts. The wheels must not twitch, which is the check that the buzzer's timer
    is not the motor's.
 
-## Repository layout
+</details>
 
-```text
-arturion-x1/
-├── firmware/
-│   ├── core/            # Main ESP32 firmware (PlatformIO, HTTP + WebSocket)
-│   │   ├── include/     # config.h, secrets.example.h
-│   │   ├── src/         # one module per job: drive, arm, lights, buzzer, …
-│   │   └── partitions_arturion.csv
-│   └── navcam/          # Camera firmware (stream, stills, microphones)
-├── mission-control/     # HTML, CSS and JavaScript frontend
-├── hardware/
-│   ├── electronics/     # BOM, pinout and wiring notes
-│   └── schematics/
-├── mechanical/
-│   ├── openscad/        # Parametric sources: drive, enclosures, accessories, camera
-│   ├── stl/             # Exported parts
-│   └── 3mf/
-├── tools/bench/         # Bench harnesses that drive the rover over its own protocol
-├── tools/host-test/     # Firmware logic built for the PC: the drive failsafe, with a stub Arduino
-├── docs/                # Architecture, firmware and measurement documentation
-├── missions/            # Experiments and mission logs
-├── assets/              # Logo and shared media
-├── LICENSE              # MIT
-└── README.md
-```
+<details>
+<summary><strong>Mission Control, sensors, camera and microphone</strong></summary>
 
-The directory layout is in place. The core firmware, the camera and the mission
-control panel contain code; the mechanical and hardware folders hold notes and
-models only. The drive is modelled in one parametric OpenSCAD file — see
-[mechanical/README.md](mechanical/README.md) for the parts, the parameters that
-have to be measured on the real hardware, and how to export them.
-
-## Mission control and core firmware
+### Mission control and core firmware
 
 The `mission-control/` panel is served directly by the core ESP32: it joins the
 2.4 GHz Wi-Fi network, opens a WebSocket control channel and streams telemetry
@@ -550,7 +660,7 @@ device starts fully configured.
 Web assets are minified and gzipped during the build, and the firmware uses a
 custom partition table so the application slot is 1.75 MB instead of 1.25 MB.
 
-### Power monitoring
+#### Power monitoring
 
 The middle column carries a **Zasilanie** card with three charts — Drive, Arm and
 Camera — each fed by its own INA219 at 0.1 Ω. A card shows the current, the rail
@@ -568,7 +678,7 @@ twice and then only in the way of the drive. The rover still understands
 ceiling and a 10 s limit, all enforced on the rover), and arming the diagnostic
 still disarms normal driving — but nothing in the panel sends them any more.
 
-### Soft start
+#### Soft start
 
 A 100 RPM gearmotor with a brass pinion does not like being switched straight on.
 Below `DRIVE_SOFT_START_UNTIL` (0.35 of full duty) the ramp runs at
@@ -580,9 +690,9 @@ with `drive_cfg` — the slower of the two wins — and both numbers are in
 `config.h`, because the feel of the rover on the floor is the measurement that
 will decide them.
 
-### Distance: measured and shown, never a brake
+#### Distance: measured and shown, never a brake
 
-The HC-SR04 hangs on the nose: TRIG on GPIO33, ECHO through a 68 kΩ / 100 kΩ
+The HC-SR04 hangs on the nose: TRIG on GPIO33, ECHO through a 5.6 kΩ / 10 kΩ
 divider on GPIO34, ten measurements a second, each one a 10 µs trigger and an
 echo window measured by interrupt with a 30 ms timeout. Nothing waits: the drive
 loop, the failsafe, the WebSocket and the three INA219 keep their cadence whether
@@ -599,7 +709,7 @@ missing — the operator decides, and the emergency stop is the only thing that
 takes the drive away. A missing reading is labelled `brak pomiaru — nie zakładam,
 że jest wolne`, so a blind sensor is never mistaken for empty road.
 
-### Air: temperature, humidity, pressure and altitude
+#### Air: temperature, humidity, pressure and altitude
 
 The AHT20 + BMP280 module on the I²C bus is the rover's first optional sensor, and
 it is also the model for how the next one is handled: the firmware probes it **at
@@ -626,7 +736,7 @@ value the last one used. The AHT20 supplies temperature and humidity from one
 die, the BMP280 the pressure; if only one of the two answers, the card says which
 (`AHT20` or `BMP280`) and the missing numbers stay dashes.
 
-### Buzzer, warning signal and horn
+#### Buzzer, warning signal and horn
 
 The KY-006 passive buzzer sits on GPIO4 (signal), GND, and its middle pin is left
 unconnected. A passive element makes no sound of its own, so the ESP32 has to
@@ -703,7 +813,7 @@ documented in [docs/firmware-core.md](docs/firmware-core.md). Opening
 `mission-control/index.html` without a rover runs the same panel with the
 connection popup showing, so it is obvious that nothing on it is live.
 
-## Camera and microphone (navcam)
+### Camera and microphone (navcam)
 
 The camera head is a **Seeed Studio XIAO ESP32S3 Sense** running our own firmware
 from [firmware/navcam](firmware/navcam). No third-party source code sits in the
@@ -753,13 +863,13 @@ do: …` — and after a minute without a late frame it gives the size back. The
 the operator picked stays stored and is restored; clicking a size chip clears the
 panel's own step-down, because an explicit choice wins.
 
-Measured on the board: **18.2 fps delivered, 0 frames dropped, empty buffer,
+Measured during earlier tuning, before the 12 fps cap: **18.2 fps delivered, 0 frames dropped, empty buffer,
 first frame 43 ms after the panel asks** (122 ms before the tuning), 26 ms per
 frame on the wire, stills 15–22 kB with no failure in 16 back-to-back requests
 during video and sound, sound at real-time 32 kB/s. Link quality dominates — the
 same code gave 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
 
-### Camera mount and enclosure
+#### Camera mount and enclosure
 
 The camera rides in a **printed case published on Printables**:
 [Xiao Sense case, Seeed Studio ESP32S3 Sense with bracket](https://www.printables.com/model/905838-xiao-sense-case-seeed-studio-esp32s3-sense-with-br/files).
@@ -771,16 +881,21 @@ what was derived from what, because a derived model owes the original its licenc
 
 The case is bolted to a **mast at the rear of the deck, behind the arm and higher
 than it**, so the camera can look over the arm instead of into its back. Pan and
-tilt are two of the six PCA9685 channels (4 and 5), which is why the camera's
+tilt use PCA9685 channels 12 and 13, which is why the camera's
 servos ramp and hold exactly like the arm's.
 
 The whole machine stands on a **plywood chassis 400 × 300 × 6 mm (30 × 40 cm)**,
-the blank the rover is built on. The mast is not modelled yet:
+the blank the rover is built on. The mast has a parametric model:
 [`mechanical/openscad/navcam-01-assembly.scad`](mechanical/openscad/navcam-01-assembly.scad)
-holds what is known (the enclosure, the deck, the place on it) and lists what still
-has to be measured (mast height, tube diameter, where the base plate sits).
+contains the mast base, pan/tilt mounts and camera attachment. Check its
+parameters against the actual servos, tube and fasteners before printing.
 
-## Wi-Fi sleep, the quiet cause of "the rover is laggy"
+</details>
+
+<details>
+<summary><strong>Network troubleshooting and drive watchdog</strong></summary>
+
+### Wi-Fi sleep, the quiet cause of "the rover is laggy"
 
 The ESP32 powers its radio down between beacons unless told otherwise, and that
 default cost this project weeks of "sometimes it lags": with modem sleep on, the
@@ -793,7 +908,7 @@ and with the camera streaming at 320×240 it still manages 7.4 Hz with no slow
 writes at all. It is a rover with a 10 W power bank: the savings were never worth
 the latency.
 
-## No rover access point: the network is somebody else's
+### No rover access point: the network is somebody else's
 
 The rover is a plain Wi-Fi **client**. The access point it used to run is gone —
 the camera and the panel join the home router, and away from home they join the
@@ -808,11 +923,10 @@ of faults:
   and the panel kept announcing a weak link and reconnecting — all at a
   comfortable −52 dBm.
 - **An AP nobody asked for.** `ARTURION-X1` was beaconing in the living room,
-  open to anyone in range who knew the password, for the sake of a camera that is
-  not built yet.
+  open to anyone in range who knew the password, for the earlier camera network arrangement.
 
 Now `wifiBegin()` sets `WiFi.mode(WIFI_STA)`, joins the best candidate from
-`kSsidCandidates` in [secrets.h](./firmware/core/include/secrets.h) and advertises
+`kSsidCandidates` in the local `secrets.h` (created from [the example](firmware/core/include/secrets.example.h)) and advertises
 `arturion-x1.local` over mDNS. A hotspot for the yard is one more SSID in that
 list — the password is shared by all candidates (`WIFI_PASS`), so the phone
 hotspot has to use the same one. `wifiMaintain()` retries the remembered network
@@ -833,7 +947,7 @@ remembers the network that worked last time in NVS and joins it without scanning
 (`[wifi] trying the network from last time: "home-network"`), which took the Wi-Fi part of
 the boot from ~7 s to under 2.
 
-## When the rover stops by itself
+### When the rover stops by itself
 
 A 300 ms command watchdog is the safety net: no drive frame for a third of a
 second and the motors stop. It releases the drive rather than latching a fault —
@@ -902,7 +1016,13 @@ them apart. Measured after the 0.3.2 flash: one panel alone sees 9.8 Hz with
 `stallMs` ≤ 27 ms, and with a second socket that stops reading attached, the loop
 still never blocks (`stallMs` ≤ 98 ms) while the stalled peer is closed after
 fifteen seconds. Under 0.3.1 the same peer blocked the loop for 4.1 s.
-## Firmware updates over Wi-Fi
+
+</details>
+
+<details>
+<summary><strong>Firmware and panel updates</strong></summary>
+
+### Firmware updates over Wi-Fi
 
 The first firmware on each board goes in through the cable. After that both the
 rover and the camera update over the network, with nothing to press and nothing
@@ -911,12 +1031,12 @@ password from its git-ignored `secrets.h`:
 
 ```powershell
 $env:OTA_PASSWORD = "the password from secrets.h"
-pio run -e core-ota   -t upload    # rover,   arturion-x1.local
-pio run -e navcam-ota -t upload    # camera,  arturion-x1-cam01.local
+pio run -d firmware/core -e core-ota -t upload      # from the repository root
+pio run -d firmware/navcam -e navcam-ota -t upload  # camera
 ```
 
-Both boards keep two application slots, so a firmware that fails to boot can
-always fall back to the previous one; the camera reports the slot it is running
+Both boards keep two application slots. The presence of a second slot alone
+does not guarantee automatic recovery from firmware that fails to boot; the camera reports the slot it is running
 in `/status` (`"ota":"app0"` or `"app1"`), which flips on every update. Leave the
 password out of `secrets.h` and the listener never starts.
 
@@ -940,7 +1060,7 @@ panel running, and the swap itself is transactional — the running panel is ren
 aside first and put back if the new one cannot be installed, so a bad update cannot
 leave the rover without an interface.
 
-### Flashing over the cable without touching the board
+#### Flashing over the cable without touching the board
 
 The CH340 on this board has no DTR/RTS wiring, so `esptool` cannot put the chip
 into download mode on its own: `pio run -t upload` fails with `Wrong boot mode
@@ -963,6 +1083,8 @@ pio run -e core -t upload --upload-port COM10     # no buttons
 
 
 Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/navcam/README.md).
+
+</details>
 
 ## Development roadmap
 
@@ -995,8 +1117,7 @@ Test with wheels raised, supervise children, limit motor and servo current, and
 provide a physical means of disconnecting power.
 
 - **The INA219 monitors are software protection only.** They do not replace a
-  fuse or a hardware current limiter, and they cannot see a short that happens
-  between the monitor and the load.
+  fuse, a hardware current limiter or a physical power disconnect.
 - **The overload thresholds are guesses until measured.** `POWER_TRIP_DRIVE_MA`
   2000, `POWER_TRIP_ARM_MA` 2500 and `POWER_TRIP_NAVCAM_MA` 1500 are starting
   points chosen below the 3.2 A measurement range, not safe values for these
@@ -1006,13 +1127,14 @@ provide a physical means of disconnecting power.
   the ±320 mV gain the chip saturates there, and the firmware treats a saturated
   reading as invalid rather than as a number. At 2 A the shunt alone already
   dissipates 0.4 W.
-- **A DRIVE overload switches the bridge to standby (STBY low).** ARM and NAVCAM
-  alarms latch and are reported, but nothing physically removes servo power yet:
+- **Overload handling is not a physical power disconnect.** ARM and NAVCAM
+  alarms are reported, but nothing physically removes servo power yet:
   that needs a MOSFET switch per rail, which is not fitted. Switching a servo's
   PWM off does not disconnect its motor, and cutting its power may drop the arm.
-- **The drive fails safe, not gracefully**: a stale command, a lost control
-  panel, an overload or STOP puts the bridge in standby immediately, so the rover
-  stops rather than coasting to a planned halt.
+- **Drive stopping is local to the rover.** The command watchdog applies a
+  short brake when drive commands go stale. Releasing the deadman disarms and
+  brakes; STOP latches a fault. These software paths do not isolate the power
+  supply, and stopping distance still depends on the surface and load.
 - **No encoders**, so speed and distance remain estimates.
 - **The HC-SR04 is not a safety device.** It has a dead zone below 2 cm, misses
   soft, cloth-like and steeply angled surfaces (a sound wave that bounces away is
@@ -1028,9 +1150,15 @@ provide a physical means of disconnecting power.
 - Control is plain HTTP/WebSocket on a trusted local network. Do not expose the
   rover to the internet.
 
-## First mission
+## The next page in the story
 
-**Mission 001 — First Drive:** demonstrate controlled forward/reverse motion, steering and automatic stop on loss of communication.
+**Mission 001 — First Drive:** record a repeatable demonstration of forward and
+reverse motion, steering and stopping on loss of communication. The rover has
+already driven; a documented mission should keep the setup, observations and
+things to improve alongside the photos.
+
+There is room in [missions](missions) for those records. A short note about what
+we tried, what happened and what we learned is enough to start.
 
 ## Reviews and known issues
 
