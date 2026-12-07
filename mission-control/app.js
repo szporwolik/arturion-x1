@@ -113,6 +113,7 @@ const els = {
   debugCopy: el('debug-copy'), debugExport: el('debug-export'), debugClose: el('debug-close'), debugFilter: el('debug-filter'),
   debugTx: el('debug-tx'), debugRx: el('debug-rx'), debugChanges: el('debug-changes'),
   clear: el('btn-clear'),
+  creditRoverFw: el('credit-fw-rover'), creditCamFw: el('credit-fw-cam'),
   // Power monitoring: three measured circuits and their own controls.
   powerGrid: el('power-grid'), powerBus: el('power-bus'), powerRange: el('power-range'),
   powerMode: el('power-mode'), cardPower: el('card-power'),
@@ -343,6 +344,7 @@ const state = {
   camView: camViewDefaults(),
   camViewFromConfig: false,
   camTele: null,          // last /status from the camera, for language switches
+  creditFw: { rover: '', cam: '' },   // firmware versions shown in the footer
   audioPlaying: false,
   // Sound is on by default: the panel takes the microphone as soon as the
   // camera is live, and the button remembers an operator who turned it off.
@@ -1658,6 +1660,7 @@ function applyTelemetry(tm, lateBy = 0) {
   els.rowVolt.hidden = !hasVolt;
   els.tVolt.textContent = hasVolt ? `${volt.toFixed(2)} V` : '—';
   els.tFw.textContent = tm.fw || '—';
+  setCreditFw('rover', tm.fw);
 
   els.telemSource.textContent = t('tele.live');
   if (els.unitMainChip && tm.mode) els.unitMainChip.textContent = tm.mode;
@@ -1733,6 +1736,7 @@ function applyCamTelemetry(st) {
   els.cPsram.textContent = megaText(st.psramFree, st.psramTotal);
   els.cTemp.textContent = Number.isFinite(Number(st.tempC)) ? `${Number(st.tempC).toFixed(1)} °C` : '—';
   els.cFw.textContent = st.fw || '—';
+  setCreditFw('cam', st.fw);
 
   // The stream's own numbers live in the card header, where a child looks when
   // the video feels slow: frames per second and the real pixel size, which a
@@ -2219,8 +2223,33 @@ function renderAll() {
   renderStatus();
   renderRover();
   renderTakeover();
+  // The footer's two versions are built from a template, so a language switch has
+  // to redraw them like the zoom chips.
+  renderCreditFw();
   // LB/RB and a lost link both change what the buzzer should be doing.
   pushSound();
+}
+
+/* The two firmware versions in the footer: the rover's, from telemetry, and the
+ * camera's, from its /status. Both boards are built together and carry the same
+ * number, so a pair that differs is worth a colour - that is the one line where a
+ * board left behind is visible without opening two cards. */
+function setCreditFw(kind, version) {
+  state.creditFw[kind] = typeof version === 'string' ? version.trim() : '';
+  renderCreditFw();
+}
+
+function renderCreditFw() {
+  const { rover, cam } = state.creditFw;
+  const stale = String(Boolean(rover && cam && rover !== cam));
+  if (els.creditRoverFw) {
+    els.creditRoverFw.textContent = t('credit.roverFw', { version: rover || '—' });
+    els.creditRoverFw.dataset.stale = stale;
+  }
+  if (els.creditCamFw) {
+    els.creditCamFw.textContent = t('credit.camFw', { version: cam || '—' });
+    els.creditCamFw.dataset.stale = stale;
+  }
 }
 
 /* --------------------------------------------------------------- deadman */

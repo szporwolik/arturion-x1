@@ -571,6 +571,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .credit-link:hover { color: var(--accent); border-bottom-color: currentColor; }
 .credit-link svg { width: 13px; height: 13px; fill: currentColor; flex: none; }
+/* The two firmware versions sit in the footer, not only in the cards: the rover and
+ * the camera are supposed to carry the same number, and this is the one line where
+ * both are visible at once. Tabular figures stop the line from twitching. */
+.credit-fw {
+  font-variant-numeric: tabular-nums;
+  color: #7b8ea3;
+  white-space: nowrap;
+  cursor: help;
+}
+.credit-fw[data-stale="true"] { color: var(--warn); }
 
 /* The left column stretches to the height of the tallest column so the log card
    can grow into the space the cards above it leave over, instead of ending in a
