@@ -254,6 +254,8 @@ back by itself instead of waiting for someone to power-cycle it:
 | camera did not start at boot | retried every 10 s, and the heartbeat line in the serial log says `kamera=brak` meanwhile |
 | Wi-Fi link lost (rover restarted, router rebooted) | reconnects to the network it chose every 5 s, on its own |
 | viewer disconnects | the stream and audio handlers drop the client at once, so the next phone can connect |
+| a second viewer asks for the picture while one is watching | the newest viewer wins: the newcomer's request line is read, and only when it asks for `/stream` does it take the port. Anything else (a probe that only connects, a wrong path, a request that never ends) is answered and closed without touching the session on screen |
+| a connection opens the stream port and says nothing | closed after `STREAM_REQUEST_TIMEOUT_MS` (3 s), and at most `STREAM_REQUEST_MAX` (256) bytes of its request line are ever read. Before 0.1.31 there was no deadline: a phone that lost Wi-Fi mid-handshake could hold the port for ever and no other viewer could take the picture |
 | update in progress | streaming and sound stop so the radio belongs to the upload; recovery and reboots are suppressed until it finishes |
 | unexpected restart | the serial log prints the reason (`power-on`, `brownout`, `panic`, `task watchdog`, …) before anything else |
 
@@ -301,9 +303,11 @@ another hundred lines of firmware.
   is the one piece of 0.1.1 that has not yet been checked on the board: it is
   written to fall back safely (the full window is put back and `zoomOk` goes
   false) if the OV3660 refuses the crop.
-- One viewer per stream, one listener per sound port. A second viewer waits
-  until the first disconnects; both ports drop a client that stops reading after
-  two seconds so a closed tab cannot lock them.
+- One viewer per stream, one listener per sound port. A second viewer takes the
+  stream over as soon as it asks for `/stream` (newest wins, since 0.1.31 the
+  request line is checked before the port changes hands and a silent newcomer is
+  closed after 3 s), and both ports drop a client that stops reading after two
+  seconds so a closed tab cannot lock them.
 - Fixed address at home: a DHCP reservation in the router (`arturion-x1-cam01.local`), so the
   IP does not move between boots. The panel still uses the name, so this is a
   fallback rather than something to configure.

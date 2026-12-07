@@ -8,7 +8,7 @@
 
 #pragma once
 
-#define NAVCAM_FW_VERSION "0.1.30"
+#define NAVCAM_FW_VERSION "0.1.31"
 
 // --------------------------------------------------------------------- camera
 // The OV2640/OV3660 on the Sense expansion board, wired to fixed GPIOs.
@@ -121,6 +121,14 @@
 #define STREAM_QUALITY_MIN 10
 #define STREAM_QUALITY_MAX 30
 #define STREAM_CALM_FRAMES 20
+
+// A socket that opens the stream port and then says nothing used to keep the port
+// for ever: the picture belongs to whoever asks for /stream, but a silent newcomer
+// blocked the next viewer from asking at all. It is closed after this long, and its
+// request line is only read up to this many bytes, because a request that never
+// ends is as useless as no request.
+#define STREAM_REQUEST_TIMEOUT_MS 3000
+#define STREAM_REQUEST_MAX 256
 
 // How long a single join attempt waits before the loop tries again. The camera
 // serves its ports either way; only the network is missing while this runs.

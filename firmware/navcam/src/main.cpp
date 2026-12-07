@@ -892,20 +892,26 @@ static bool jpegSize(const uint8_t *buf, size_t len, uint16_t &width, uint16_t &
   return false;
 }
 
+// The path out of a request line: "GET /stream HTTP/1.1" -> "/stream". Empty when
+// the line is not a request at all.
+static String requestPath(const String &line) {
+  String clean = line;
+  while (clean.length() > 0 && (clean.endsWith("\r") || clean.endsWith("\n"))) {
+    clean.remove(clean.length() - 1);
+  }
+  const int firstSpace = clean.indexOf(' ');
+  const int secondSpace = firstSpace < 0 ? -1 : clean.indexOf(' ', firstSpace + 1);
+  return (firstSpace > 0 && secondSpace > firstSpace)
+             ? clean.substring(firstSpace + 1, secondSpace)
+             : String();
+}
+
 // Reads the request line and throws the headers away. The stream lives on a raw
 // socket, so the path has to be read by hand - a browser always sends the full
 // request, and reading it keeps the socket honest before the first frame.
 static bool readStreamRequest(WiFiClient &client, String &path) {
   if (!client.connected()) return false;
-  String line = client.readStringUntil('\n');
-  while (line.length() > 0 && (line.endsWith("\r") || line.endsWith("\n"))) {
-    line.remove(line.length() - 1);
-  }
-  const int firstSpace = line.indexOf(' ');
-  const int secondSpace = firstSpace < 0 ? -1 : line.indexOf(' ', firstSpace + 1);
-  path = (firstSpace > 0 && secondSpace > firstSpace)
-             ? line.substring(firstSpace + 1, secondSpace)
-             : String();
+  path = requestPath(client.readStringUntil('\n'));
   const uint32_t deadline = millis() + 2000;
   while (millis() < deadline) {
     String header = client.readStringUntil('\n');
@@ -937,9 +943,19 @@ static bool ensureFrameCopy(size_t bytes) {
 
 // A response that never ends cannot go through WebServer::send(), which would
 // want a length first, so the status line and headers are written by hand.
-static void serveStream(WiFiClient &client, WiFiClient &newcomer) {
+static void serveStream(WiFiClient &client, WiFiClient &newcomer, String &carried) {
   String path;
-  if (!readStreamRequest(client, path)) {
+  if (carried.length() > 0) {
+    // The request line was already read while looking for a takeover, so it must
+    // not be read again: the socket has moved past it.
+    path = requestPath(carried);
+    carried = String();
+    const uint32_t deadline = millis() + 2000;
+    while (millis() < deadline) {
+      String header = client.readStringUntil('\n');
+      if (header.length() == 0 || header == "\r") break;
+    }
+  } else if (!readStreamRequest(client, path)) {
     client.stop();
     return;
   }
@@ -976,25 +992,63 @@ static void serveStream(WiFiClient &client, WiFiClient &newcomer) {
   // before it settles on one, and a probe is a socket that connects and is dropped
   // without a request: taking over on the bare connection would let a probe kill
   // the stream that is actually on screen, which is how the panel spent a minute
-  // bouncing between two addresses. A newcomer is only believed once it has sent
-  // something, and one that hangs up first is quietly forgotten.
+  // bouncing between two addresses. A newcomer is only believed once it has asked
+  // for /stream, and one that says nothing, says something else, or hangs up is
+  // turned away without the running session noticing.
   WiFiClient pending;
+  String pendingLine;
+  uint32_t pendingSinceMs = 0;
 
   while (client.connected()) {
     // A viewer that wants the port takes it, and it has to happen from inside the
     // loop: this function owns the task for the whole session, so a reload could
     // never be accepted while an old socket was still being served.
-    if (!pending) pending = streamServer.accept();
-    if (pending) {
-      if (pending.available() > 0) {
-        newcomer = pending;
-        pending = WiFiClient();
-        endReason = "a new viewer took over";
-        break;
+    if (!pending) {
+      pending = streamServer.accept();
+      if (pending) {
+        pendingSinceMs = millis();
+        pendingLine = String();
       }
-      if (!pending.connected()) {
+    }
+    if (pending) {
+      // Gather at most one request line, and only what has already arrived: the
+      // read must never wait, because the frame loop is what keeps the picture on
+      // the screen of whoever is watching now.
+      while (pending.available() > 0 && (size_t)pendingLine.length() < STREAM_REQUEST_MAX) {
+        const int c = pending.read();
+        if (c < 0) break;
+        pendingLine += static_cast<char>(c);
+        if (c == '\n') break;
+      }
+      if (pendingLine.indexOf('\n') >= 0) {
+        if (requestPath(pendingLine) == "/stream") {
+          newcomer = pending;
+          pending = WiFiClient();
+          carried = pendingLine;   // the new session continues where this one stopped
+          pendingLine = String();
+          endReason = "a new viewer took over";
+          break;
+        }
+        // Anything else on the stream port is a probe or a mistake; it is answered
+        // here so it costs the session on screen nothing at all.
+        const String body = "only /stream here";
+        const String head = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                            "Access-Control-Allow-Origin: *\r\nCache-Control: no-store\r\n"
+                            "Connection: close\r\nContent-Length: " + String(body.length()) + "\r\n\r\n" + body;
+        pending.write(reinterpret_cast<const uint8_t *>(head.c_str()), head.length());
         pending.stop();
         pending = WiFiClient();
+        pendingLine = String();
+      } else if (!pending.connected()
+                 || (size_t)pendingLine.length() >= STREAM_REQUEST_MAX
+                 || millis() - pendingSinceMs >= STREAM_REQUEST_TIMEOUT_MS) {
+        // A socket that opened the port and then went quiet is closed before it can
+        // hold the port hostage; the stream on screen never learns about it.
+        Serial.printf("stream: newcomer closed (%u bytes, %u ms)\n",
+                      (unsigned)pendingLine.length(), (unsigned)(millis() - pendingSinceMs));
+        pending.stop();
+        pending = WiFiClient();
+        pendingLine = String();
       }
     }
     // During an over-the-air update the radio belongs to the update: the panel
@@ -1284,6 +1338,9 @@ static void pagesTask(void *) {
 // loop, so a takeover costs one frame at most.
 static void streamTask(void *) {
   WiFiClient viewer;
+  // A request line read from a socket that took the port over: the session it is
+  // handed to must continue from there instead of waiting for a line that is gone.
+  String carried;
   for (;;) {
     if (!viewer) {
       viewer = streamServer.accept();
@@ -1293,9 +1350,10 @@ static void streamTask(void *) {
       }
     }
     WiFiClient newcomer;
-    serveStream(viewer, newcomer);
+    serveStream(viewer, newcomer, carried);
     viewer.stop();
     viewer = newcomer;
+    if (!viewer) carried = String();
   }
 }
 
