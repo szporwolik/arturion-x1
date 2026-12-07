@@ -16,6 +16,7 @@
 
 #include "Arduino.h"
 #include "config.h"
+#include "drive.h"
 #include "safety.h"
 
 // ------------------------------------------------------------------- Arduino
@@ -139,6 +140,52 @@ int main() {
   check(!DriveWatchdog::expired(false, 0, 100000), "expired(): never when disarmed");
   check(DriveWatchdog::expired(true, 0xFFFFFF00UL, 0x00000100UL),
         "expired(): survives the millis() wrap");
+
+  // 9. The one that was found on 2026-12-07: a loop that comes back a few
+  //    milliseconds after the failsafe fires must not be able to put its duty back.
+  //    The old code braked the pins and left Drive believing it was still running,
+  //    so the next update() wrote its old PWM with the brake already "applied".
+  dog.disarm();   // the previous case left the brake held - that is its job
+  Drive drive;
+  drive.begin();
+  drive.setMode(DriveMode::Run);
+  drive.setTargets(0.8f, 0.8f);
+  for (uint32_t t = 20000; t <= 20600; t += 20) {
+    setMillis(t);
+    drive.update();
+  }
+  check(drive.leftRaw() > 100 && drive.rightRaw() > 100,
+        "the drive is running before the stall (both sides above 10 %)");
+
+  dog.feed(20600);
+  setMillis(20901);
+  pinLogClear();
+  dog.tick(20901);
+  check(dog.tripped() && braked(), "the failsafe brakes at 301 ms");
+
+  // The interrupted loop now does exactly what it used to: update() with its old
+  // target still in place.
+  setMillis(20921);
+  pinLogClear();
+  drive.update();
+  check(drive.leftRaw() == 0 && drive.rightRaw() == 0,
+        "Drive::update() cannot restore a duty while the brake is held");
+  check(braked(), "and the pins still carry the short brake");
+
+  // Neither can a mode change or a cut.
+  pinLogClear();
+  drive.setMode(DriveMode::Run);
+  drive.cut();
+  check(braked(), "setMode()/cut() stay braked while it is held");
+
+  // Only an accepted command releases it, and then the wheels follow the sticks
+  // again.
+  dog.feed(21000);
+  check(!driveBrakeHeld(), "a fresh command releases the brake");
+  setMillis(21020);
+  drive.update();
+  check(drive.leftRaw() > 0 && drive.rightRaw() > 0,
+        "and the drive follows the command again");
 
   std::printf("\n%s (%d failure%s)\n", g_failures == 0 ? "PASS" : "FAILED", g_failures,
               g_failures == 1 ? "" : "s");

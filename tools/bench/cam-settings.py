@@ -100,6 +100,15 @@ def main():
     reference = measure(base)
     print(f"  reference            luma {reference['luma']:6.1f}  chroma {reference['chroma']:6.1f}"
           f"   (uptime {uptime(base)} s)")
+    if reference['luma'] < 8.0:
+        # At this light level the picture is gain and noise, and the auto-exposure
+        # wanders far enough between two readings to drown any real change. Saying so
+        # is better than reporting a number that means nothing.
+        print('\nSKIPPED: the scene is too dark (luma below 8) for a pixel comparison - '
+              'run this with the room lit')
+        settings(base, f'?size={original_size}')
+        settings(base, '?preset=auto')
+        return 0
 
     control = measure(base)
     print(f"  control (no change)  luma {control['luma']:6.1f}  chroma {control['chroma']:6.1f}"

@@ -13,9 +13,12 @@ node drive-test.js --minutes=20
 node duty-sweep.js --side=both --from=0.05 --to=1 --step=0.05 --hold=5
 node stall-test.js --via=http        # does the wheels' failsafe run while the loop is blocked?
 node servo-stop-test.js              # does STOP really stop the arm?
+node pca-recover-test.js             # does a held joint come back after the chip is rebuilt?
 node tx-pressure.js                  # does the rover notice a congested link?
 python cam-stress.py --seconds 45    # streams, settings, stills and size changes at once
 python cam-settings.py               # does a photo change the picture?
+python cam-slow-viewer.py            # does one slow viewer block the camera for everybody?
+python panel-upload-test.py --host arturion-x1.local --password ... --bundle ../../firmware/core/data/index.html.gz
 ```
 
 ## The four that check one thing each
@@ -27,9 +30,20 @@ python cam-settings.py               # does a photo change the picture?
 | `tx-pressure.js` | the telemetry governor sees a link that cannot drain | one client reads normally and carries the evidence, a second reads one frame per 250 ms; reports `net.slow`, `net.maxMs`, `net.skip`, `net.div` |
 | `cam-stress.py` | nothing in `/settings`, a still, a size change or a viewer hand-over can take the camera down | hammers all of them at once against a live stream and checks the uptime afterwards |
 | `cam-settings.py` | a still or a size change keeps the picture the operator chose | measures luma and chroma with PIL either side of the interruption, and uses an undisturbed pair as the noise floor |
+| `cam-slow-viewer.py` | one slow viewer must not block the sensor for everybody | a viewer that reads one kilobyte per 300 ms and one that stops reading entirely, while `/status`, `/settings` and `/capture` are timed |
+| `panel-upload-test.py` | a bad panel upload must not take the interface away | wrong password, a body that is not gzip, a body shorter than its `Content-Length`, then the real bundle; the panel is fetched after each |
 
 Results are in `docs/review-2026-12-07.md`; the software-only checks (the failsafe
-rule, the brake levels) live in `tools/host-test`.
+rule, the brake levels, the camera's grab watchdog arithmetic) live in
+`tools/host-test`.
+
+Two things to know before believing a result from these scripts. The camera serves
+**one stream viewer at a time**, and a browser panel is a viewer too: if a panel is
+open, it takes the port back every couple of seconds and `cam-stress.py` reports the
+stream counters as "not judged" instead of pretending they are wrong.
+`cam-settings.py` refuses to compare pictures in a dark room (luma below 8), because
+there the auto-exposure wanders further between two readings than any real setting
+would move it - run it with the lights on.
 ## What the rover expects from any client
 
 - `{"type":"claim","name":"…"}` — the newest panel takes the sticks.

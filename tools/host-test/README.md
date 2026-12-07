@@ -17,7 +17,8 @@
 
 | Test | Firmware under test |
 |---|---|
-| `safety_test.cpp` | `firmware/core/src/safety.cpp` + `drive.cpp`: the drive watchdog's decision, the short-brake levels, the brake being held every pass, a fresh command clearing the trip, a disarmed drive left alone, and the `millis()` wrap |
+| `safety_test.cpp` | `firmware/core/src/safety.cpp` + `drive.cpp`: the drive watchdog's decision, the short-brake levels, the brake being held every pass and released only by a command, `Drive::update()`/`setMode()`/`cut()` unable to restore a duty while it is held, a disarmed drive left alone, and the `millis()` wrap |
+| `grab_test.cpp` | `firmware/navcam/src/grab_watch.h`: the camera's frame-grab watchdog rule, including the `millis() \| 1` arithmetic that used to point one millisecond into the future, both sides of the limit, and the `millis()` wrap |
 
 ## Running
 

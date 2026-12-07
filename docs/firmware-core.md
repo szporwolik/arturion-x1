@@ -923,16 +923,21 @@ drives, the parent wants to watch. Exactly one panel holds the sticks:
   duty is cut and the bridge brakes, but nothing latches, because a gap in the
   stream is a Wi-Fi problem and not a decision by the operator. Holding the
   deadman again arms it.
-- **The 300 ms window is enforced outside the control loop.** The loop can be held
-  for seconds by a socket — the framework's HTTP server waits up to
-  `HTTP_MAX_DATA_WAIT` (5 s) for a request body — and a timeout checked inside a
+- **The 300 ms window is enforced outside the control loop, and the brake is held.**
+  The loop can be held for seconds by a socket — the framework's HTTP server waits up
+  to `HTTP_MAX_DATA_WAIT` (5 s) for a request body — and a timeout checked inside a
   loop that is not running is not a timeout. `DriveWatchdog`
   (`src/safety.{h,cpp}`, a FreeRTOS task, 10 ms period) reads the armed flag and the
   timestamp of the last accepted drive frame, and writes the TB6612 short brake
-  straight to the pins when the window expires, keeping it written until a fresh
-  command or a disarm arrives. It makes no other decision: `clear`, latching and
-  re-arming stay in `WebController`. Measured on 2026-12-07: a partial HTTP request
-  held the loop for 5.1 s and the brake came at 301 ms, with telemetry reporting
+  straight to the pins when the window expires. The hold lives with the outputs:
+  `driveShortBrake()` sets a flag that *every* write to the bridge checks, so
+  `Drive::update()`, `setMode()`, `cut()` and `begin()` all produce the brake while it
+  is held, and only an accepted command or a disarm releases it. Without that, a loop
+  that came back a few milliseconds after the failsafe fired put its old duty
+  straight back (measured on the host before the fix: PWM 204/204 with the brake
+  already "applied"). Normal driving and the bench `test_drive` are both watched —
+  they declare the same window. Measured on 2026-12-07: a partial HTTP request held
+  the loop for 5.1 s and the brake came at 301–310 ms, with telemetry reporting
   `safety.trips`, `safety.gapMs` and `net.stall`/`net.stallMs` afterwards.
 - Releasing the deadman brakes the rover where it is instead of letting it coast:
   the wheels must be stopped by the time the operator's thumb is off the button,
@@ -1033,6 +1038,16 @@ servo command is refused with servo driver missing instead of being swallowed.
   STOP; it now answers `fault latched, clear first` like every other servo command,
   and it records the pulse in the ramp model so a later freeze or ramp starts from
   where the joint really is.
+- **A rebuilt chip is not believed.** `Pca9685::recover()` switches every output off,
+  and the ramp remembers what it last wrote, so "the value has not changed" used to
+  skip the one write that brings a held joint back. The chip counts its generations
+  (`begin()` and every successful `recover()` bump it, published as `servo.pcaGen`)
+  and the ramp invalidates its memory when the number moves: every channel that is
+  still being driven is written again, released and expired ones stay off.
+  `{"type":"pca","what":"recover"}` (refused while armed) forces the case so it can
+  be tested instead of waited for. Measured 2026-12-07: a joint held at 0.500 kept
+  its pulse through a rebuild (1528 us before, 1528 us after, generation 1 -> 2)
+  while a released joint stayed at "no pulse".
 - Telemetry carries servo: {present, minUs, maxUs, slewPerSec} and /api/status the
   same, so a rover without the driver looks normal and a rover with it can be told
   apart. `servos[]` is the pulse the joints are being *driven* with, not the last
@@ -1228,20 +1243,35 @@ cannot fill the filesystem by guessing.
 
 - The file is written to `/panel.new` as it arrives (1436-byte chunks) and is
   capped at 240 kB; an upload that exceeds the cap is dropped, not truncated.
-- It replaces `/index.html.gz` only when it is complete and starts with the gzip
-  magic (`1f 8b`); anything else is deleted and answered with `400`, leaving the
-  running panel alone. A half-written panel would otherwise be served to the next
-  browser.
+- **Received and written are counted apart**, and a write that stores fewer bytes
+  than it was handed aborts the upload. Counting only what the write reported let a
+  short write shrink the file and the expectation together, so a truncated bundle
+  passed the completeness check; the declared `Content-Length` has to match what
+  arrived as well.
+- It replaces `/index.html.gz` only when it is complete and looks like a gzip
+  member: `1f 8b 08` (deflate) with the reserved flag bits clear. Anything else is
+  deleted and answered with `400`, leaving the running panel alone.
+- **The swap is transactional.** The running panel is renamed to `/panel.old`, the
+  new one is renamed into place, and the backup is removed only after that worked.
+  A failed second rename puts the old one back before answering `500`, and
+  `panelRecoverSwap()` at boot repairs a restart caught between the two renames - and
+  drops an unfinished `/panel.new`. A panel that is deleted before its replacement is
+  in place leaves a rover with no interface at all, and the only way back would be a
+  cable.
 - The free space is checked first. The old plain `/index.html` is dropped to make
   room if that is what makes the difference, and it is removed after a successful
   swap (the build no longer writes one at all).
 - Answers `{"ok":true,"bytes":61578,"free":315392}` and reboots after 800 ms so
-  the next request gets the new file. `403` means a bad password or no room,
-  `400` means the body was not a complete gzipped panel.
+  the next request gets the new file. `403` names the reason (password, no room,
+  short write), `400` means the body was not a complete gzipped panel.
 
 Measured on the board, 2026-12-02: 61 578 bytes accepted in one request, panel
 replaced and 0.1.19 back on the air in 8 s; a wrong password answered `403` with
 `uptime` continuing to climb, so nothing was written and nothing restarted.
+Measured again 2026-12-07 with `tools/bench/panel-upload-test.py`: wrong password
+`403`, a body that is not gzip `400`, a body shorter than its `Content-Length` a
+closed connection - and the panel served unchanged after each of those; the real
+bundle `200`, byte-identical after the reboot.
 
 ## Snapshot relay (removed)
 

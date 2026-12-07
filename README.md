@@ -850,7 +850,10 @@ which reads the armed flag and the age of the last drive command and, when the
 window expires, writes the motor driver's short brake straight to the pins until a
 fresh command or a disarm arrives. It decides nothing else: latching, `clear` and
 re-arming stay where they were. Measured on 2026-12-07: a partial HTTP request held
-the loop for 5.1 s, the brake came at 301 ms, and no fault was latched.
+the loop for 5.1 s, the brake came at 301 ms, and no fault was latched. The brake is
+*held*: the write to the bridge that the loop does next cannot put a duty back,
+which is what a test on the host showed before the fix (PWM 204/204 restored while
+the failsafe believed it had braked).
 
 The watchdog is meant to catch a lost panel, not a congested one, so the things
 that can make a *healthy* rover look silent are handled explicitly:
@@ -932,8 +935,10 @@ curl -X POST --data-binary "@data/index.html.gz" `
 
 It answers `{"ok":true,"bytes":61578,"free":315392}` and reboots; measured on the
 board, the new panel was on the air 8 s after the request. A wrong password is a
-`403` that writes nothing and restarts nothing, and an interrupted upload leaves
-the old panel running.
+`403` that writes nothing and restarts nothing, an interrupted upload leaves the old
+panel running, and the swap itself is transactional — the running panel is renamed
+aside first and put back if the new one cannot be installed, so a bad update cannot
+leave the rover without an interface.
 
 ### Flashing over the cable without touching the board
 

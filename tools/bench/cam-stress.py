@@ -101,6 +101,14 @@ def main():
     start_uptime = status['uptime']
     fw = status['fw']
     original_size = status['size']
+    # The camera serves one stream viewer at a time and a browser panel is also a
+    # viewer - it takes the port back every couple of seconds. If somebody was
+    # already watching before this script started, the stream counters here describe
+    # that fight, not the camera, so they are reported and not judged.
+    busy_port = bool(status['viewer'])
+    if busy_port:
+        print('  another viewer is already on the stream port (a panel?) - '
+              'the stream checks will be reported, not judged')
 
     stream = Stream(host, 'first')
     stream.start()
@@ -161,7 +169,11 @@ def main():
     record('no reboot', uptime_after > start_uptime and status_after['fw'] == fw,
            f"uptime {start_uptime} -> {uptime_after} s, fw {status_after['fw']}")
     record('no deadlock', timeouts == 0, f'{timeouts} requests timed out')
-    record('stream alive', first_frames > 10, f'{first_frames} frames')
+    if busy_port or status_after['viewer']:
+        print(f"  --   stream alive: {first_frames} frames - not judged, somebody else "
+              f"holds the port (the camera serves one viewer at a time)")
+    else:
+        record('stream alive', first_frames > 10, f'{first_frames} frames')
 
     # And it must be able to serve a fresh viewer afterwards.
     fresh = Stream(host, 'after')
@@ -169,7 +181,10 @@ def main():
     time.sleep(3)
     fresh.stop()
     fresh.join(timeout=5)
-    record('stream after the storm', fresh.frames > 5, f'{fresh.frames} frames in 3 s')
+    if busy_port or status_after['viewer']:
+        print(f"  --   stream after the storm: {fresh.frames} frames in 3 s - not judged")
+    else:
+        record('stream after the storm', fresh.frames > 5, f'{fresh.frames} frames in 3 s')
 
     get_json(f'{base}/settings?size={original_size}', 12)
 

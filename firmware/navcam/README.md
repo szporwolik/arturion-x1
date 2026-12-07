@@ -121,6 +121,31 @@ task is closing. Callers that already hold the gate use the `…Locked()` varian
 the mutex is not recursive and taking it twice in one path is a deadlock.
 `tools/bench/cam-stress.py` is the "everything at once" check.
 
+**The gate is for the camera, not for the network.** A frame is copied into a PSRAM
+buffer that is reused for the whole session, the driver buffer is returned, and the
+gate is released *before* the socket write. Holding it across `client.write()` meant
+a viewer that read slowly — or stopped reading — kept `/settings`, `/preview` and
+`/capture` waiting for seconds per frame, because the send timeout is 3 s. The
+quality step now uses the previous frame's write time, one frame of lag on an
+adjustment that moves over many frames. Measured 2026-12-07 with
+`tools/bench/cam-slow-viewer.py`, with a viewer that had stopped reading and its
+socket still open: `/status` 41 ms, `/settings` 54 ms, a still 1.8 s.
+
+`/settings` answers `applied`. If the camera gate cannot be taken (a wedged frame
+grab) or a rebuild fails, the stored values are put back and the answer says
+`applied: false`, so the panel can retry instead of showing a setting the sensor
+never took.
+
+**The frame-grab watchdog uses a flag, not a trick.** `g_grabActive` says a grab is
+inside the driver and `g_grabSince` is the real `millis()` at its start; the rule is
+`grabLooksStuck()` in `src/grab_watch.h`, a signed difference so the `millis()` wrap
+is handled. It used to mark "in flight" by forcing the low bit of the timestamp
+(`millis() | 1`), which for an even millisecond pointed one millisecond into the
+future: a watchdog reading it in that same millisecond computed an age of
+4 294 967 295 ms and restarted a healthy camera. Before restarting, the task
+re-checks that it is the same grab still in flight. Twelve host checks, including
+the old arithmetic, live in `tools/host-test/grab_test.cpp`.
+
 Every answer carries `Access-Control-Allow-Origin: *`. That is what lets the
 panel read pixels (brightness histogram, motion trace) and sound (spectrogram,
 spectrum, oscillogram) **straight from the camera**, instead of asking the rover

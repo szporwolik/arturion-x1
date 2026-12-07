@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $core = Join-Path $here '..\..\firmware\core'
+$navcam = Join-Path $here '..\..\firmware\navcam'
 $build = Join-Path $here '.build'
 New-Item -ItemType Directory -Force -Path $build | Out-Null
 
@@ -32,35 +33,52 @@ if (-not $sdkVersion) { throw "no Windows SDK with the UCRT found under $kits" }
 $sdkInc = Join-Path $kits ('Include\' + $sdkVersion.Name)
 $sdkLib = Join-Path $kits ('Lib\' + $sdkVersion.Name)
 
-$sources = @(
-  (Join-Path $here 'safety_test.cpp'),
-  (Join-Path $core 'src\safety.cpp'),
-  (Join-Path $core 'src\drive.cpp')
-)
-
 $includes = @(
   (Join-Path $here 'stubs'),
   (Join-Path $core 'include'),
   (Join-Path $core 'src'),
+  (Join-Path $navcam 'src'),
   (Join-Path $core '.pio\libdeps\core\ArduinoJson\src')
 )
 
-# Everything goes into one batch file: inside a single cmd line `%INCLUDE%` would be
-# expanded before vcvars64.bat ever runs, which silently drops the MSVC paths.
-$bat = @(
-  '@echo off',
-  ('call "' + $vcvars + '" >nul'),
-  ('set INCLUDE=' + (Join-Path $sdkInc 'ucrt') + ';' + (Join-Path $sdkInc 'um') + ';' + (Join-Path $sdkInc 'shared') + ';%INCLUDE%'),
-  ('set LIB=' + (Join-Path $sdkLib 'ucrt\x64') + ';' + (Join-Path $sdkLib 'um\x64') + ';%LIB%'),
-  ('cl /nologo /std:c++17 /EHsc /W4 /I"' + ($includes -join '" /I"') + '" ' +
-   (($sources | ForEach-Object { '"' + $_ + '"' }) -join ' ') +
-   ' /Fe:"' + (Join-Path $build 'host-test.exe') + '" /Fo:"' + $build + '\\"')
+# One entry per test program: its own main(), its own sources.
+$tests = @(
+  @{
+    name = 'safety'
+    sources = @(
+      (Join-Path $here 'safety_test.cpp'),
+      (Join-Path $core 'src\safety.cpp'),
+      (Join-Path $core 'src\drive.cpp')
+    )
+  },
+  @{
+    name = 'grab'
+    sources = @(
+      (Join-Path $here 'grab_test.cpp')
+    )
+  }
 )
-$batPath = Join-Path $build 'build.bat'
-$bat | Set-Content -Path $batPath -Encoding ASCII
 
-& $env:ComSpec /c "`"$batPath`""
-if ($LASTEXITCODE -ne 0) { throw "compilation failed" }
+foreach ($test in $tests) {
+  # Everything goes into one batch file: inside a single cmd line `%INCLUDE%` would be
+  # expanded before vcvars64.bat ever runs, which silently drops the MSVC paths.
+  $exe = Join-Path $build ($test.name + '-test.exe')
+  $bat = @(
+    '@echo off',
+    ('call "' + $vcvars + '" >nul'),
+    ('set INCLUDE=' + (Join-Path $sdkInc 'ucrt') + ';' + (Join-Path $sdkInc 'um') + ';' + (Join-Path $sdkInc 'shared') + ';%INCLUDE%'),
+    ('set LIB=' + (Join-Path $sdkLib 'ucrt\x64') + ';' + (Join-Path $sdkLib 'um\x64') + ';%LIB%'),
+    ('cl /nologo /std:c++17 /EHsc /W4 /I"' + ($includes -join '" /I"') + '" ' +
+     (($test.sources | ForEach-Object { '"' + $_ + '"' }) -join ' ') +
+     ' /Fe:"' + $exe + '" /Fo:"' + $build + '\\"')
+  )
+  $batPath = Join-Path $build ($test.name + '-build.bat')
+  $bat | Set-Content -Path $batPath -Encoding ASCII
 
-& (Join-Path $build 'host-test.exe')
-if ($LASTEXITCODE -ne 0) { throw "tests failed (exit $LASTEXITCODE)" }
+  Write-Host "=== $($test.name) ==="
+  & $env:ComSpec /c "`"$batPath`""
+  if ($LASTEXITCODE -ne 0) { throw "compilation of $($test.name) failed" }
+
+  & $exe
+  if ($LASTEXITCODE -ne 0) { throw "$($test.name) tests failed (exit $LASTEXITCODE)" }
+}
