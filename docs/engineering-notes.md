@@ -65,6 +65,10 @@ are still guesses, and what is not to be "tidied up" without knowing why it is t
 
 ## Firmware
 
+- **One version for both boards.** `FW_VERSION` (rover) and `NAVCAM_FW_VERSION`
+  (camera) are bumped together and carry the same number, so the panel's footer
+  can print the pair and colour it when it differs. Only the last digit moves for
+  a normal change; a minor bump is the owner's decision; the major stays at 0.
 - `millis()` differences are unsigned and wrap after 49.7 days. A *stored* deadline
   compared with a signed difference is correct only while the two are close: after
   2³¹ ms (24.855 days) it reads as "still in the future" again. The inrush window

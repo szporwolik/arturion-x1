@@ -302,9 +302,14 @@ The panel is served by the core and works without any installation:
   squashed. Measured at 1920×1080 on the published panel: the card is 464 px
   compact against 828 px in detail, which is what lets the drawings, the power
   card and telemetry share a 1080p screen without a scroll for the right column.
-- **Credit line**: under the grid, `By Artur and Szymon · see source code` with
+- **Credit line**: under the grid, `Artur i Szymon · zobacz kod źródłowy` with
   the repository mark, so the build has a name on it and a way back to the
-  source. It is plain text and one link: no scripts, no fonts, no network calls.
+  source, plus both firmware versions (`łazik 0.5.0 · kamera 0.5.0`). The two
+  numbers are printed from telemetry and from the camera's `/status`, and they go
+  amber when they differ: the boards are built together and carry one number, so
+  a pair that disagrees means one of them is stale. A camera that has not
+  answered shows a dash instead of a guess. It is plain text and one link: no
+  scripts, no fonts, no network calls.
 - **Camera in settings**: the MJPEG address is entered in the settings dialog,
   not next to the video. A missing camera leaves an empty frame with a single
   button that opens those settings.

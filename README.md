@@ -625,9 +625,9 @@ the drive, the distance card, the air card and the log on the left,
 the signal plot and the image-and-sound card in the middle, and the rover drawings
 with the power card and telemetry on the right. The camera and the arm are aimed
 with the pad, so the panel carries no sliders for them; the left column is spent on
-measurements instead. A credit line under the grid names the two builders and links
-to this repository. The drive card holds one analog stick instead of a row of bars: with
-no pad it *is* the steering control (drag it with a mouse or a finger — pressing
+measurements instead. A credit line under the grid names the two builders, links
+to this repository and prints both firmware versions — the rover's from telemetry
+and the camera's from its `/status` — in amber whenever the two disagree. The drive card holds one analog stick instead of a row of bars: withno pad it *is* the steering control (drag it with a mouse or a finger — pressing
 it is the deadman, letting go stops the rover), and with a pad attached the same
 dot becomes a read-out of the pad, blue and following the stick even while the
 rover stands still waiting for LB. A pad always outranks the picture, so the two
@@ -1096,6 +1096,16 @@ Both boards keep two application slots. The presence of a second slot alone
 does not guarantee automatic recovery from firmware that fails to boot; the camera reports the slot it is running
 in `/status` (`"ota":"app0"` or `"app1"`), which flips on every update. Leave the
 password out of `secrets.h` and the listener never starts.
+
+**Both boards carry the same version number, always.** `FW_VERSION` in
+`firmware/core/include/config.h` and `NAVCAM_FW_VERSION` in
+`firmware/navcam/src/config.h` are bumped together — one build, one number — and
+every change that gets flashed moves the last digit. A minor bump needs the
+owner asking for one; the major stays at 0. The panel's footer prints both
+versions side by side and turns them amber when they differ, because a board
+left on an older build is otherwise invisible until something misbehaves. The
+same numbers appear in `/api/status`, in telemetry, in the camera's `/status` and
+in the first line of each serial log.
 
 `espota` carries the application only, so a panel-only change used to mean a
 cable. It does not any more: `POST /api/panel` takes the gzipped bundle, with the
