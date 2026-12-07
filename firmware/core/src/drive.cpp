@@ -18,6 +18,24 @@ const float kEpsilon = 0.004f;
 // wheels saw a brake they could not rely on.
 volatile bool g_brakeHold = false;
 
+// One lock around "decide and write the bridge", shared by the two tasks that write
+// it: the control loop (Drive::update) and the failsafe (driveShortBrake). Checking
+// the hold and then writing the pins is not one operation on its own - the loop
+// could read "not held", be preempted, the failsafe could brake, and the loop would
+// then finish by writing the old duty (reproduced in a host test that forced
+// preemption at the first GPIO write: tripped=1, held=1, PWM 204/204). With this
+// lock the two writers are serialised, so whichever runs second sees the hold and
+// brakes, and the bridge can never end up driving after the failsafe fired.
+SemaphoreHandle_t g_outputLock = nullptr;
+
+void lockOutputs() {
+  if (g_outputLock != nullptr) xSemaphoreTake(g_outputLock, portMAX_DELAY);
+}
+
+void unlockOutputs() {
+  if (g_outputLock != nullptr) xSemaphoreGive(g_outputLock);
+}
+
 void pwmSetup(uint8_t pin, uint8_t channel) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   (void)channel;
@@ -55,6 +73,9 @@ void writeBrakePins() {
 }  // namespace
 
 void Drive::begin() {
+  // The lock exists before anything can write the bridge: Drive::begin() runs in
+  // setup() before the failsafe task is created, so there is no race to create it.
+  if (g_outputLock == nullptr) g_outputLock = xSemaphoreCreateMutex();
   pinMode(PIN_AIN1, OUTPUT);
   pinMode(PIN_AIN2, OUTPUT);
   pinMode(PIN_BIN1, OUTPUT);
@@ -208,16 +229,23 @@ void Drive::setSoftStartPerSec(float perSecond) {
 }
 
 void Drive::applyOutputs() {
-  // The failsafe has the last word, and it holds it: whatever this pass wanted to
-  // write, a held brake means the bridge stays braked. Without this, a loop that
-  // came back a few milliseconds after the watchdog fired could put its old duty
-  // straight back on the pins.
+  // The failsafe has the last word, and it holds it - but the check and the writes
+  // below have to be one operation, or a preemption between them lets a brake be
+  // overwritten by the duty it was meant to cancel. The lock is shared with
+  // driveShortBrake(); whichever task runs second sees the hold and brakes.
+  lockOutputs();
   if (g_brakeHold) {
     leftRaw_ = rightRaw_ = 0;
     writeBrakePins();
+    unlockOutputs();
     return;
   }
+  writeOutputsLocked();
+  unlockOutputs();
+}
 
+// The bridge, written for the current mode. The caller holds the output lock.
+void Drive::writeOutputsLocked() {
   const bool standby = mode_ == DriveMode::Standby;
   digitalWrite(PIN_STBY, standby ? LOW : HIGH);
 
@@ -265,16 +293,21 @@ uint16_t Drive::toDuty(float magnitude) {
 }
 
 void driveShortBrake() {
-  // Sets the hold first: from here on every write to the bridge - this one, the
-  // loop's next update, a setMode() in between - produces the brake, so no duty can
-  // reappear between two of the failsafe's passes. driveReleaseBrake() is the only
-  // way out, and it is called when a fresh command is accepted.
+  // Sets the hold and brakes as one step, under the same lock the control loop uses
+  // to decide and write: from here on every write to the bridge - the loop's next
+  // update, a setMode() in between - sees the hold and produces the brake, so no
+  // duty can reappear between two passes of the failsafe. driveReleaseBrake() is the
+  // only way out, and it is called when a fresh command is accepted.
+  lockOutputs();
   g_brakeHold = true;
   writeBrakePins();
+  unlockOutputs();
 }
 
 void driveReleaseBrake() {
+  lockOutputs();
   g_brakeHold = false;
+  unlockOutputs();
 }
 
 bool driveBrakeHeld() {

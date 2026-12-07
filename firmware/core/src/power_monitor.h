@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 
+#include "blank_window.h"
 #include "config.h"
 #include "ina219.h"
 
@@ -52,6 +53,9 @@ class PowerMonitor {
   void evaluate(uint32_t nowMs);
 
   bool protectionActive(Section section, uint32_t nowMs) const;
+  // True while the inrush window still has time left, false for ever after it
+  // expires. Exposed so telemetry can say *why* a threshold is not being judged.
+  bool blanked(Section section, uint32_t nowMs) const;
   bool driveTripLatched() const { return alarms_[0].active; }
 
   // The three monitors are not optional: they are the only thing that knows how
@@ -80,7 +84,11 @@ class PowerMonitor {
   Limits limits_[3];
   Alarm alarms_[3];
   uint32_t overSinceMs_[3] = {0, 0, 0};
-  uint32_t blankUntilMs_[3] = {0, 0, 0};
+  // The inrush windows, as state rather than as deadlines: see blank_window.h for
+  // why a stored deadline is a fault that only shows up after 24.9 days.
+  // `mutable` because asking "is it still running" is also the moment it forgets, and
+  // telemetry asks from a const method.
+  mutable BlankWindow blanks_[3];
 };
 
 // The one instance, defined in main.cpp. WebController gets it by reference;

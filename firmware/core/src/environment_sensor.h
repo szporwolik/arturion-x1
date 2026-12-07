@@ -25,6 +25,9 @@ class EnvironmentSensor {
   bool hasBmp280() const { return bmp280_; }
   bool valid() const { return okCount_ > 0; }
 
+  // The published values are already stripped of anything that has gone stale:
+  // a chip that stopped answering reports NAN, so the panel draws a dash and a
+  // gap in the chart instead of an old number looking like a new measurement.
   float temperatureC() const { return temperatureC_; }
   float humidityPct() const { return humidityPct_; }
   float pressureHpa() const { return pressureHpa_; }
@@ -43,6 +46,7 @@ class EnvironmentSensor {
   void startAht20(uint32_t nowMs);
   void finishAht20(uint32_t nowMs);
   bool bmp280Compensate(int32_t rawTemp, int32_t rawPress);
+  void publishFresh(uint32_t nowMs);
 
   bool aht20_ = false;
   bool bmp280_ = false;
@@ -52,6 +56,17 @@ class EnvironmentSensor {
   uint32_t ahtReadyMs_ = 0;
   bool ahtPending_ = false;
 
+  // Each chip keeps its own reading and its own timestamp. They are two chips on
+  // one board with separate lives: a BMP280 that still answers must not make a
+  // silent AHT20 look current, which is what a single shared timestamp did.
+  float ahtTempC_ = NAN;
+  float ahtHumPct_ = NAN;
+  uint32_t ahtOkMs_ = 0;
+  float bmpTempC_ = NAN;
+  float bmpPressureHpa_ = NAN;
+  uint32_t bmpOkMs_ = 0;
+
+  // What the panel is told. NAN whenever the chip behind it has gone stale.
   float temperatureC_ = NAN;
   float humidityPct_ = NAN;
   float pressureHpa_ = NAN;

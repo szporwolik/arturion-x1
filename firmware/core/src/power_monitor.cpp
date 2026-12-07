@@ -95,8 +95,12 @@ String PowerMonitor::missingList() const {
 
 void PowerMonitor::blank(Section section, uint32_t nowMs) {
   const uint8_t i = indexOf(section);
-  blankUntilMs_[i] = nowMs + limits_[i].blankMs;
+  blanks_[i].start(nowMs, limits_[i].blankMs);
   overSinceMs_[i] = 0;
+}
+
+bool PowerMonitor::blanked(Section section, uint32_t nowMs) const {
+  return blanks_[indexOf(section)].running(nowMs);
 }
 
 bool PowerMonitor::protectionActive(Section section, uint32_t nowMs) const {
@@ -119,7 +123,7 @@ void PowerMonitor::evaluate(uint32_t nowMs) {
       overSinceMs_[i] = 0;
       continue;
     }
-    if (static_cast<int32_t>(nowMs - blankUntilMs_[i]) < 0) continue;
+    if (blanked(static_cast<Section>(i), nowMs)) continue;
 
     const float current = fabsf(device.currentMa());
     if (current < static_cast<float>(limit.tripMa)) {
@@ -218,7 +222,12 @@ void PowerMonitor::fillJson(JsonObject root, uint32_t nowMs) const {
     l["tripMa"] = limit.tripMa;
     l["tripMs"] = limit.tripMs;
     l["rangeMa"] = lroundf(Ina219::fullScaleMa());
-    l["active"] = protectionActive(section, nowMs);
+    // A blanked inrush window is the one honest reason the threshold is not being
+    // judged right now, so it is reported rather than left to be guessed at. `active`
+    // is the answer to "is this threshold being watched at all".
+    const bool inrush = blanked(section, nowMs);
+    l["blank"] = inrush;
+    l["active"] = protectionActive(section, nowMs) && !inrush;
 
     JsonObject a = out["alarm"].to<JsonObject>();
     a["active"] = alarm.active;

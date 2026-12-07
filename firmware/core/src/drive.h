@@ -82,6 +82,9 @@ class Drive {
 
   void step(Side& side, bool inverted, uint32_t nowMs, float dt);
   void applyOutputs();
+  // The mode's levels, written with no regard for the failsafe hold: only
+  // applyOutputs() calls it, while holding the output lock.
+  void writeOutputsLocked();
   static int8_t directionOf(float value);
   static uint16_t toDuty(float magnitude);
 

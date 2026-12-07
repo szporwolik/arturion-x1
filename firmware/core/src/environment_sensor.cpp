@@ -15,6 +15,11 @@ const uint8_t kBmp280Id = 0x58;
 const uint32_t kPollPeriodMs = 2000UL;
 const uint32_t kAht20WaitMs = 80UL;
 
+// How old a reading may be before the panel is told "no data" instead. Three poll
+// periods: one missed answer is a hiccup, three in a row is a sensor that has
+// stopped, and the field has been carrying an old number for six seconds by then.
+const uint32_t kStaleMs = 3 * kPollPeriodMs;
+
 }  // namespace
 
 void EnvironmentSensor::begin() {
@@ -87,6 +92,7 @@ void EnvironmentSensor::poll(uint32_t nowMs) {
   if (ahtPending_) {
     if (nowMs - ahtReadyMs_ < kAht20WaitMs) return;
     finishAht20(nowMs);
+    publishFresh(nowMs);
     return;
   }
   if (lastPollMs_ != 0 && nowMs - lastPollMs_ < kPollPeriodMs) return;
@@ -94,6 +100,18 @@ void EnvironmentSensor::poll(uint32_t nowMs) {
 
   if (bmp280_) readBmp280(nowMs);
   if (aht20_) startAht20(nowMs);
+  publishFresh(nowMs);
+}
+
+// Decides what the panel is allowed to see. Called after every poll, so a chip
+// that answers no more turns its fields into "no data" within one period instead
+// of leaving yesterday's number under today's timestamp.
+void EnvironmentSensor::publishFresh(uint32_t nowMs) {
+  const bool ahtFresh = aht20_ && ahtOkMs_ != 0 && nowMs - ahtOkMs_ <= kStaleMs;
+  const bool bmpFresh = bmp280_ && bmpOkMs_ != 0 && nowMs - bmpOkMs_ <= kStaleMs;
+  temperatureC_ = ahtFresh ? ahtTempC_ : (bmpFresh ? bmpTempC_ : NAN);
+  humidityPct_ = ahtFresh ? ahtHumPct_ : NAN;
+  pressureHpa_ = bmpFresh ? bmpPressureHpa_ : NAN;
 }
 
 void EnvironmentSensor::startAht20(uint32_t nowMs) {
@@ -123,12 +141,13 @@ void EnvironmentSensor::finishAht20(uint32_t nowMs) {
       | (static_cast<uint32_t>(raw[2]) << 4) | (raw[3] >> 4);
   const uint32_t tempRaw = ((static_cast<uint32_t>(raw[3]) & 0x0F) << 16)
       | (static_cast<uint32_t>(raw[4]) << 8) | raw[5];
-  humidityPct_ = (static_cast<float>(humidityRaw) * 100.0f) / 1048576.0f;
   // The AHT20 is the better thermometer of the two when it is present: its
   // temperature is measured on the same die as the humidity, so the pair on the
   // card comes from one sensor instead of two, and the BMP280 keeps the pressure
-  // job it is good at.
-  temperatureC_ = (static_cast<float>(tempRaw) * 200.0f) / 1048576.0f - 50.0f;
+  // job it is good at. publishFresh() is what puts the pair together.
+  ahtHumPct_ = (static_cast<float>(humidityRaw) * 100.0f) / 1048576.0f;
+  ahtTempC_ = (static_cast<float>(tempRaw) * 200.0f) / 1048576.0f - 50.0f;
+  ahtOkMs_ = nowMs;
   lastOkMs_ = nowMs;
   okCount_ += 1;
 }
@@ -155,10 +174,11 @@ void EnvironmentSensor::readBmp280(uint32_t nowMs) {
   // t_fine is not degrees: the BMP280 dataset divides it by 5120 for the
   // temperature (the BME280's identical-looking variable is divided by 100).
   const float temp = tempFine_ / 5120.0f;
-  pressureHpa_ = pressurePa_ / 100.0f;
+  bmpPressureHpa_ = pressurePa_ / 100.0f;
   // Humidity comes from the AHT20; when it is absent the BMP280 is the only
-  // thermometer there is.
-  if (!aht20_) temperatureC_ = temp;
+  // thermometer there is. Both are kept here and chosen in publishFresh().
+  bmpTempC_ = temp;
+  bmpOkMs_ = nowMs;
   lastOkMs_ = nowMs;
   okCount_ += 1;
 }
@@ -195,16 +215,24 @@ bool EnvironmentSensor::bmp280Compensate(int32_t rawTemp, int32_t rawPress) {
 }
 
 uint32_t EnvironmentSensor::ageMs(uint32_t nowMs) const {
-  if (lastOkMs_ == 0) return UINT32_MAX;
-  return nowMs - lastOkMs_;
+  // The age of the youngest section that answered: the card as a whole is only as
+  // old as its freshest reading. A field whose own chip has gone quiet is null in
+  // fillJson(), so this number is never used to prove a stale field is current.
+  const bool aht = aht20_ && ahtOkMs_ != 0;
+  const bool bmp = bmp280_ && bmpOkMs_ != 0;
+  if (!aht && !bmp) return UINT32_MAX;
+  const uint32_t ahtAge = aht ? nowMs - ahtOkMs_ : UINT32_MAX;
+  const uint32_t bmpAge = bmp ? nowMs - bmpOkMs_ : UINT32_MAX;
+  return ahtAge < bmpAge ? ahtAge : bmpAge;
 }
 
 void EnvironmentSensor::fillJson(JsonObject out, uint32_t nowMs) const {
   out["present"] = present();
   out["aht20"] = aht20_;
   out["bmp280"] = bmp280_;
-  // A sensor that never answered in this boot has nothing to say: the fields
-  // are null, never a zero, so the panel cannot mistake "no data" for a value.
+  // A sensor that never answered in this boot, or that has stopped answering,
+  // has nothing to say: the fields are null, never a zero and never an old
+  // number, so the panel cannot mistake "no data" for a measurement.
   if (!isnan(temperatureC_)) out["tempC"] = roundf(temperatureC_ * 10.0f) / 10.0f;
   else out["tempC"] = nullptr;
   if (aht20_ && !isnan(humidityPct_)) out["humPct"] = roundf(humidityPct_ * 10.0f) / 10.0f;
