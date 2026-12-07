@@ -41,6 +41,9 @@ are still guesses, and what is not to be "tidied up" without knowing why it is t
 
 ## Electronics
 
+- The low-battery threshold is a chosen number, not a discharged curve: this pack
+  holds about 4.9 V until it does not, so 4.70 V catches the sag that comes before
+  the drop rather than predicting remaining minutes.
 - The TB6612FNG needs **both** direction inputs per channel. This is the fault that
   cost the most time: `AIN2` and `BIN1` were missing, one of them sitting on the same
   pin the other wheel's PWM used, so a motor came alive only while the other wheel
@@ -66,6 +69,9 @@ are still guesses, and what is not to be "tidied up" without knowing why it is t
   compared with a signed difference is correct only while the two are close: after
   2³¹ ms (24.855 days) it reads as "still in the future" again. The inrush window
   (`blank_window.h`) is state that clears itself for exactly that reason.
+- `millis()` really can be zero. Using "since == 0" to mean "the timer is not
+  running" loses the first second of every measurement taken from boot - the
+  battery watch learned that one, and keeps a flag next to the timestamp instead.
 - A failsafe checked inside a loop that is not running is not a failsafe. The 300 ms
   drive window lives in its own FreeRTOS task, and the brake it applies is held by the
   outputs themselves, under one mutex with the loop's writes.

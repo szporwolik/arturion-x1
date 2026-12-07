@@ -597,6 +597,11 @@ the board and the wiring agree:
 6. Optional, worth doing once: with the horn held, watch the drive card and the
    charts. The wheels must not twitch, which is the check that the buzzer's timer
    is not the motor's.
+7. The low-battery chirp is the one sound you cannot ask for. To hear it, raise
+   `LOW_BATTERY_MV` in `config.h` above the rail you are running on (5.00 V while
+   the pack sits at 4.92 V), flash, and wait: two soft falling notes every fifteen
+   seconds, `power.battery.low` true in telemetry, and the BAT plate on the picture.
+   Put the threshold back afterwards — 4.70 V is the value the rover keeps.
 
 </details>
 
@@ -675,7 +680,14 @@ video and sound, so a spectator never takes the camera from the panel that is
 driving. An emergency STOP works from every panel.
 On the picture itself the brand, camera pose, camera label and clock sit on small dark
 plates with an accent hairline, so they stay readable on a bright sky or a white sheet -
-on screen and in saved snapshots alike.
+on screen and in saved snapshots alike. The pose reads in degrees from **-90 to +90**, with
+0 the middle of the travel, which is the commanded range and not a measured mechanical angle -
+nobody has put a protractor on that bracket, so the panel never prints it as a measurement.
+When the rover reports that the pack is sagging, the same corner grows a small **BAT** plate
+above the camera label: a battery cell filled in proportion to the voltage and the number
+behind it (`BAT 4.62 V`), amber while the rail is merely low and pulsing red under 4.50 V.
+It is drawn from the rover's verdict, so a healthy rover shows no plate at all and the frame
+looks exactly as it did before the feature existed.
 Gamepad mapping, camera addresses and language are stored on the rover, so a new
 device starts fully configured.
 Web assets are minified and gzipped during the build, and the firmware uses a
@@ -698,6 +710,18 @@ twice and then only in the way of the drive. The rover still understands
 `test_arm` / `test_drive` for a scripted bench session (hold-to-run, a 10–60 %
 ceiling and a 10 s limit, all enforced on the rover), and arming the diagnostic
 still disarms normal driving — but nothing in the panel sends them any more.
+
+**The pack gets a verdict of its own.** The rover looks at the worst of the three
+rails and calls the battery low when it has stayed under `LOW_BATTERY_MV` (4.70 V)
+for two seconds: a motor starting pulls the rail down for tens of milliseconds and
+must not raise a warning, and coming back needs the higher `LOW_BATTERY_CLEAR_MV`
+(4.80 V) for as long, so a rail sitting on the line cannot flicker. A missing
+INA219 changes nothing — silence is not evidence about the pack. The verdict rides
+in telemetry (`power.battery` with `low`, `critical`, `mv`, `warnMv`, `clearMv`,
+`chirps`), which is what the picture's BAT plate is drawn from, and the buzzer
+plays one soft two-note chirp every fifteen seconds while it stands. 4.70 V is a
+reasoned guess and not a discharge curve: the bench runs measured 4.94 V idle and
+4.86–4.90 V at full duty, so it is the first level a healthy pack never reaches.
 
 #### Soft start
 
@@ -766,7 +790,7 @@ second LEDC speed group, whose timer is not the one running the 20 kHz motor PWM
 Changing the buzzer's pitch therefore cannot retune the motor drive, and the
 reverse is true as well.
 
-Seven sounds, in this priority:
+Eight sounds, in this priority:
 
 | State | When | Sound |
 |---|---|---|
@@ -775,16 +799,17 @@ Seven sounds, in this priority:
 | `tune` | the D-pad's **right** key is held, no shoulder down | „Wlazł kotek na płotek", note by note |
 | `happy` / `sad` | **any** D-pad key with **LB** / with **RB** down | four bright shapes / four drooping ones, one per key, once each |
 | `strain` | the arm's own current says it is fighting something | 1.2 / 1.6 / 2 kHz, 90 ms each, 900 ms of quiet |
+| `battery` | the pack has been under 4.70 V for two seconds | two soft notes, 660 and 520 Hz at quarter duty, once every fifteen seconds |
 | `horn` | the horn is held (panel chip, `H`, or the pad button bound to it) | steady 2 kHz |
 
 The horn wins outright, even mid-beep, and hands back to the pattern that was
 standing when it is released — the rover rebuilds its state from the frames it
 receives, so two sounds never overlap and nothing has to be remembered. The two
-alarms (horn, strain) outrank „yes"/„no", those outrank the tune, and the tune
-outranks the warning beep, so a song can never drown out a warning that matters.
-All the pitches and timings live in `config.h` (`BUZZER_WARNING_HZ`,
+alarms (horn, strain) outrank everything, a flat pack outranks the music, the
+music outranks the warning beep, so a song can never drown out a warning that
+matters. All the pitches and timings live in `config.h` (`BUZZER_WARNING_HZ`,
 `BUZZER_WARNING_ON_MS`, `BUZZER_WARNING_OFF_MS`, `BUZZER_HORN_HZ`,
-`BUZZER_STRAIN_*`).
+`BUZZER_STRAIN_*`, `LOW_BATTERY_*`).
 
 The melody is the one exception to "the buzzer only makes signals": holding the
 D-pad's right key plays „Wlazł kotek na płotek", and letting go stops it mid-note.

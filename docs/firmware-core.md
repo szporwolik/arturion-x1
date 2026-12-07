@@ -1552,6 +1552,19 @@ reading pinned at full scale is counted as invalid instead of integrated, and
   `limit.active = protectionActive && !inrush`.
 - **DRIVE trip** puts the bridge in standby (`STBY` low) and latches the fault.
   ARM and NAVCAM trips latch and are reported, but no power switch exists yet.
+- **The battery gets one verdict for the whole pack** (`src/battery_watch.h`,
+  fed from the same readings): the worst of the sections that are answering, so the
+  rail with the least headroom decides. It goes low after
+  `LOW_BATTERY_CONFIRM_MS` (2 s) under `LOW_BATTERY_MV` (4.70 V) — a motor starting
+  pulls the rail down for tens of milliseconds and must not raise a warning — and
+  clears only after as long above the higher `LOW_BATTERY_CLEAR_MV` (4.80 V), so a
+  rail sitting on the line cannot flicker. A missing reading changes nothing:
+  an INA219 that stopped answering is not evidence about the pack. While it stands
+  the buzzer plays one soft chirp every `LOW_BATTERY_CHIRP_MS` (15 s) and the panel
+  draws its BAT plate. 4.70 V is a reasoned threshold, not a discharge curve: the
+  bench runs measured 4.94 V idle and 4.86–4.90 V at full duty. `battery_watch.h`
+  is host-tested (`tools/host-test/battery_test.cpp`), including the 15 s cadence
+  and the "millis() can be 0" trap that a `since == 0` test would fall into.
 
 Telemetry shape, per section, at 10 Hz:
 
@@ -1568,6 +1581,10 @@ Telemetry shape, per section, at 10 Hz:
   },
   "arm": {"...": "same"},
   "navcam": {"...": "same"},
+  "battery": {
+    "low": false, "critical": false, "mv": 4924,
+    "warnMv": 4700, "clearMv": 4800, "chirpMs": 15000, "sinceMs": 0, "chirps": 0
+  },
   "bus": {"devices": 1200, "errors": 3, "timeouts": 0}
 }
 ```
@@ -1575,7 +1592,10 @@ Telemetry shape, per section, at 10 Hz:
 `ma`, `mv`, `mw` and `shunt` are `null` whenever the section is offline or
 stale, so the panel shows a dash instead of a remembered number. `active` on
 `limit` means the device answers, a threshold is set **and** no inrush window is
-running; `blank` says which of the two is missing.
+running; `blank` says which of the two is missing. `battery` is the one verdict for
+the pack rather than a fourth measurement: `mv` is the worst rail seen, and the
+panel draws its BAT plate from `low`/`critical` alone, never from a number it
+picked itself.
 
 ## Motor test mode
 
@@ -1754,12 +1774,12 @@ WebSocket side is one command and one telemetry block.
   `ledcAttachChannel` with an explicit channel and refuses to fall back to
   another one: a silent buzzer is a nuisance, a buzzer that stole the motor timer
   would be a fault.
-- **States and priority**: `silent` < `warning` (`warning` wins over `silent`)
-  < `horn`. `horn` is chosen whenever a horn request is alive, otherwise
-  `warning` if a warning request is alive. The state is recomputed every loop
-  pass, so the horn pre-empts a beep inside the same millisecond and the pattern
-  resumes when it goes away — no sound is ever queued and the two can never
-  overlap.
+- **States and priority**: `silent` < `warning` < `tune` / `happy` / `sad` <
+  `battery` < `strain` < `horn`. `horn` is chosen whenever a horn request is alive,
+  then `strain` while the arm is over its current, then a low-battery chirp, then
+  the music, then `warning`. The state is recomputed every loop pass, so the horn
+  pre-empts a beep inside the same millisecond and the pattern resumes when it goes
+  away — no sound is ever queued and two can never overlap.
 - **Pattern without blocking**: the warning is one timestamp plus two durations.
   `loop()` flips the gate every `BUZZER_WARNING_ON_MS` (150 ms) and
   `BUZZER_WARNING_OFF_MS` (350 ms); nothing calls `delay()`.
@@ -1784,14 +1804,15 @@ Telemetry block:
 ```json
 "buzzer": {
   "state": "tune", "sounding": true, "warning": false, "horn": false,
-  "tune": true, "say": "", "strain": false,
+  "tune": true, "say": "", "strain": false, "battery": false,
   "hz": 523, "beeps": 37, "attached": true,
   "warningHz": 2800, "hornHz": 2000, "onMs": 250, "offMs": 750, "ageMs": 88
 }
 ```
 
-`state` is `silent`, `warning`, `tune`, `happy`, `sad`, `strain` or `horn`; `sounding`
-says whether the gate is open at that instant, so a warning reads as a square wave
+`state` is `silent`, `warning`, `tune`, `happy`, `sad`, `strain`, `battery` or
+`horn`; `sounding` says whether the gate is open at that instant, so a warning reads
+as a square wave
 of true/false and the melody as its own rhythm of notes and rests; `hz` is the note
 being played while the tune or an interjection runs, and `say` says which one-shot
 is in flight (`""` when none is). `attached` is false when LEDC refused the
