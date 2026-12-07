@@ -3746,6 +3746,9 @@ async function prepareScopeSource() {
     scope.fftBytes = new Uint8Array(scope.fft.frequencyBinCount);
     scope.waveBytes = new Uint8Array(scope.wave.fftSize);
     scope.agcBytes = new Uint8Array(scope.agc.fftSize);
+    // A phone call, a locked screen or a muted tab can suspend this context at any
+    // moment; the pump has to know, because a block planned then can never play.
+    scope.audio.addEventListener('statechange', pumpContextChanged);
     applyAudioSettings();
     return true;
   } catch {
@@ -3780,18 +3783,96 @@ const PUMP_RESERVE_STEP_DOWN = 0.01;
 const PUMP_CALM_MS = 10000;
 const PUMP_BLOCK_MS = 60;
 const PUMP_MAX_BEHIND = 1.5;
+// How far ahead of the live clock the pump may plan, on top of its reserve, and
+// how many one-shot sources it may keep alive at once. Both exist because a
+// scheduled block is a buffer held in memory until its moment comes: with a
+// stopped audio clock (a suspended context, a locked phone) nothing ever plays,
+// so without a ceiling every block read would add another source for ever —
+// measured at 10 000 sources and 38.4 MB of samples in ten simulated minutes.
+const PUMP_MAX_AHEAD = 0.35;
+const PUMP_MAX_SOURCES = 16;
+// How many consecutive scheduling calls may see the very same audio time before
+// the clock counts as stopped. A running graph moves it between calls, and the
+// horizon above already limits how many blocks one call can create, so a long run
+// of identical readings can only mean a clock that is not advancing.
+const PUMP_CLOCK_STALL_CALLS = 20;
 
 const audioPump = {
   gen: 0,
   abort: null,
   next: 0,
   resyncs: 0,
+  dropped: 0,
   blocks: 0,
+  sources: new Set(),   // {src, when} for every block planned and not yet finished
+  clockLast: -1,        // last audio time seen while planning
+  clockSame: 0,         // how many calls in a row have seen it unchanged
+  stalled: false,       // the clock has stopped while the context still claims to run
   reserve: PUMP_RESERVE_FAST,
   lastResync: 0,
   lastDownAdjust: 0,
   mode: '',      // 'pump' while we feed the graph ourselves, 'element' after a fallback
 };
+
+// Bookmarks a planned block so it can be silenced before its moment comes. A
+// block that has not started yet is the only kind that may be dropped without a
+// click; one already playing is finicky to stop and is left to run out.
+function pumpPlan(src, when) {
+  const entry = { src, when };
+  audioPump.sources.add(entry);
+  src.onended = () => {
+    audioPump.sources.delete(entry);
+    try { src.disconnect(); } catch { /* the graph may be gone already */ }
+  };
+  return entry;
+}
+
+// Stops and forgets every planned block that starts after `fromWhen` (0 = all of
+// them). Used on a resync, on a stopped clock and when the sound is switched off:
+// audio that is late must be dropped, never played as a backlog.
+function pumpDropScheduled(fromWhen = 0) {
+  for (const entry of [...audioPump.sources]) {
+    if (entry.when <= fromWhen) continue;
+    try {
+      entry.src.onended = null;
+      entry.src.stop();
+      entry.src.disconnect();
+    } catch { /* finished in the meantime */ }
+    audioPump.sources.delete(entry);
+    audioPump.dropped += 1;
+  }
+}
+
+// A context that still says "running" can stop moving its clock anyway (a hung
+// audio thread, a virtual device that went away). Blocks planned then can never
+// play, so the plan is emptied and nothing more is created until the clock moves.
+function pumpClockStalled(now) {
+  if (now !== audioPump.clockLast) {
+    audioPump.clockLast = now;
+    audioPump.clockSame = 0;
+    audioPump.stalled = false;
+    return false;
+  }
+  audioPump.clockSame += 1;
+  if (audioPump.clockSame >= PUMP_CLOCK_STALL_CALLS) audioPump.stalled = true;
+  return audioPump.stalled;
+}
+
+// The audio clock can stop under us (a phone call, a locked screen, a tab the
+// browser mutes). Nothing planned while it stands still can ever play, so the
+// queue is emptied and the pump resyncs to live when the clock moves again.
+function pumpContextChanged() {
+  const ac = scope.audio;
+  if (!ac) return;
+  if (ac.state !== 'running') {
+    pumpDropScheduled(0);
+    audioPump.next = 0;
+    return;
+  }
+  if (audioPump.mode === 'pump' && state.audioPlaying) {
+    audioPump.next = ac.currentTime + audioPump.reserve;
+  }
+}
 
 // A block that could not be played on time is the one honest signal that the
 // reserve is too small for this link.
@@ -3852,6 +3933,15 @@ function parseWavHead(bytes) {
 // used to feed. Sources are one-shot; the graph releases each one as it ends.
 function scheduleBlock(bytes, fmt) {
   const ac = scope.audio;
+  // Only a running clock can play a buffer. A suspended or interrupted context
+  // cannot, so planning one anyway would hold its samples in memory for nothing
+  // and then let the whole backlog fire at once when the clock resumes.
+  if (!ac || ac.state !== 'running') {
+    pumpDropScheduled(0);
+    audioPump.next = 0;
+    audioPump.dropped += 1;
+    return;
+  }
   const frameBytes = (fmt.bits / 8) * fmt.channels;
   const frames = Math.floor(bytes.length / frameBytes);
   if (!frames) return;
@@ -3865,16 +3955,35 @@ function scheduleBlock(bytes, fmt) {
     }
     out[i] = sum / fmt.channels;
   }
-  const src = ac.createBufferSource();
-  src.buffer = buffer;
-  src.connect(scope.gainNode);
   const now = ac.currentTime;
+  // A clock that is not moving makes every buffer unplayable: drop what was
+  // planned and wait for the graph to come back, instead of filling memory.
+  if (pumpClockStalled(now)) {
+    pumpDropScheduled(0);
+    audioPump.next = 0;
+    audioPump.dropped += 1;
+    return;
+  }
   // A late block (network hiccup) cannot be played in the past, so the clock
   // jumps back to live instead of drifting further behind with every hiccup.
   if (audioPump.next < now + 0.02) {
     pumpLate();
     audioPump.next = now + audioPump.reserve;
   }
+  // ...and it is never planned beyond the horizon either: a link that delivers
+  // faster than real time builds the same unplayable queue from the other side.
+  if (audioPump.next > now + audioPump.reserve + PUMP_MAX_AHEAD
+      || audioPump.sources.size >= PUMP_MAX_SOURCES) {
+    pumpLate();
+    audioPump.next = now + audioPump.reserve;
+    pumpDropScheduled(audioPump.next);
+    audioPump.dropped += 1;
+    return;
+  }
+  const src = ac.createBufferSource();
+  src.buffer = buffer;
+  src.connect(scope.gainNode);
+  pumpPlan(src, audioPump.next);
   src.start(audioPump.next);
   audioPump.next += buffer.duration;
   audioPump.blocks += 1;
@@ -3911,6 +4020,8 @@ async function pumpAudio(url) {
   audioPump.next = scope.audio.currentTime + audioPump.reserve;
   audioPump.blocks = 0;
   audioPump.resyncs = 0;
+  audioPump.dropped = 0;
+  pumpDropScheduled(0);
   // The loop outlives this call by design — it runs until the stream ends or
   // stopPump() aborts it, so it is started and forgotten rather than awaited.
   pumpLoop(reader, fmt, gen, head.subarray(parsed.dataAt), blockBytes).catch(() => {});
@@ -3937,6 +4048,8 @@ async function pumpLoop(reader, fmt, gen, carry, blockBytes) {
         if (pending.length > keep) pending = pending.subarray(pending.length - keep);
         pumpLate();
         audioPump.next = scope.audio.currentTime + audioPump.reserve;
+        // The blocks planned for the old, late timeline are dropped with it.
+        pumpDropScheduled(audioPump.next);
       }
       pumpRelax(performance.now());
     }
@@ -3964,6 +4077,10 @@ function stopPump() {
   if (audioPump.abort) audioPump.abort.abort();
   audioPump.abort = null;
   audioPump.next = 0;
+  // Whatever was already planned belongs to the session being stopped: leaving it
+  // in the graph would play it over the next one, or over a silence the operator
+  // asked for.
+  pumpDropScheduled(0);
 }
 
 // Start the sound: our own pump when the camera speaks plain PCM WAV, the
