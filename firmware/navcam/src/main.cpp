@@ -684,14 +684,19 @@ static void handleSettings() {
     int *value;
     int lo;
     int hi;
+    // Does setting this field by hand leave the named presets behind? The five
+    // picture sliders and the colour filter do - they are the picture. Mirror and
+    // flip are orientation, which no preset touches, so turning the camera
+    // upside down must not quietly drop a running "night" or "auto".
+    bool demotes;
   } fields[] = {
-    {"brightness", &g_view.brightness, CAM_VIEW_MIN, CAM_VIEW_MAX},
-    {"contrast", &g_view.contrast, CAM_VIEW_MIN, CAM_VIEW_MAX},
-    {"saturation", &g_view.saturation, CAM_VIEW_MIN, CAM_VIEW_MAX},
-    {"sharpness", &g_view.sharpness, CAM_VIEW_MIN, CAM_VIEW_MAX},
-    {"effect", &g_view.effect, 0, CAM_EFFECT_COUNT - 1},
-    {"mirror", &g_view.mirror, 0, 1},
-    {"flip", &g_view.flip, 0, 1},
+    {"brightness", &g_view.brightness, CAM_VIEW_MIN, CAM_VIEW_MAX, true},
+    {"contrast", &g_view.contrast, CAM_VIEW_MIN, CAM_VIEW_MAX, true},
+    {"saturation", &g_view.saturation, CAM_VIEW_MIN, CAM_VIEW_MAX, true},
+    {"sharpness", &g_view.sharpness, CAM_VIEW_MIN, CAM_VIEW_MAX, true},
+    {"effect", &g_view.effect, 0, CAM_EFFECT_COUNT - 1, true},
+    {"mirror", &g_view.mirror, 0, 1, false},
+    {"flip", &g_view.flip, 0, 1, false},
   };
   for (const auto &f : fields) {
     if (!pagesServer.hasArg(f.name)) continue;
@@ -699,8 +704,10 @@ static void handleSettings() {
     if (value < f.lo) value = f.lo;
     if (value > f.hi) value = f.hi;
     *f.value = value;
-    // Anything set by hand is no longer one of the named presets.
-    if (strcmp(g_view.preset, "manual") != 0) strncpy(g_view.preset, "manual", sizeof(g_view.preset));
+    // Anything set by hand that presets own is no longer one of the named presets.
+    if (f.demotes && strcmp(g_view.preset, "manual") != 0) {
+      strncpy(g_view.preset, "manual", sizeof(g_view.preset));
+    }
     touched = true;
   }
 
