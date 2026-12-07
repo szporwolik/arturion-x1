@@ -90,6 +90,7 @@
 
   <div class="pills" role="status" aria-live="polite">
     <span class="pill" id="pill-link" data-state="off"></span>
+    <span class="pill pill-net" id="pill-net" data-state="off"></span>
     <span class="pill" id="pill-pad" data-state="off"></span>
   </div>
 
@@ -140,27 +141,8 @@
     <section class="card drive" id="card-drive" aria-labelledby="h-drive" data-live="false">
       <header class="card-head">
         <span class="live-dot" aria-hidden="true"></span>
-        <h2 id="h-drive" data-i18n="drive.title">Napęd</h2>
+        <h2 id="h-drive" data-i18n="fn.title">Funkcje</h2>
       </header>
-
-      <div class="stick" id="stick" data-source="none">
-        <div class="stick-base" id="stick-base" role="application" aria-label="Gałka jazdy"
-             data-i18n-aria="drive.stickAria">
-          <span class="stick-ring" aria-hidden="true"></span>
-          <span class="stick-axis stick-axis-y" aria-hidden="true"></span>
-          <span class="stick-axis stick-axis-x" aria-hidden="true"></span>
-          <span class="stick-dot" id="stick-dot" aria-hidden="true"></span>
-        </div>
-        <div class="stick-read">
-          <span><b data-i18n="drive.throttle">Gaz</b> <output id="val-throttle">0%</output></span>
-          <span><b data-i18n="drive.steer">Skręt</b> <output id="val-steer">0%</output></span>
-        </div>
-        <div class="stick-read soft">
-          <span><b data-i18n="drive.port">Lewe</b> <output id="val-left">0%</output></span>
-          <span><b data-i18n="drive.starboard">Prawe</b> <output id="val-right">0%</output></span>
-        </div>
-        <p class="stick-hint" id="stick-hint" data-i18n="drive.stickHint">Bez pada: przeciągnij gałkę, żeby jechać — puszczenie zatrzymuje.</p>
-      </div>
 
       <div class="aux">
         <button class="chip" data-light="front" type="button" data-i18n="drive.lights">Reflektory</button>
@@ -196,8 +178,6 @@
         <canvas id="scope-sonar" role="img" aria-label="Odległość" data-i18n-aria="prox.plotAria"></canvas>
         <figcaption id="cap-sonar">—</figcaption>
       </figure>
-
-      <p class="prox-note" data-i18n="prox.note">Pomiar jest tylko odczytem — łazik nie hamuje i nie blokuje jazdy na podstawie tego czujnika.</p>
     </section>
 
     <section class="card env" id="card-env" aria-labelledby="h-env" hidden>
@@ -234,13 +214,14 @@
 
       <div class="env-ref">
         <label for="env-p0" data-i18n="env.refLabel">Ciśnienie odniesienia</label>
-        <span class="env-ref-input">
-          <input id="env-p0" type="number" inputmode="decimal" step="0.1" min="900" max="1080" value="1013.25">
-          <span class="env-unit">hPa</span>
+        <span class="env-ref-row">
+          <span class="env-ref-input">
+            <input id="env-p0" type="number" inputmode="decimal" step="0.1" min="900" max="1080" value="1013.25">
+            <span class="env-unit">hPa</span>
+          </span>
+          <button class="chip" id="env-p0-std" type="button" data-i18n="env.refStd">Standard 1013,25</button>
         </span>
-        <button class="chip" id="env-p0-std" type="button" data-i18n="env.refStd">Standard 1013,25</button>
       </div>
-      <p class="env-note" data-i18n="env.refNote">Wysokość liczy się z różnicy ciśnienia względem odniesienia: 1013,25 hPa to poziom morza w atmosferze wzorcowej, a lokalną wartość podaje najbliższa stacja meteo.</p>
     </section>
 
     <section class="card logcard" aria-labelledby="h-log">
@@ -737,8 +718,6 @@
 
       <dl class="readouts">
         <div><dt data-i18n="tele.ip">Adres</dt><dd id="t-ip">—</dd></div>
-        <div><dt data-i18n="tele.net">Sieć</dt><dd id="t-ssid">—</dd></div>
-        <div><dt data-i18n="tele.signal">Zasięg</dt><dd id="t-rssi">—</dd></div>
         <div><dt data-i18n="tele.uptime">Czas pracy</dt><dd id="t-uptime">—</dd></div>
         <div title="Pamięć RAM dostępna dla programu: zajęta / całkowita. W układzie jest 520 kB, resztę rezerwuje system." data-i18n-title="tele.heapHelp"><dt data-i18n="tele.heap">Pamięć RAM</dt><dd id="t-heap">—</dd></div>
         <div title="Pamięć flash w łaziku — tu leży ten panel, dlatego działa bez internetu." data-i18n-title="tele.diskHelp"><dt data-i18n="tele.disk">Pamięć flash</dt><dd id="t-fs">—</dd></div>
@@ -746,7 +725,6 @@
         <div title="Czujnik temperatury wewnątrz procesora: pokazuje kilka stopni więcej niż powietrze i nie jest kalibrowany." data-i18n-title="tele.tempHelp"><dt data-i18n="tele.temp">Temperatura CPU</dt><dd id="t-temp">—</dd></div>
         <div><dt data-i18n="tele.clients">Podłączone panele</dt><dd id="t-clients">—</dd></div>
         <div id="row-volt" hidden title="Napięcie zasilania mierzone dzielnikiem na pinie ADC. Pojawia się dopiero wtedy, gdy łazik naprawdę je mierzy." data-i18n-title="tele.voltHelp"><dt data-i18n="tele.volt">Napięcie</dt><dd id="t-volt">—</dd></div>
-        <div><dt data-i18n="tele.fw">Firmware</dt><dd id="t-fw">—</dd></div>
       </dl>
 
       <p class="readouts-head">
@@ -757,13 +735,10 @@
 
       <dl class="readouts">
         <div><dt data-i18n="tele.ip">Adres</dt><dd id="c-ip">—</dd></div>
-        <div><dt data-i18n="tele.net">Sieć</dt><dd id="c-ssid">—</dd></div>
-        <div><dt data-i18n="tele.signal">Zasięg</dt><dd id="c-rssi">—</dd></div>
         <div><dt data-i18n="tele.uptime">Czas pracy</dt><dd id="c-uptime">—</dd></div>
         <div title="Wolna i całkowita pamięć RAM kamery. Mała liczba pod spodem to najmniej wolnego miejsca, odkąd kamera się włączyła." data-i18n-title="tele.camHeapHelp"><dt data-i18n="tele.heap">Pamięć RAM</dt><dd id="c-heap">—</dd></div>
         <div title="PSRAM to dodatkowa pamięć na zdjęcia: tu trzymane są klatki, zanim polecą do panelu." data-i18n-title="tele.psramHelp"><dt data-i18n="tele.psram">PSRAM</dt><dd id="c-psram">—</dd></div>
         <div title="Czujnik temperatury wewnątrz procesora kamery: niekalibrowany, pokazuje kilka stopni więcej niż powietrze." data-i18n-title="tele.camTempHelp"><dt data-i18n="tele.temp">Temperatura CPU</dt><dd id="c-temp">—</dd></div>
-        <div><dt data-i18n="tele.fw">Firmware</dt><dd id="c-fw">—</dd></div>
       </dl>
 
 

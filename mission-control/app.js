@@ -96,6 +96,7 @@ const el = (id) => document.getElementById(id);
 const els = {
   link: el('pill-link'),
   padPill: el('pill-pad'),
+  pillNet: el('pill-net'),
   statusline: el('statusline'),
   statusText: el('status-text'),
   statusEngines: el('status-engines'),
@@ -104,9 +105,8 @@ const els = {
   connToast: el('conn-toast'),
   linkLost: el('link-lost'),
 
-  stick: el('stick'), stickBase: el('stick-base'), stickDot: el('stick-dot'), stickHint: el('stick-hint'),
-  valLeft: el('val-left'), valRight: el('val-right'),
-  valThrottle: el('val-throttle'), valSteer: el('val-steer'),
+  // No stick handles: the drive card is three buttons now, and the pad, the
+  // keyboard and a phone's own touch controls are the only things that drive.
   hornBtn: el('btn-horn'),
   debugBtn: el('btn-debug'), debugDialog: el('debug-dialog'), debugLog: el('debug-log'),
   debugStats: el('debug-stats'), debugPause: el('debug-pause'), debugClear: el('debug-clear'),
@@ -158,14 +158,14 @@ const els = {
   scopeSignal: el('scope-signal'), sigRover: el('sig-rover'), sigCam: el('sig-cam'),
   configState: el('config-state'),
   telemSource: el('telemetry-source'),
-  tIp: el('t-ip'), tSsid: el('t-ssid'), tRssi: el('t-rssi'), tHeap: el('t-heap'),
+  tIp: el('t-ip'), tHeap: el('t-heap'),
   tFs: el('t-fs'), tCpu: el('t-cpu'), tTemp: el('t-temp'),
   tClients: el('t-clients'), tVolt: el('t-volt'), rowVolt: el('row-volt'),
-  tFw: el('t-fw'), tUptime: el('t-uptime'),
+  tUptime: el('t-uptime'),
   unitMainChip: el('unit-main-chip'),
   camTeleChip: el('cam-tele-chip'),
-  cIp: el('c-ip'), cSsid: el('c-ssid'), cRssi: el('c-rssi'), cUptime: el('c-uptime'),
-  cHeap: el('c-heap'), cPsram: el('c-psram'), cTemp: el('c-temp'), cFw: el('c-fw'),
+  cIp: el('c-ip'), cUptime: el('c-uptime'),
+  cHeap: el('c-heap'), cPsram: el('c-psram'), cTemp: el('c-temp'),
   faultBanner: el('fault-banner'), faultText: el('fault-text'), faultClear: el('fault-clear'),
   log: el('log'),
   roverState: null,
@@ -323,7 +323,7 @@ const state = {
   padName: '',
   mapping: loadMapping(),
   capture: null,
-  deadman: { pad: false, key: false, pointer: false },
+  deadman: { pad: false, key: false },
   disarmTimer: null,
   padStick: { t: 0, s: 0 },
   healthOk: true,
@@ -345,6 +345,7 @@ const state = {
   camViewFromConfig: false,
   camTele: null,          // last /status from the camera, for language switches
   creditFw: { rover: '', cam: '' },   // firmware versions shown in the footer
+  netSsid: '',                        // the network the rover joined, for the header pill
   audioPlaying: false,
   // Sound is on by default: the panel takes the microphone as soon as the
   // camera is live, and the button remembers an operator who turned it off.
@@ -812,7 +813,6 @@ function connect(host) {
     state.armed = false;
     state.deadman.pad = false;
     state.deadman.key = false;
-    state.deadman.pointer = false;
     // A socket we closed ourselves because the tab went away is not a fault.
     const suspended = state.suspended;
     state.suspended = false;
@@ -1339,7 +1339,7 @@ function handleMessage(raw) {
       break;
     }
     case 'hello':
-      if (msg.fw) els.tFw.textContent = msg.fw;
+      if (msg.fw) setCreditFw('rover', msg.fw);
       log(t('log.fw', { fw: msg.fw || '?' }));
       // How the rover last restarted. "brownout" during a drive is a power
       // problem, "panic" or a watchdog is a firmware one - and from the panel
@@ -1374,7 +1374,6 @@ function handleMessage(raw) {
       state.armed = false;
       state.deadman.pad = false;
       state.deadman.key = false;
-      state.deadman.pointer = false;
       log(t('log.released', { reason: faultReason(msg.reason || '') }), 'warn');
       renderAll();
       break;
@@ -1424,7 +1423,6 @@ function setPassive(on, holder) {
     // Nothing may be held from a panel that no longer drives.
     state.deadman.pad = false;
     state.deadman.key = false;
-    state.deadman.pointer = false;
     state.armed = false;
     state.padVector = { t: 0, s: 0 };
     state.input = { t: 0, s: 0, source: 'none' };
@@ -1636,17 +1634,11 @@ function applyTelemetry(tm, lateBy = 0) {
     syncSliders();
   }
 
-  // What the motors are actually doing, as a pair of numbers under the stick.
-  els.valLeft.textContent = signed(tm.left || 0);
-  els.valRight.textContent = signed(tm.right || 0);
-  // Gaz and Skręt belong to whoever holds the sticks, so they come from the
-  // input picture rather than from the rover's own duty.
-  renderStick();
-
   els.tIp.textContent = tm.ip || '—';
-  els.tSsid.textContent = tm.ssid || '—';
-  const level = signalLevel(Number(tm.rssi));
-  els.tRssi.textContent = level ? `${t(level.key)} · ${tm.rssi} dBm` : '—';
+  // The network name is a pill in the header now, next to the link state: it is
+  // the same piece of information for the rover and for the camera, and the
+  // telemetry card no longer repeats it.
+  setNetPill(tm.ssid || '');
   els.tHeap.textContent = usageText(tm.heap);
   els.tFs.textContent = usageText(tm.fs);
   els.tCpu.textContent = Number.isFinite(tm.cpu) ? `${Math.round(tm.cpu)}%` : '—';
@@ -1659,7 +1651,6 @@ function applyTelemetry(tm, lateBy = 0) {
   const hasVolt = tm.volt !== null && tm.volt !== undefined && Number.isFinite(volt);
   els.rowVolt.hidden = !hasVolt;
   els.tVolt.textContent = hasVolt ? `${volt.toFixed(2)} V` : '—';
-  els.tFw.textContent = tm.fw || '—';
   setCreditFw('rover', tm.fw);
 
   els.telemSource.textContent = t('tele.live');
@@ -1692,7 +1683,7 @@ function camTelemetryDash() {
   // camera's own /status for debugging; the panel keeps the rows a child can
   // make sense of: where it is, how strong the link is, how much memory is left.
   state.camTele = null;
-  for (const key of ['cIp', 'cSsid', 'cRssi', 'cUptime', 'cHeap', 'cPsram', 'cTemp', 'cFw']) {
+  for (const key of ['cIp', 'cUptime', 'cHeap', 'cPsram', 'cTemp']) {
     if (els[key]) els[key].textContent = '—';
   }
   if (els.camTeleChip) {
@@ -1720,9 +1711,6 @@ function applyCamTelemetry(st) {
   if (typeof st.ip === 'string' && st.ip) camKnownIp = st.ip;
   renderCamView();   // the zoom chips quote how many pixels each step uses
   els.cIp.textContent = st.ip || '—';
-  els.cSsid.textContent = st.ssid || '—';
-  const level = signalLevel(Number(st.rssi));
-  els.cRssi.textContent = level ? `${t(level.key)} · ${st.rssi} dBm` : '—';
   els.cUptime.textContent = formatUptime(Number(st.uptime));
 
   const heapTotal = Number(st.heapTotal);
@@ -1735,7 +1723,6 @@ function applyCamTelemetry(st) {
 
   els.cPsram.textContent = megaText(st.psramFree, st.psramTotal);
   els.cTemp.textContent = Number.isFinite(Number(st.tempC)) ? `${Number(st.tempC).toFixed(1)} °C` : '—';
-  els.cFw.textContent = st.fw || '—';
   setCreditFw('cam', st.fw);
 
   // The stream's own numbers live in the card header, where a child looks when
@@ -1822,123 +1809,14 @@ function setupHealth() {
   });
 }
 
-/* ------------------------------------------------------------- analog stick
- * One picture for both jobs: with a pad connected the dot follows the pad, and
- * without one the same dot is the steering control, dragged with a mouse or a
- * finger. The deadman is the pointer itself — pressing the stick arms the
- * drive, letting go disarms it — so nothing can be driven by a page that was
- * left alone.
+/* ------------------------------------------------------------- drive inputs
+ * There is no on-screen stick. The card that used to hold one is the function
+ * row now, because a stick drawn in a browser is a second set of controls for
+ * the same two wheels the pad already owns - and the pad, the keyboard and a
+ * phone's own touch input all still drive. What the panel keeps is the picture:
+ * `state.input` is refreshed by sendDriveLoop so anything drawn from it and the
+ * command itself can never disagree.
  */
-
-const STICK_DEAD_ZONE = 0.12;
-const STICK_SIZE = 126;          // must match .stick-base in styles.css
-
-const stickState = { x: 0, y: 0, holding: false };
-
-function stickVectorFromEvent(event) {
-  const base = els.stickBase;
-  if (!base) return { x: 0, y: 0 };
-  const rect = base.getBoundingClientRect();
-  const radius = Math.min(rect.width, rect.height) / 2;
-  if (radius <= 0) return { x: 0, y: 0 };
-  let x = (event.clientX - (rect.left + rect.width / 2)) / radius;
-  let y = ((rect.top + rect.height / 2) - event.clientY) / radius;
-  const magnitude = Math.hypot(x, y);
-  if (magnitude > 1) {
-    x /= magnitude;
-    y /= magnitude;
-  }
-  // Radial dead zone with a rescale, so the whole travel is still usable after
-  // the middle is taken out.
-  const clamped = Math.min(1, magnitude);
-  const scaled = clamped <= STICK_DEAD_ZONE
-    ? 0
-    : Math.min(1, (clamped - STICK_DEAD_ZONE) / (1 - STICK_DEAD_ZONE));
-  if (magnitude <= 0 || scaled === 0) return { x: 0, y: 0 };
-  return { x: (x / magnitude) * scaled, y: (y / magnitude) * scaled };
-}
-
-function stickUsable() {
-  // A pad owns the drive when it is there: the stick becomes its mirror, and
-  // dragging on the picture would be a second opinion nobody asked for.
-  return !state.pad && !state.passive;
-}
-
-function beginStickHold(event) {
-  if (!stickUsable()) return;
-  event.preventDefault();
-  els.stickBase.setPointerCapture?.(event.pointerId);
-  stickState.holding = true;
-  const v = stickVectorFromEvent(event);
-  stickState.x = v.x;
-  stickState.y = v.y;
-  setDeadman('pointer', true);
-  renderStick();
-}
-
-function moveStickHold(event) {
-  if (!stickState.holding) return;
-  const v = stickVectorFromEvent(event);
-  stickState.x = v.x;
-  stickState.y = v.y;
-  renderStick();
-}
-
-function endStickHold() {
-  if (!stickState.holding) return;
-  stickState.holding = false;
-  stickState.x = 0;
-  stickState.y = 0;
-  setDeadman('pointer', false);
-  renderStick();
-}
-
-function setupStick() {
-  const base = els.stickBase;
-  if (!base) return;
-  base.addEventListener('pointerdown', beginStickHold);
-  base.addEventListener('pointermove', moveStickHold);
-  base.addEventListener('pointerup', endStickHold);
-  base.addEventListener('pointercancel', endStickHold);
-  base.addEventListener('lostpointercapture', endStickHold);
-  window.addEventListener('blur', endStickHold);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) endStickHold();
-  });
-}
-
-// Where the dot sits: the pad's own stick, the keyboard, or the mouse, whichever
-// produced the last command. `state.input` is refreshed by sendDriveLoop, so the
-// picture and the command can never disagree.
-function renderStick() {
-  if (!els.stick || !els.stickDot) return;
-  const padDriving = !!state.pad && !stickState.holding;
-  const source = stickState.holding
-    ? 'pointer'
-    : (padDriving ? 'pad' : (state.input && state.input.source !== 'none' ? state.input.source : 'none'));
-  els.stick.dataset.source = source === 'keyboard' ? 'none' : source;
-  if (els.stickHint) {
-    els.stickHint.textContent = t(padDriving ? 'drive.stickHintPad' : 'drive.stickHint');
-  }
-  let x = 0;
-  let y = 0;
-  if (stickState.holding) {
-    x = stickState.x;
-    y = stickState.y;
-  } else if (padDriving) {
-    // The pad's own stick, dead zone and inversion included: this is the number
-    // that would be sent if LB were held.
-    x = state.padStick.s || 0;
-    y = state.padStick.t || 0;
-  } else if (state.input) {
-    x = state.input.s || 0;
-    y = state.input.t || 0;
-  }
-  const travel = (STICK_SIZE / 2) - 14;
-  els.stickDot.style.transform = `translate(${(x * travel).toFixed(1)}px, ${(-y * travel).toFixed(1)}px)`;
-  els.valThrottle.textContent = signed(y);
-  els.valSteer.textContent = signed(x);
-}
 
 function formatUptime(seconds) {
   if (!Number.isFinite(seconds)) return '—';
@@ -1981,6 +1859,23 @@ function renderPills() {
   // a third place in the header only made the strip busier.
   setPill(els.padPill, 'pill.pad', state.padName || t('pad.none'), state.pad ? 'ok' : 'off',
     state.pad ? state.pad.id : t('pad.waiting'));
+  renderNetPill();
+}
+
+// The network the rover joined, right next to the link state: one pill for both
+// boards, because the camera is a client of the same network and the telemetry
+// card no longer repeats the name twice.
+function setNetPill(ssid) {
+  state.netSsid = typeof ssid === 'string' ? ssid.trim() : '';
+  renderNetPill();
+}
+
+function renderNetPill() {
+  if (!els.pillNet) return;
+  const name = state.netSsid;
+  const online = state.status === 'online';
+  setPill(els.pillNet, 'pill.net', name || t('value.none'), !online ? 'off' : (name ? 'ok' : 'warn'),
+    online && name ? t('pill.netHelp', { ssid: name }) : t('pill.netOffline'));
 }
 
 function renderFault() {
@@ -2255,7 +2150,7 @@ function renderCreditFw() {
 /* --------------------------------------------------------------- deadman */
 
 function activeDeadman() {
-  return state.deadman.pad || state.deadman.key || state.deadman.pointer;
+  return state.deadman.pad || state.deadman.key;
 }
 
 // A refusal from the rover is the fastest truth there is about what it will
@@ -2317,7 +2212,6 @@ function setDeadman(source, held) {
     state.armed = false;
     state.padVector = { t: 0, s: 0 };
     state.input = { t: 0, s: 0, source: 'none' };
-    renderDuty(0, 0);
   }
   renderAll();
 }
@@ -2354,11 +2248,6 @@ function computeInput(armModeHeld) {
   if (armModeHeld) return { t: 0, s: 0, source: 'none' };
   if (Math.hypot(state.padVector.t, state.padVector.s) > 0) {
     return { t: state.padVector.t, s: state.padVector.s, source: 'pad' };
-  }
-  // The on-screen stick is the middle of the priority order: it outranks the
-  // keyboard while it is being held, and a pad outranks both.
-  if (stickState.holding) {
-    return { t: stickState.y, s: stickState.x, source: 'stick' };
   }
   const kb = keyboardVector();
   if (kb.t || kb.s) return { ...kb, source: 'keyboard' };
@@ -2823,11 +2712,9 @@ function emergencyStop() {
   state.armed = false;
   state.deadman.pad = false;
   state.deadman.key = false;
-  state.deadman.pointer = false;
   state.padVector = { t: 0, s: 0 };
   state.input = { t: 0, s: 0, source: 'none' };
   state.fault = state.fault || 'operator stop';
-  renderDuty(0, 0);
   holdServos();
   renderAll();
   log(t(online ? 'log.estop' : 'log.simStop'), 'bad');
@@ -2854,14 +2741,6 @@ function toggleLight(id) {
   state.lights[id] = !state.lights[id];
   if (state.status === 'online') send({ type: 'light', id, on: state.lights[id] });
   renderLights();
-}
-
-// The two motor figures under the stick. Gaz and Skręt are not here: renderStick
-// owns them, so the command picture has one author and cannot flicker between
-// two of them.
-function renderDuty(left, right) {
-  els.valLeft.textContent = signed(left);
-  els.valRight.textContent = signed(right);
 }
 
 /* ------------------------------------------------------------------ camera */
@@ -3076,7 +2955,8 @@ function decorateSnapshot(ctx, w, h, stamp) {
     const cellH = Math.round(8 * s);
     const cellGap = Math.round(6 * s);
     const batW = cellW + cellGap + textWidth(batText);
-    const batY = camY - camPlate.h - Math.round(4 * s);
+    // 8 px of air, matching the panel: 4 was close enough to touch the CAM plate.
+    const batY = camY - camPlate.h - Math.round(8 * s);
     hudPlate(ctx, left, batY, batW + camPlate.pad * 2, camPlate.h, s);
     // The cell: outline, nub, and a fill that says how much is left.
     const cellX = left + camPlate.pad;
@@ -6046,7 +5926,15 @@ async function applyStreamSize(size) {
   }
 }
 
-function sendCamView(delay = 150, presetOnly = false) {
+// Three ways to talk to /settings, because they mean different things:
+//   'preset' - a named bundle (auto / night / dark / sunny); the camera owns it
+//   'keep'   - orientation and stream size only, keeping whichever preset is on
+//   'fields' - the five sliders and the colour filter, which is a manual picture
+// Mixing them up is what made "Auto" lose its selection: a mirror click or a size
+// change used to send `preset=manual`, and the camera quietly left auto mode.
+const CAM_NAMED_PRESETS = ['auto', 'night', 'dark', 'sunny'];
+
+function sendCamView(delay = 150, mode = 'fields') {
   clearTimeout(camViewTimer);
   camViewTimer = setTimeout(async () => {
     const origin = camOrigin();
@@ -6057,13 +5945,17 @@ function sendCamView(delay = 150, presetOnly = false) {
     const view = state.camView;
     // A preset click sends only the preset: the camera knows its own bundle and
     // sending the sliders along would immediately overwrite it.
-    const query = presetOnly
+    const named = CAM_NAMED_PRESETS.includes(view.preset) ? view.preset : 'manual';
+    const orientation = `&mirror=${view.mirror ? 1 : 0}`
+      + `&flip=${view.flip ? 1 : 0}`
+      + `&size=${encodeURIComponent(view.size)}`;
+    const query = mode === 'preset'
       ? `preset=${encodeURIComponent(view.preset)}`
-      : `preset=manual`
-        + CAM_VIEW_KEYS.map((k) => `&${k}=${encodeURIComponent(view[k])}`).join('')
-        + `&mirror=${view.mirror ? 1 : 0}`
-        + `&flip=${view.flip ? 1 : 0}`
-        + `&size=${encodeURIComponent(view.size)}`;
+      : mode === 'keep'
+        ? `preset=${encodeURIComponent(named)}${orientation}`
+        : `preset=manual`
+          + CAM_VIEW_KEYS.map((k) => `&${k}=${encodeURIComponent(view[k])}`).join('')
+          + orientation;
     // The zoom is not in the query on purpose: it is the panel's own crop, not
     // the camera's, so there is nothing for the camera to apply.
     try {
@@ -6088,7 +5980,10 @@ async function syncCamView() {
   if (!origin) return;
   if (state.camViewFromConfig) {
     state.camViewFromConfig = false;
-    sendCamView(0);
+    // A stored preset is pushed as a preset, not as five manual values: otherwise
+    // every reload of a page that was last left on "auto" demoted the camera to
+    // manual before the operator touched anything.
+    sendCamView(0, CAM_NAMED_PRESETS.includes(state.camView.preset) ? 'keep' : 'fields');
     return;
   }
   try {
@@ -6122,7 +6017,7 @@ function setupCamView() {
     if (!chip) return;
     state.camView.preset = chip.dataset.preset;
     renderCamView();
-    sendCamView(150, true);
+    sendCamView(150, 'preset');
   });
 
   els.camEffects.addEventListener('click', (event) => {
@@ -6154,7 +6049,8 @@ function setupCamView() {
       // visual axis, so the click does what the label promises and nothing else.
       state.camView[key] = state.camView[key] ? 0 : 1;
       renderCamView();
-      sendCamView(0);
+      // Orientation is not part of any preset, so the preset stays as it is.
+      sendCamView(0, 'keep');
     });
   }
 
@@ -6166,7 +6062,8 @@ function setupCamView() {
       state.camAuto = null;
       state.camView.size = Number(chip.dataset.size);
       renderCamView();
-      sendCamView(0);
+      // A different stream size is not a different picture, so the preset stays.
+      sendCamView(0, 'keep');
       log(t('log.camSize', { size: t(`camview.size${chip.dataset.size}`) }));
     });
   }
@@ -6432,7 +6329,6 @@ function sendDriveLoop() {
   const armMode = isArmModeHeld();
   const input = computeInput(armMode);
   state.input = input;
-  renderStick();
 
   // A spectator sends nothing that moves anything.
   if (state.passive) {
@@ -6475,20 +6371,16 @@ function tickUi() {
       && els.telemSource.textContent !== t('tele.stale')) {
       els.telemSource.textContent = t('tele.stale');
     }
-    if (!state.armed && tm) renderDuty(tm.left || 0, tm.right || 0);
   } else {
     els.telemSource.textContent = t('tele.sim');
-    renderDuty(0, 0);
     renderRover();
     els.tIp.textContent = '—';
-    els.tSsid.textContent = '—';
-    els.tRssi.textContent = '—';
+    setNetPill('');
     els.tHeap.textContent = '—';
     els.tFs.textContent = '—';
     els.tCpu.textContent = '—';
     els.tTemp.textContent = '—';
     els.tClients.textContent = '—';
-    els.tFw.textContent = '—';
     els.tVolt.textContent = '—';
     els.rowVolt.hidden = true;
   }
@@ -6871,9 +6763,8 @@ function setupActions() {
     syncImgStats();
     if (document.hidden) {
       keys.clear();
-      if (state.deadman.key || state.deadman.pad || state.deadman.pointer) {
+      if (state.deadman.key || state.deadman.pad) {
         state.deadman.key = false;
-        state.deadman.pointer = false;
         state.deadman.pad = false;
         if (state.status === 'online') send({ type: 'arm', armed: false });
         state.armed = false;
@@ -6911,8 +6802,6 @@ function boot() {
   setupEnv();
   setupHealth();
   setupHorn();
-  setupStick();
-  renderStick();
   renderAll();
 
   if (state.camUrl) els.camAddr.value = state.camUrl;

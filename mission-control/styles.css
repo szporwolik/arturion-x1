@@ -595,9 +595,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .card.logcard { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 150px; }
 .card.logcard .log { flex: 1 1 auto; min-height: 0; max-height: none; align-content: start; }
 
-/* Keep drive controls readable in the narrow left column. */
-.card.drive .stick { max-width: none; }
-
 .card {
   background: linear-gradient(180deg, rgba(17, 26, 37, 0.92), rgba(10, 15, 22, 0.95));
   border: 1px solid var(--line);
@@ -655,87 +652,12 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   color: var(--dim);
 }
 
-/* Drive card --------------------------------------------------------------- */
+/* Function card ------------------------------------------------------------ */
 
-/* The analog stick. Without a pad it is the steering control; with one it
-   becomes a read-out of what the pad is doing, so the same picture means the
-   same thing either way. touch-action:none keeps a finger drag from scrolling
-   the page instead of moving the stick. */
-.stick { display: grid; gap: 8px; justify-items: center; margin-bottom: 12px; }
-
-.stick-base {
-  position: relative;
-  width: 126px;
-  height: 126px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 50% 42%, rgba(224, 122, 63, 0.10), transparent 62%),
-    #0a1017;
-  border: 1px solid var(--line-soft);
-  box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.55);
-  cursor: default;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.stick[data-source="pointer"] .stick-base { cursor: grab; }
-.stick[data-source="pointer"] .stick-base:active { cursor: grabbing; }
-.stick[data-source="pad"] .stick-base { cursor: default; border-color: rgba(120, 176, 214, 0.45); }
-.stick[data-source="none"] .stick-base { border-color: var(--line-soft); }
-
-.stick-ring {
-  position: absolute;
-  inset: 18px;
-  border-radius: 50%;
-  border: 1px dashed rgba(120, 176, 214, 0.16);
-}
-.stick-axis {
-  position: absolute;
-  background: rgba(120, 176, 214, 0.12);
-}
-.stick-axis-x { left: 12px; right: 12px; top: 50%; height: 1px; }
-.stick-axis-y { top: 12px; bottom: 12px; left: 50%; width: 1px; }
-
-.stick-dot {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 20px;
-  height: 20px;
-  margin: -10px 0 0 -10px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 38% 34%, #ffd2b8, var(--accent) 62%, #8d3f1c);
-  border: 1px solid rgba(255, 220, 200, 0.5);
-  box-shadow: 0 0 10px rgba(224, 122, 63, 0.45);
-  transform: translate(0, 0);
-  transition: transform .06s linear;
-  will-change: transform;
-}
-.stick[data-source="pad"] .stick-dot { background: radial-gradient(circle at 38% 34%, #dcefff, var(--cool) 62%, #23506d); }
-
-.stick-read {
-  display: flex;
-  gap: 14px;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--dim);
-  font-variant-numeric: tabular-nums;
-}
-.stick-read b { font-weight: 500; color: var(--dim); letter-spacing: 0.06em; }
-.stick-read output { color: var(--text); }
-.stick-read.soft output { color: var(--sand); }
-
-.stick-hint {
-  margin: 0;
-  font-size: 10.5px;
-  line-height: 1.4;
-  text-align: center;
-  color: var(--dim);
-}
-
-
-
-.aux { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+/* The card that used to hold the analog stick is the function row now: three
+   buttons and nothing else, because the pad, the keyboard and a phone's own touch
+   input all drive and a fourth set of controls in the browser was one too many. */
+.aux { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Telemetry ---------------------------------------------------------------- */
 
@@ -1121,10 +1043,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Low battery, above the CAM plate: a camera's own convention, and the only place
    a warning is seen by somebody who is looking at the picture and nothing else.
    It exists only while the rover says the rail is low, so a healthy rover looks
-   exactly like a rover that never had a battery gauge. */
+   exactly like a rover that never had a battery gauge. The gap is 8 px, not 2:
+   the CAM plate is 21 px tall and the first version sat right on top of it. */
 .hud-bat {
   left: 40px;
-  bottom: 31px;
+  bottom: 38px;
   font-size: 10px;
   letter-spacing: 0.16em;
   color: rgba(245, 198, 128, 0.98);
@@ -1961,13 +1884,6 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 .prox-verdict[data-zone="near"] { color: var(--warn); }
 .prox-scope canvas { height: 74px; }
 
-.prox-note {
-  margin: 8px 0 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--dim);
-}
-
 /* Air: AHT20 + BMP280, shown only when the module answered at boot ---------- */
 
 .env-grid {
@@ -1997,13 +1913,12 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 
 .env-ref {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-top: 10px;
   font-size: 11px;
   color: var(--dim);
 }
+.env-ref-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .env-ref-input { display: flex; align-items: center; gap: 5px; }
 .env-ref input {
   width: 86px;
@@ -2016,13 +1931,7 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
   border-radius: 4px;
 }
 .env-ref input:focus { outline: 1px solid var(--accent); outline-offset: 1px; }
-.env-ref button { justify-self: end; }
-.env-note {
-  margin: 8px 0 0;
-  font-size: 10.5px;
-  line-height: 1.45;
-  color: var(--dim);
-}
+.env-ref button { white-space: nowrap; }
 
 /* Responsive --------------------------------------------------------------- */
 
