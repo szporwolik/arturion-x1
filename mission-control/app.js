@@ -406,7 +406,7 @@ const camAudioUrl = () => state.audioUrl || autoCamUrl('audio');
 // saved snapshot, so it has to stay one line.
 function cameraPoseText() {
   return `${t('cam.posePan', { value: signedDeg(state.servos[SERVO_PAN]) })}`
-    + ` · ${t('cam.poseTilt', { value: signedDeg(state.servos[SERVO_TILT]) })}`;
+    + ` · ${t('cam.poseTilt', { value: signedDeg(state.servos[SERVO_TILT], true) })}`;
 }
 
 // The camera axes are commanded as a normalised position, and the readout says what
@@ -415,8 +415,12 @@ function cameraPoseText() {
 // angle - nobody has put a protractor on this bracket - so the numbers are never
 // dressed up as a measurement, and the drawings use the same scale so the picture
 // and the label always agree.
-function signedDeg(value) {
-  const deg = Math.round((value - 0.5) * 180);
+//
+// Tilt is flipped: the camera hangs nose-down on its bracket, so a servo move that
+// lifts the lens reads as a downward tilt on the picture. The sign is inverted here,
+// once, so the number says what the operator sees rather than what the servo did.
+function signedDeg(value, inverted = false) {
+  const deg = Math.round((value - 0.5) * 180) * (inverted ? -1 : 1);
   return deg > 0 ? `+${deg}` : `${deg}`;
 }
 
@@ -2149,7 +2153,9 @@ function renderArmSide() {
   // The camera hangs on a mast behind the arm; its tilt is the one thing only
   // the side view can show.
   if (els.camSide) {
-    const tiltDeg = (state.servos[SERVO_TILT] - 0.5) * 180;
+    // Same flip as the readout: the bracket hangs nose-down, so the drawing turns the
+    // camera the way it really moves.
+    const tiltDeg = -(state.servos[SERVO_TILT] - 0.5) * 180;
     els.camSide.setAttribute('transform', `rotate(${tiltDeg.toFixed(1)} 64 44)`);
   }
 }

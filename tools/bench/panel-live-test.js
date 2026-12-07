@@ -138,7 +138,11 @@ async function main() {
         state.ws = null;
       }
       state.servos[4] = 0.75;
-      state.servos[5] = 0.25;
+      // Tilt is printed inverted on purpose: 0.75 lifts the lens (measured with two
+      // stills), so the tilt half of the pose has to come out negative while the pan
+      // half of the same value is positive. One positive and one negative proves the
+      // sign is applied to tilt and to nothing else.
+      state.servos[5] = 0.75;
       renderRover();
       const pose = cameraPoseText();
       applyPowerTelemetry({ battery: { low: true, critical: false, mv: 4620, warnMv: 4700 } });
