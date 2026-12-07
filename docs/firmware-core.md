@@ -242,8 +242,8 @@ The panel is served by the core and works without any installation:
   output (direction and magnitude) as a bar inside the wheel, the front axle is
   drawn as a dashed, empty wheel because it is free, and the camera and arm show
   their commanded positions. There is no legend under the drawings any more:
-  every number it used to repeat already sits in the drive, camera and
-  manipulator cards on the left, so the card carries the pictures only. The
+  every number it used to repeat already sits in the drive card and in the
+  telemetry, so the card carries the pictures only. The
   drawing follows the planned chassis
   layout: the front axle sits further from the nose than the rear axle sits from
   the tail, so the long nose and the short tail are visible. The arm is mounted
@@ -263,20 +263,48 @@ The panel is served by the core and works without any installation:
   top view's job). There is no base dial: the base rotation is already visible
   above. The shoulder stops before the arm can swing through the deck and the
   forearm is drawn resting on it instead of passing through, so the picture
-  shows a mechanical limit rather than an idealised robot.
-- **Manipulator**: six sliders for arm base, shoulder, elbow, gripper and
-  camera pan/tilt; they feed the same channels as the gamepad.
-- **Log card**: its own card under the manipulator, one line per event with a
+  shows a mechanical limit rather than an idealised robot. Both drawings sit
+  side by side and small, bottom-aligned so the two captions line up: they are a
+  glanceable status panel, not a poster, and the column underneath them has a
+  power card and telemetry that matter more on a 1080p screen.
+- **Camera tilt, and which way is up**: the tilt servo is not mirrored in
+  firmware (`SERVO_INVERT_5 0`) and the module is bolted to the mast upside
+  down, so the panel inverts the tilt **once**, in one function, for both the
+  HUD number and the side-view drawing. Measured 2026-12-07 by commanding servo
+  5 to 30 % and then 70 % and comparing two stills: the higher value points the
+  lens **up** (the desk leaves the frame, the arm and the wall come in). The
+  readout therefore says a negative angle while the camera looks up, and the
+  drawing turns the camera the same way, so the number and the picture can never
+  disagree. Pan is the opposite case and is mirrored in the firmware, because
+  "right" at the stick must move the picture right.
+- **What the panel does not do any more**: there are no arm or camera sliders.
+  The pad owns both (LB for drive and camera, RB for the arm), so a column of
+  sliders was six controls that duplicated the stick and cost the whole left
+  column on a screen where the distance and air cards are worth more. The
+  channels are unchanged: a script or the bench console still drives every
+  joint, and `servo`/`servo_us` on the WebSocket are untouched.
+- **Log card**: its own card under the air sensor, one line per event with a
   timestamp (link, arming, faults, camera, snapshots, gamepad), repeats
   collapsing into a counter, warnings in amber and faults in red. It grows into
   whatever height the left column has left over and scrolls once it is full, so
   a chatty session never pushes the page around.
-- **Layout**: the left column holds the controls (drive, camera pan/tilt,
-  manipulator) and the log card underneath them, the centre is the image and
-  sound card only, and the right column shows the two rover drawings with
-  telemetry. Only the left column stretches with the page row and hands its
+- **Layout**: the left column holds the drive, the distance card, the air card
+  and the log underneath them, the centre is the signal plot and the image and
+  sound card, and the right column shows the two rover drawings, the power card
+  and telemetry. Only the left column stretches with the page row and hands its
   spare height to the log list; the image-and-sound card is sized by its own
   content, so a taller neighbour can never pull the video frame out of shape.
+- **Power card, two sizes**: `Kompakt` (the default, remembered on the device)
+  shows each circuit's current, its status pill and a short trend; `Szczegóły`
+  adds voltage, power, peak, energy, charge, the plot caption and the two reset
+  buttons. Hiding rows changes the card's height, and the `ResizeObserver` on
+  the grid redraws the canvases into their new box, so no chart is left
+  squashed. Measured at 1920×1080: the card is 489 px compact against 853 px in
+  detail, which is what lets the drawings, the power card and telemetry share a
+  1080p screen without a scroll for the right column.
+- **Credit line**: under the grid, `By Artur and Szymon · see source code` with
+  the repository mark, so the build has a name on it and a way back to the
+  source. It is plain text and one link: no scripts, no fonts, no network calls.
 - **Camera in settings**: the MJPEG address is entered in the settings dialog,
   not next to the video. A missing camera leaves an empty frame with a single
   button that opens those settings.
@@ -380,9 +408,10 @@ The panel is served by the core and works without any installation:
   revision survives it. A new watchdog covers the general case —
   every frame grab is stamped, and a grab still in flight after 3 s restarts the
   board instead of leaving the camera holding its own gate for ever.
-- **Camera pan/tilt** has its own card in the left column, so aiming the camera
-  is a control, not part of the video block; the manipulator card keeps the four
-  arm channels.
+- **Aiming the camera and the arm is the pad's job**: LB drives and moves the
+  camera, RB works the arm, so the panel carries no arm or camera sliders — see
+  the layout note above. The picture panel keeps the image controls and the
+  sound panel keeps the audio ones.
 - **Snapshots**: the shutter is the first control in the picture panel (`Obraz`),
   full width above the presets — the same shape as the sound switch in the sound
   panel, because a control that belongs to a panel lives in that panel, on the
@@ -398,7 +427,8 @@ The panel is served by the core and works without any installation:
   `arturion-YYYYMMDD-HHMMSS.jpg`.
 - **HUD on the live frame and on snapshots**: corner brackets, the centre
   reticle, `ARTURION-X1` in the top-left, the camera pose in the top-right
-  (`obrót 72% · pochylenie 30%`, the same numbers as the two sliders),
+  (`obrót −8° · pochylenie +31°`, degrees from the servo position with 0° at the
+  middle of the travel and the tilt sign inverted — see the tilt note above),
   `CAM-01 · MJPEG` in the bottom-left and a timestamp in the bottom-right in
   ISO 8601 shape on local time without a zone suffix (`2026-12-01T00:19:49`). On
   screen the clock ticks once a second; saved snapshots carry the same set drawn

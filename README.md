@@ -621,9 +621,12 @@ only while a deadman input is held — LB on the gamepad, Shift on the keyboard,
 the on-screen stick — and STOP latches a fault. The emergency stop in the status
 strip cuts the drive and blocks the arm whatever the pad is doing, and the fault
 has to be cleared on purpose before anything moves again. The layout is three columns:
-the drive, the camera pan/tilt sliders, the arm sliders and the log on the left,
-the image-and-sound card in the middle, and the rover drawings with telemetry on
-the right. The drive card holds one analog stick instead of a row of bars: with
+the drive, the distance card, the air card and the log on the left,
+the signal plot and the image-and-sound card in the middle, and the rover drawings
+with the power card and telemetry on the right. The camera and the arm are aimed
+with the pad, so the panel carries no sliders for them; the left column is spent on
+measurements instead. A credit line under the grid names the two builders and links
+to this repository. The drive card holds one analog stick instead of a row of bars: with
 no pad it *is* the steering control (drag it with a mouse or a finger — pressing
 it is the deadman, letting go stops the rover), and with a pad attached the same
 dot becomes a read-out of the pad, blue and following the stick even while the
@@ -683,6 +686,11 @@ plates with an accent hairline, so they stay readable on a bright sky or a white
 on screen and in saved snapshots alike. The pose reads in degrees from **-90 to +90**, with
 0 the middle of the travel, which is the commanded range and not a measured mechanical angle -
 nobody has put a protractor on that bracket, so the panel never prints it as a measurement.
+The tilt sign is inverted, once, in one place: the camera is bolted to its mast nose-down and
+the tilt servo is not mirrored in firmware, so a rising servo value lifts the lens and the
+panel prints a negative angle for it — and turns the side-view drawing the same way, so the
+number and the picture cannot disagree. Measured by commanding servo 5 to 30 % and then 70 %
+and comparing two stills.
 When the rover reports that the pack is sagging, the same corner grows a small **BAT** plate
 above the camera label: a battery cell filled in proportion to the voltage and the number
 behind it (`BAT 4.62 V`), amber while the rail is merely low and pulsing red under 4.50 V.
@@ -695,11 +703,14 @@ custom partition table so the application slot is 1.75 MB instead of 1.25 MB.
 
 #### Power monitoring
 
-The middle column carries a **Zasilanie** card with three charts — Drive, Arm and
-Camera — each fed by its own INA219 at 0.1 Ω. A card shows the current, the rail
-voltage, the power, the session peak, the charge and the energy, a 60 s trend
-(15/30/60/120 s windows, pause, reset peak, reset energy) and an ONLINE / STALE /
-OFFLINE / OVERLOAD pill. The dashed line on each chart is the overload threshold,
+The right column carries a **Zasilanie** card with three charts — Drive, Arm and
+Camera — each fed by its own INA219 at 0.1 Ω. It has two sizes, chosen with the
+`Kompakt` / `Szczegóły` chips in its header and remembered on the device:
+**Kompakt** (the default) shows each circuit's current, its status pill and a short
+trend, **Szczegóły** adds the rail voltage, the power, the session peak, the charge,
+the energy, the plot caption and the two reset buttons. Either way a card keeps the
+15/30/60/120 s windows, the pause and an ONLINE / STALE / OFFLINE / OVERLOAD pill.
+The dashed line on each chart is the overload threshold,
 and a latched alarm is named in red with a clear button. The history lives in the
 browser as a fixed ring buffer, so the rover never keeps a trend and switching the
 window costs nothing; a section with no device shows dashes and never a made-up
@@ -1145,7 +1156,7 @@ Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/na
 - [x] Build and calibrate the robotic arm and the camera pan/tilt.
 - [x] Four driving lamps and the beacon, with a per-lamp wiring check and a register watchdog.
 - [x] Build four-wheel rolling chassis and validate steering on a smooth floor.
-- [ ] Fit the drive model's printed axle: the rover already rolls on its wheels, but
+- [x] Fit the drive model's printed axle: the rover already rolls on its wheels, but
   `drive-assembly.scad`'s hub, shaft, 6002 bearings and 4:1 gear pair have not been
   printed and fitted yet - the wheels use the earlier, simpler mounting.
 - [x] Integrate camera and measure video latency and control responsiveness.
