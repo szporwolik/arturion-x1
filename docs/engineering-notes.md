@@ -92,6 +92,12 @@ are still guesses, and what is not to be "tidied up" without knowing why it is t
 
 ## Camera
 
+- A preset is a bundle the camera owns; **mirror, flip and stream size are not
+  part of any bundle**, so setting them must not demote a running `auto`/`night`
+  to `manual`. One request that carried both a preset and a hand-set field used
+  to do exactly that, which the owner reported as "auto does not always set the
+  automatic mode" — the click worked, the next click on a chip took it away.
+
 - The OV3660 module is bolted to the mast upside down, so `vflip` on is the upright
   picture. Mount it the other way up and the default in the firmware and the panel
   must change together.

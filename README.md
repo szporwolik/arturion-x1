@@ -617,21 +617,20 @@ camera never blocks driving or telemetry, and it drives from a gamepad,
 keyboard or touch pad with a 300 ms command watchdog on the rover.
 
 The panel speaks Polish and English (switch in the top bar). The drive is armed
-only while a deadman input is held — LB on the gamepad, Shift on the keyboard, or
-the on-screen stick — and STOP latches a fault. The emergency stop in the status
+only while a deadman input is held — LB on the gamepad or Shift on the keyboard —
+and STOP latches a fault. The emergency stop in the status
 strip cuts the drive and blocks the arm whatever the pad is doing, and the fault
 has to be cleared on purpose before anything moves again. The layout is three columns:
-the drive, the distance card, the air card and the log on the left,
+the function card, the distance card, the air card and the log on the left,
 the signal plot and the image-and-sound card in the middle, and the rover drawings
-with the power card and telemetry on the right. The camera and the arm are aimed
-with the pad, so the panel carries no sliders for them; the left column is spent on
-measurements instead. A credit line under the grid names the two builders, links
-to this repository and prints both firmware versions — the rover's from telemetry
-and the camera's from its `/status` — in amber whenever the two disagree. The drive card holds one analog stick instead of a row of bars: withno pad it *is* the steering control (drag it with a mouse or a finger — pressing
-it is the deadman, letting go stops the rover), and with a pad attached the same
-dot becomes a read-out of the pad, blue and following the stick even while the
-rover stands still waiting for LB. A pad always outranks the picture, so the two
-can never fight over one set of wheels. Outside the arm mode the D-pad carries the
+with the power card and telemetry on the right. The pad owns both the wheels and the
+arm (LB drives and aims the camera, RB works the arm), so the panel carries no
+sliders and no on-screen stick for them; the left column is spent on measurements
+instead, and the card that used to hold the stick is now just three buttons:
+headlights, horn and clear-fault. A credit line under the grid names the two
+builders, links to this repository and prints both firmware versions — the rover's
+from telemetry and the camera's from its `/status` — in amber whenever the two
+disagree. Outside the arm mode the D-pad carries the
 things a hand reaches for without looking: its left key switches the headlights and
 its top and bottom keys step the display zoom one click per press (1x → 2x → 4x and
 back, no wrap-around), while a click of the right stick puts the camera back in the
@@ -652,6 +651,14 @@ header next to the picture state shows the stream's frames per second and its re
 pixel size, and the
 shutter is the first button in the picture panel itself, above the presets, saving a
 snapshot at the camera's full 1600x1200.
+**A preset stays a preset.** `Auto`, `Noc`, `Ciemno` and `Słońce` are bundles the
+camera applies itself, so the panel sends the name and nothing else; a mirror or
+flip click and a stream-size change carry the current preset with them, because
+orientation and resolution are not part of any bundle. Only a slider or a colour
+filter moves the camera to `manual`, which is what those controls mean. Before
+2026-12-07 every one of those clicks sent `preset=manual`, so a running `Auto`
+quietly fell off the moment somebody turned the picture over — the operator saw
+a preset chip that would not stay lit.
 Above the frame two plots describe the picture itself — a brightness histogram and a
 motion trace — and the card above them plots the signal strength of both radios. Beside
 the three audio plots, in the same shape as the picture card above them — plots stacked in
@@ -673,7 +680,13 @@ until frames come back; there is no separate "simulation mode" any more. A
 socket that opened is not a working link: the panel only goes online when a
 telemetry frame arrives, so a brief hiccup shows one popup instead of a mode the
 panel appears to enter, and the telemetry card labels its numbers `brak łącza`
-while they are not live. On its side the rover watches its own writes and lowers
+while they are not live. The card itself is the rover's health rather than a
+dashboard: address, uptime, RAM, flash, CPU load, chip temperature, connected
+panels, and the same five for the camera in its own group. The network name is a
+pill in the header, between the link state and the pad, because it is one fact
+about one network; the signal strength lives in the `Łączność` plot; and the two
+firmware versions live in the footer, so none of the three is printed twice.
+On its side the rover watches its own writes and lowers
 the telemetry rate when they start to wait (`net` in the frame), because a frame
 that is not sent cannot stall the control loop.
 Only one panel drives: a second one on the same rover takes the sticks when it

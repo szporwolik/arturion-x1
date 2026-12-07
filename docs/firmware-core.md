@@ -175,12 +175,15 @@ The panel is served by the core and works without any installation:
 - **Language switch (PL / EN)** in the top bar. Polish is the default; the
   choice is remembered per browser.
 - **Status pills**: LINK (is the panel talking to the rover, tooltip shows the
-  address) and PAD, plus a one-line status strip with the current state and, on
+  address), NET (the SSID the rover joined) and PAD, plus a one-line status strip
+  with the current state and, on
   its right, a permanent motor indicator: green `silniki wyłączone` while
   nothing is unlocked, red `silniki aktywne` while a shoulder button has them
-  open. The signal pill is gone: strength is read from the `Łączność` card and
-  the telemetry rows, so the header keeps only what has no other home. Network
-  name, drive armed state and uptime live in the telemetry card instead.
+  open. Strength is read from the `Łączność` card and nowhere else, and the
+  telemetry card is the two machines' health — address, uptime, RAM, flash, CPU,
+  chip temperature, connected panels, the same for the camera minus flash — with
+  no `Sieć`, `Sygnał` or `Firmware` rows: the name is the NET pill, the strength
+  is the plot, and the two versions are the footer (2026-12-07, "mamy to u góry").
 - **Link card (`Łączność`)**: the card above the image holds one wide plot — one
   sample a second (five-minute rolling window) for both links — the rover in
   accent orange, the camera in cool blue — with the level word and dBm beside
@@ -190,8 +193,8 @@ The panel is served by the core and works without any installation:
   of the axis are labelled with the same two extreme words, so the top of the
   plot and the caption of the line never disagree; driving
   away from the router shows the lines sinking into the red band; a gap means
-  that device was silent, not that the link jumped. The telemetry row is called
-  `Sygnał`, not `Zasięg`: RSSI is received power in dBm, not a distance.
+  that device was silent, not that the link jumped. The plot's word for received
+  power is `Sygnał`, not `Zasięg`: RSSI is dBm, not a distance.
 - **Picture plots**: the brightness histogram and the motion trace moved out of
   the link card and sit inside the image-and-sound card, directly above the
   picture — they describe what the camera sees, so they belong with it, and the
@@ -226,23 +229,21 @@ The panel is served by the core and works without any installation:
   same action. Space on the keyboard and Y on the pad do the same thing, and B
   on the pad (or B/C on the keyboard) clears the fault.
 - **Drive with a deadman input**: the drive is only armed while LB on the
-  gamepad, Shift on the keyboard, or the on-screen stick is held. Releasing it
+  gamepad or Shift on the keyboard is held. Releasing it
   disarms immediately. There is no separate arm button; a stop latches a fault
   that must be cleared before the drive can be armed again.
-- **One analog stick, two jobs**: the drive card carries a round stick instead of
-  the four bars it used to have. Without a pad it is the control — a pointer drag
-  on the picture is the deadman as well as the input, so pressing it arms and
-  letting go disarms, and the middle 12 % is a radial dead zone that is rescaled
-  away so the full travel stays usable. With a pad attached the same dot turns
-  blue and mirrors the pad's own stick (dead zone and axis inversion included)
-  even while the rover stands still waiting for LB, because the point of the
-  picture then is to show what the pad is doing. A pad always wins over the
-  pointer and the keyboard: `computeInput()` reads pad, then stick, then keys.
+- **No on-screen stick**: the card that used to carry the round stick is the
+  function row now — headlights, horn, clear-fault — because the pad, the
+  keyboard and a phone's own touch controls all drive and a fourth set of
+  controls for two wheels was one too many. The stick went on 2026-12-07 with
+  the `pointer` deadman, `renderStick()`, `renderDuty()` and the Gaz/Skręt/
+  Lewe/Prawe read-outs; `computeInput()` now reads pad, then keyboard. Keyboard
+  WASD/arrows plus Shift remain the only drive that does not need a pad.
 - **Rover top view**: rear-left and rear-right wheels show the real drive
   output (direction and magnitude) as a bar inside the wheel, the front axle is
   drawn as a dashed, empty wheel because it is free, and the camera and arm show
   their commanded positions. There is no legend under the drawings any more:
-  every number it used to repeat already sits in the drive card and in the
+  every number it used to repeat already sits in the function card and in the
   telemetry, so the card carries the pictures only. The
   drawing follows the planned chassis
   layout: the front axle sits further from the nose than the rear axle sits from
@@ -288,7 +289,7 @@ The panel is served by the core and works without any installation:
   collapsing into a counter, warnings in amber and faults in red. It grows into
   whatever height the left column has left over and scrolls once it is full, so
   a chatty session never pushes the page around.
-- **Layout**: the left column holds the drive, the distance card, the air card
+- **Layout**: the left column holds the function card, the distance card, the air card
   and the log underneath them, the centre is the signal plot and the image and
   sound card, and the right column shows the two rover drawings, the power card
   and telemetry. Only the left column stretches with the page row and hands its
@@ -351,7 +352,9 @@ The panel is served by the core and works without any installation:
   Every change — presets, sliders, filters, mirror and flip — is sent to the camera's `/settings` and stored in
   `/config.json` under `cam.view`, so the picture a child just set up survives a
   reload and follows to another device. On connect the panel reads the camera's
-  own state first and shows that, not a guess.
+  own state first and shows that, not a guess, and it pushes a stored *preset* as
+  a preset — not as five manual values — which is what used to demote a saved
+  `Auto` to `manual` on every page load.
 - **The camera hangs upside down, and only one end says so** (2026-12-02, revised
   2026-12-03): the navcam starts with `vflip` on (`g_view.flip = 1`, and the
   OV3660 path forces it too) because the module is bolted to the mast inverted,
@@ -446,7 +449,9 @@ The panel is served by the core and works without any installation:
   a live frame, so they never land on the empty-state button; the pose readout
   stays visible because it is live control feedback, and on a narrow screen it
   replaces the brand watermark while the fixed CAM label steps aside so the two
-  bottom plates cannot meet.
+  bottom plates cannot meet. The BAT plate sits **8 px** above the CAM plate, in
+  both the CSS and the snapshot painter: at 4 px the two touched on a 10 px font,
+  which the owner spotted as a collision before anything else went wrong.
 - **Audio**: an optional audio address drives an `<audio>` element with a
   play/pause button and volume. The browser only starts playback on a click, so
   the button doubles as the required user gesture. Without an address the
@@ -1398,13 +1403,16 @@ Details that cost time and are worth keeping:
 ### Picture settings
 
 `/settings` is the camera's remote control for the picture. With no arguments it
-reports the state; with arguments it applies them, and any explicit value moves
-the state to `manual`:
+reports the state; with arguments it applies them, and any explicit *picture* value
+moves the state to `manual`. Orientation and stream size are not picture values:
+they never demote a running preset, so turning the camera over or dropping to a
+smaller stream leaves `auto` on:
 
 ```
 /settings                              -> {"preset":"auto","brightness":0,...}
 /settings?preset=night                 -> gain ceiling 128x, exposure +2
 /settings?brightness=2&effect=2        -> manual, brighter, black and white
+/settings?mirror=1&flip=0&size=1       -> still whatever preset was running
 ```
 
 | Field | Range | Meaning |
