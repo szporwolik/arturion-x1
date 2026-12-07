@@ -16,6 +16,7 @@ node servo-stop-test.js              # does STOP really stop the arm?
 node pca-recover-test.js             # does a held joint come back after the chip is rebuilt?
 node tx-pressure.js                  # does the rover notice a congested link?
 node audio-pump-test.js              # does the panel's sound stay bounded when the clock stops?
+node panel-live-test.js --host=arturion-x1.local   # picture, sound, deadman and telemetry together
 python cam-stress.py --seconds 45    # streams, settings, stills and size changes at once
 python cam-settings.py               # does a photo change the picture?
 python cam-slow-viewer.py            # does one slow viewer block the camera for everybody?
@@ -23,7 +24,7 @@ python cam-pending.py                # does a silent connection keep the picture
 python panel-upload-test.py --host arturion-x1.local --password ... --bundle ../../firmware/core/data/index.html.gz
 ```
 
-## The ten that check one thing each
+## The eleven that check one thing each
 
 | Script | What it proves | How |
 |---|---|---|
@@ -35,6 +36,7 @@ python panel-upload-test.py --host arturion-x1.local --password ... --bundle ../
 | `cam-slow-viewer.py` | one slow viewer must not block the sensor for everybody | a viewer that reads one kilobyte per 300 ms and one that stops reading entirely, while `/status`, `/settings` and `/capture` are timed |
 | `cam-pending.py` | a connection that opens the stream port and says nothing must not keep the picture from the next viewer | viewer A watches, B connects and stays silent, C asks for `/stream`; each reads in its own thread (a *stalled* current viewer is a different case, and reading only C hides exactly what is being measured); checks the takeover time, that A is told the stream ended, and that the camera did not restart |
 | `audio-pump-test.js` | the panel's planned sound has a ceiling | loads the real panel in headless Chromium with an `AudioContext` whose clock the test controls, streams an endless WAV at real time, then freezes the clock, suspends the context and stops the sound, checking the number of live sources and that nothing is created while the clock stands still |
+| `panel-live-test.js` | the parts that only exist together still work together | opens the panel in Chromium the way the operator does: live picture, sound pumping with a bounded plan, the keyboard deadman commanding and releasing the wheels (`--no-drive` skips that), and one telemetry frame's `fw`, `net`, `health` and `env` |
 | `panel-upload-test.py` | a bad panel upload must not take the interface away | wrong password, a body that is not gzip, a body shorter than its `Content-Length`, then the real bundle; the panel is fetched after each |
 
 Results are in `docs/review-2026-12-07.md`; the software-only checks (the failsafe
