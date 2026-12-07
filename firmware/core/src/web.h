@@ -90,6 +90,9 @@ class WebController {
   void handleConfigPost();
   void handlePanelUpload();
   void handlePanelDone();
+  // Repairs a swap that a restart interrupted: the previous panel is renamed back if
+  // the new one never made it into place.
+  void panelRecoverSwap();
   void onWsEvent(uint8_t client, WStype_t type, uint8_t* payload, size_t length);
   void handleCommand(uint8_t client, const char* type, JsonVariantConst doc);
   void handleTestArm(uint8_t client, JsonVariantConst doc);
@@ -230,6 +233,10 @@ class WebController {
   // has not been refreshed within SERVO_HOLD_TIMEOUT_MS is released rather than left
   // humming against gravity. Same rule the buzzer uses.
   uint32_t servoHoldMs_[6] = {0, 0, 0, 0, 0, 0};
+  // pca9685().generation() as of the last ramp pass. A change means the chip was
+  // rebuilt and holds nothing, so servoApplied_ stops being true and every driven
+  // joint is written again.
+  uint16_t servoGeneration_ = 0;
   float servoSlewPerSec_ = SERVO_SLEW_PER_SEC;
   uint32_t lastServoRampMs_ = 0;
   bool lightFront_ = false;
@@ -251,6 +258,13 @@ class WebController {
   // it is whole, so these live across the chunks of one upload.
   fs::File panelFile_;
   bool panelUploadOk_ = false;
-  size_t panelUploadBytes_ = 0;
+  // Received and written are counted apart on purpose: adding only what the write
+  // reported let a short write shrink both the file and the expectation, so a
+  // truncated upload could satisfy "size == bytes". One number says what arrived,
+  // the other what reached the disk, and they have to agree.
+  size_t panelReceived_ = 0;
+  size_t panelWritten_ = 0;
+  long panelDeclared_ = 0;   // Content-Length, 0 when the client did not say
+  const char* panelError_ = "";
   uint32_t panelRestartMs_ = 0;
 };

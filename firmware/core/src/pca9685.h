@@ -23,6 +23,11 @@ class Pca9685 {
   // prescaler and every channel go with a supply glitch, so writing one register is
   // not a repair. Leaves every output a steady low and says whether it worked.
   bool recover();
+  // How many times the chip has been set up (begin() plus every recover()). A writer
+  // that remembers what it last applied compares this: after a rebuild the chip
+  // holds nothing, so a "the value has not changed" optimisation would skip the very
+  // write that brings a channel back.
+  uint16_t generation() const { return generation_; }
   // Value 0..1 across this channel's own pulse window, set by servo_cfg.
   bool setUnit(uint8_t channel, float value);
   // Refuses a pulse outside this channel's window and writes nothing, so the
@@ -62,6 +67,7 @@ class Pca9685 {
 
   bool present_ = false;
   uint8_t failures_ = 0;
+  uint16_t generation_ = 0;   // bumped by begin() and by every successful recover()
   uint16_t micros_[PCA9685_CHANNELS] = {0};
   uint16_t minUs_[PCA9685_CHANNELS] = {0};
   uint16_t maxUs_[PCA9685_CHANNELS] = {0};

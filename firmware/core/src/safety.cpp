@@ -24,13 +24,18 @@ void DriveWatchdog::feed(uint32_t nowMs) {
   feedMs_ = nowMs;
   armed_ = true;
   // A command that arrives after a trip means the operator is back; the loop
-  // re-applies its own duty in the same pass, so the brake is not held.
+  // re-applies its own duty in the same pass, so the brake is released and not
+  // held. This is the only place that lets go of it.
   tripped_ = false;
+  driveReleaseBrake();
 }
 
 void DriveWatchdog::disarm() {
   armed_ = false;
   tripped_ = false;
+  // A disarmed drive has other reasons to be in standby or coast, and those must be
+  // able to reach the pins: the hold exists for the window, not for ever.
+  driveReleaseBrake();
 }
 
 void DriveWatchdog::taskEntry(void* arg) {
@@ -49,15 +54,19 @@ void DriveWatchdog::tick(uint32_t nowMs) {
     return;
   }
   if (!tripped_) {
-    trips_ = static_cast<uint16_t>(trips_ + 1);
     tripAtMs_ = nowMs;
     tripGapMs_ = nowMs - feedMs_;
     tripped_ = true;
+    trips_ = static_cast<uint16_t>(trips_ + 1);
+    // Brake first, then say so: a log line costs time, and the wheels are the part
+    // that matters.
+    driveShortBrake();
     Serial.printf("[safety] no drive frame for %lu ms - short brake\n",
                   static_cast<unsigned long>(tripGapMs_));
+    return;
   }
-  // Held every pass, not once: a loop that is only half blocked could still
-  // write a duty between two of our passes, and the brake is the last word.
+  // Held every pass, not once: a loop that is only half blocked could still write
+  // a duty between two of our passes, and the brake is the last word.
   driveShortBrake();
 }
 

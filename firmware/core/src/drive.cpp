@@ -8,6 +8,16 @@ namespace {
 
 const float kEpsilon = 0.004f;
 
+// Held by the drive failsafe (src/safety.cpp) while it is braking. Every write to
+// the bridge checks it, so no task can put a duty back between two of its brake
+// passes: the arbitration lives with the outputs, not with the callers.
+//
+// The bug it closes (found 2026-12-07): the watchdog braked the pins at 301 ms, and
+// the control loop's own Drive::update() - a few milliseconds later, before its
+// timeout branch had run - restored PWM 204/204 from the target it still held. The
+// wheels saw a brake they could not rely on.
+volatile bool g_brakeHold = false;
+
 void pwmSetup(uint8_t pin, uint8_t channel) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   (void)channel;
@@ -27,6 +37,19 @@ void pwmWrite(uint8_t pin, uint8_t channel, uint32_t duty) {
   (void)pin;
   ledcWrite(channel, duty);
 #endif
+}
+
+void writeBrakePins() {
+  // A short brake is both inputs of a channel high, whatever the direction: the
+  // chip pulls the windings down through its low-side FETs and the rotor stops
+  // instead of rolling on. Wiring and the per-side inversion do not enter into it.
+  digitalWrite(PIN_STBY, HIGH);
+  digitalWrite(PIN_AIN1, HIGH);
+  digitalWrite(PIN_AIN2, HIGH);
+  digitalWrite(PIN_BIN1, HIGH);
+  digitalWrite(PIN_BIN2, HIGH);
+  pwmWrite(PIN_PWMA, 0, 0);
+  pwmWrite(PIN_PWMB, 1, 0);
 }
 
 }  // namespace
@@ -185,6 +208,16 @@ void Drive::setSoftStartPerSec(float perSecond) {
 }
 
 void Drive::applyOutputs() {
+  // The failsafe has the last word, and it holds it: whatever this pass wanted to
+  // write, a held brake means the bridge stays braked. Without this, a loop that
+  // came back a few milliseconds after the watchdog fired could put its old duty
+  // straight back on the pins.
+  if (g_brakeHold) {
+    leftRaw_ = rightRaw_ = 0;
+    writeBrakePins();
+    return;
+  }
+
   const bool standby = mode_ == DriveMode::Standby;
   digitalWrite(PIN_STBY, standby ? LOW : HIGH);
 
@@ -201,12 +234,7 @@ void Drive::applyOutputs() {
     // Both inputs high is the chip's short brake: the windings are shorted
     // through the low-side FETs, which stops the rotor instead of letting it
     // coast.
-    digitalWrite(PIN_AIN1, HIGH);
-    digitalWrite(PIN_AIN2, HIGH);
-    digitalWrite(PIN_BIN1, HIGH);
-    digitalWrite(PIN_BIN2, HIGH);
-    pwmWrite(PIN_PWMA, 0, 0);
-    pwmWrite(PIN_PWMB, 1, 0);
+    writeBrakePins();
     return;
   }
 
@@ -237,15 +265,18 @@ uint16_t Drive::toDuty(float magnitude) {
 }
 
 void driveShortBrake() {
-  // A short brake is both inputs of a channel high, whatever the direction: the
-  // chip pulls the windings down through its low-side FETs and the rotor stops
-  // instead of rolling on. Wiring and the per-side inversion do not enter into
-  // it, which is why this can be written without touching any Drive state.
-  digitalWrite(PIN_STBY, HIGH);
-  digitalWrite(PIN_AIN1, HIGH);
-  digitalWrite(PIN_AIN2, HIGH);
-  digitalWrite(PIN_BIN1, HIGH);
-  digitalWrite(PIN_BIN2, HIGH);
-  pwmWrite(PIN_PWMA, 0, 0);
-  pwmWrite(PIN_PWMB, 1, 0);
+  // Sets the hold first: from here on every write to the bridge - this one, the
+  // loop's next update, a setMode() in between - produces the brake, so no duty can
+  // reappear between two of the failsafe's passes. driveReleaseBrake() is the only
+  // way out, and it is called when a fresh command is accepted.
+  g_brakeHold = true;
+  writeBrakePins();
+}
+
+void driveReleaseBrake() {
+  g_brakeHold = false;
+}
+
+bool driveBrakeHeld() {
+  return g_brakeHold;
 }

@@ -107,6 +107,7 @@ void Pca9685::begin() {
   }
   present_ = true;
   allOff();
+  generation_ = static_cast<uint16_t>(generation_ + 1);
   Serial.printf("[pca] 0x%02X ready: %u channels at %u Hz (prescale %u), all outputs off\n",
                 PCA9685_ADDR, static_cast<unsigned>(PCA9685_CHANNELS),
                 static_cast<unsigned>(PCA9685_PWM_HZ), static_cast<unsigned>(prescale));
@@ -138,6 +139,7 @@ bool Pca9685::recover() {
     return false;
   }
   allOff();
+  generation_ = static_cast<uint16_t>(generation_ + 1);
   Serial.println("[pca] rebuilt after losing its registers");
   return true;
 }

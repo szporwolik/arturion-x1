@@ -46,6 +46,10 @@ const size_t kConfigMaxBytes = 2048;
 // half-uploaded panel would otherwise be served to the next browser.
 const char* const kPanelPath = "/index.html.gz";
 const char* const kPanelTempPath = "/panel.new";
+// The panel that was running before the swap. Only used as somewhere to put the old
+// file during the one moment when both exist, and as what a restart in the middle of
+// that moment recovers from - see panelRecoverSwap().
+const char* const kPanelBackupPath = "/panel.old";
 const char* const kPanelPlainPath = "/index.html";
 const char* const kPanelPasswordHeader = "X-Ota-Password";
 const size_t kPanelMinBytes = 8UL * 1024UL;
@@ -98,6 +102,9 @@ void WebController::begin() {
   http_.onNotFound([this]() { handleStatic(); });
   http_.begin();
   lastInboundMs_ = millis();
+  // Before anything can ask for a panel: clean up an interrupted upload and put back
+  // a panel that a restart caught halfway through a swap.
+  panelRecoverSwap();
 
   ws_.begin();
   ws_.onEvent([this](uint8_t client, WStype_t type, uint8_t* payload, size_t length) {
@@ -286,6 +293,17 @@ void WebController::rampServos() {
   if (dt <= 0.0f) return;
   if (dt > 0.5f) dt = 0.5f;   // after a stall, do not jump the whole way at once
   if (!pca9685().present()) return;
+
+  // A rebuilt chip holds nothing: recover() leaves every output off, so the memory
+  // of what was applied is no longer true. Believing it would skip the one write
+  // that brings a held joint back - the operator keeps the same position, the value
+  // "has not changed", and the channel stays dark. The generation counter makes that
+  // impossible without re-applying anything to joints nobody is holding.
+  const uint16_t generation = pca9685().generation();
+  if (generation != servoGeneration_) {
+    servoGeneration_ = generation;
+    for (uint8_t id = 0; id < SERVO_COUNT; id += 1) servoApplied_[id] = -1.0f;
+  }
 
   const float maxStep = servoSlewPerSec_ * dt;
   for (uint8_t id = 0; id < 6; id += 1) {
@@ -531,17 +549,21 @@ void WebController::handlePanelUpload() {
 
   if (step == Step::Start) {
     panelUploadOk_ = false;
-    panelUploadBytes_ = 0;
+    panelReceived_ = 0;
+    panelWritten_ = 0;
+    panelError_ = "";
+    panelDeclared_ = http_.header("Content-Length").toInt();
     if (strlen(OTA_PASSWORD) == 0 ||
         http_.header(kPanelPasswordHeader) != OTA_PASSWORD) {
       Serial.println("[panel] refused: bad password");
+      panelError_ = "password";
       return;
     }
     // Refuse before touching the disk when there is no room for the new bundle
     // beside the running one: the plain, uncompressed copy is dropped for it if
     // that is what makes the difference.
     const size_t free = LittleFS.totalBytes() - LittleFS.usedBytes();
-    const long declared = http_.header("Content-Length").toInt();
+    const long declared = panelDeclared_;
     const size_t need =
         (declared > 0 ? static_cast<size_t>(declared) : kPanelMaxBytes) + 8UL * 1024UL;
     size_t plainSize = 0;
@@ -555,6 +577,7 @@ void WebController::handlePanelUpload() {
     if (free < need && free + plainSize < need) {
       Serial.printf("[panel] refused: %u B free, %u B needed\n",
                     static_cast<unsigned>(free), static_cast<unsigned>(need));
+      panelError_ = "no room";
       return;
     }
     if (free < need) {
@@ -565,6 +588,7 @@ void WebController::handlePanelUpload() {
     panelFile_ = LittleFS.open(kPanelTempPath, "w");
     if (!panelFile_) {
       Serial.println("[panel] refused: cannot open the temporary file");
+      panelError_ = "cannot write";
       return;
     }
     panelUploadOk_ = true;
@@ -574,14 +598,28 @@ void WebController::handlePanelUpload() {
   if (!panelUploadOk_) return;
 
   if (step == Step::Write && chunkSize > 0) {
-    if (panelUploadBytes_ + chunkSize > kPanelMaxBytes) {
+    if (panelReceived_ + chunkSize > kPanelMaxBytes) {
       Serial.println("[panel] aborted: bundle too large");
       panelUploadOk_ = false;
+      panelError_ = "too large";
       panelFile_.close();
       LittleFS.remove(kPanelTempPath);
       return;
     }
-    panelUploadBytes_ += panelFile_.write(chunk, chunkSize);
+    panelReceived_ += chunkSize;
+    const size_t wrote = panelFile_.write(chunk, chunkSize);
+    panelWritten_ += wrote;
+    if (wrote != chunkSize) {
+      // A short write is a full filesystem or a sick flash, never a client problem:
+      // the bytes are gone, so this upload cannot become a panel. Failing here is
+      // what keeps the running one in place.
+      Serial.printf("[panel] aborted: wrote %u of %u bytes\n", static_cast<unsigned>(wrote),
+                    static_cast<unsigned>(chunkSize));
+      panelUploadOk_ = false;
+      panelError_ = "short write";
+      panelFile_.close();
+      LittleFS.remove(kPanelTempPath);
+    }
     return;
   }
 
@@ -589,42 +627,86 @@ void WebController::handlePanelUpload() {
     if (panelFile_) panelFile_.close();
     if (step == Step::Abort) {
       panelUploadOk_ = false;
+      panelError_ = "aborted";
       LittleFS.remove(kPanelTempPath);
     }
   }
 }
 
 // The upload is on disk; decide whether it is a panel, and swap it in.
+//
+// The swap is transactional, because a panel that is deleted before its replacement
+// is in place leaves the rover with no interface at all - and the only way back would
+// be a cable. The old file is renamed out of the way first, so at every instant at
+// least one complete panel exists under one of the three names, and a restart in the
+// middle of the swap is repaired by panelRecoverSwap() at boot.
 void WebController::handlePanelDone() {
   if (!panelUploadOk_) {
     if (LittleFS.exists(kPanelTempPath)) LittleFS.remove(kPanelTempPath);
-    http_.send(403, "application/json",
-               "{\"ok\":false,\"error\":\"password or size\"}");
+    char reply[96];
+    snprintf(reply, sizeof(reply), "{\"ok\":false,\"error\":\"%s\"}",
+             panelError_[0] ? panelError_ : "password or size");
+    http_.send(403, "application/json", reply);
     return;
   }
   panelUploadOk_ = false;
 
   File file = LittleFS.open(kPanelTempPath, "r");
   const size_t size = file ? file.size() : 0;
-  uint8_t magic[2] = {0, 0};
-  const bool complete = file && size == panelUploadBytes_;
-  if (complete) file.read(magic, 2);
+  uint8_t head[4] = {0, 0, 0, 0};
+  if (file) file.read(head, 4);
   if (file) file.close();
 
-  if (!complete || size < kPanelMinBytes || magic[0] != 0x1f || magic[1] != 0x8b) {
+  // Three things have to line up before this file may become the panel: everything
+  // the client sent arrived, everything that arrived reached the disk, and the file
+  // on the disk is the size of what was written. The old check compared the file with
+  // the number of bytes written, which a short write shrinks along with the file.
+  const bool received = panelReceived_ > 0 && panelReceived_ == panelWritten_;
+  const bool matches = panelDeclared_ > 0 ? panelReceived_ == static_cast<size_t>(panelDeclared_)
+                                          : true;
+  const bool onDisk = size == panelWritten_;
+  // A gzip member starts 1f 8b 08 (deflate) and the flags byte must not have the
+  // reserved bits set. That is not a CRC - checking the payload would need a inflater
+  // on the board - but with the three size checks it rules out everything a broken
+  // connection or a full filesystem produces.
+  const bool gzip = head[0] == 0x1f && head[1] == 0x8b && head[2] == 0x08 && (head[3] & 0xe0) == 0;
+
+  if (!received || !matches || !onDisk || size < kPanelMinBytes || !gzip) {
     LittleFS.remove(kPanelTempPath);
-    Serial.printf("[panel] rejected: %u B, gzip %02x%02x\n",
-                  static_cast<unsigned>(size), magic[0], magic[1]);
+    Serial.printf("[panel] rejected: %u B on disk, %u received, %u written, declared %ld, "
+                  "gzip %02x%02x%02x\n",
+                  static_cast<unsigned>(size), static_cast<unsigned>(panelReceived_),
+                  static_cast<unsigned>(panelWritten_), panelDeclared_, head[0], head[1],
+                  head[2]);
     http_.send(400, "application/json",
                "{\"ok\":false,\"error\":\"not a complete gzipped panel\"}");
     return;
   }
 
-  LittleFS.remove(kPanelPath);
+  // --- the swap --------------------------------------------------------------
+  // 1. the running panel becomes the backup (rename, so no data is copied and no
+  //    space is needed for a second copy)
+  if (LittleFS.exists(kPanelBackupPath)) LittleFS.remove(kPanelBackupPath);
+  const bool hadPanel = LittleFS.exists(kPanelPath);
+  if (hadPanel && !LittleFS.rename(kPanelPath, kPanelBackupPath)) {
+    LittleFS.remove(kPanelTempPath);
+    Serial.println("[panel] swap failed: cannot move the running panel aside");
+    http_.send(500, "application/json", "{\"ok\":false,\"error\":\"backup\"}");
+    return;
+  }
+  // 2. the new one takes its place
   if (!LittleFS.rename(kPanelTempPath, kPanelPath)) {
+    // Put the old one back before answering: a failed update must change nothing.
+    if (hadPanel && !LittleFS.exists(kPanelPath)) {
+      LittleFS.rename(kPanelBackupPath, kPanelPath);
+    }
+    LittleFS.remove(kPanelTempPath);
+    Serial.println("[panel] swap failed: cannot install the new panel, old one restored");
     http_.send(500, "application/json", "{\"ok\":false,\"error\":\"rename\"}");
     return;
   }
+  // 3. the backup has done its job
+  LittleFS.remove(kPanelBackupPath);
   // A stale plain copy would be served to any client without gzip, and it also
   // costs the space the next upload needs.
   if (LittleFS.exists(kPanelPlainPath)) LittleFS.remove(kPanelPlainPath);
@@ -637,6 +719,23 @@ void WebController::handlePanelDone() {
   Serial.printf("[panel] replaced with %u B, restarting\n", static_cast<unsigned>(size));
   panelRestartMs_ = millis() + kPanelRestartDelayMs;
   if (!panelRestartMs_) panelRestartMs_ = 1;
+}
+
+// A restart in the middle of a swap is the one case the two renames cannot cover by
+// themselves: the running panel is called panel.old and the new one is not in place
+// yet. Fixing that is a rename, and it is done before anything can ask for the panel.
+void WebController::panelRecoverSwap() {
+  // An upload that never finished is not a panel and only costs space.
+  if (LittleFS.exists(kPanelTempPath)) {
+    LittleFS.remove(kPanelTempPath);
+    Serial.println("[panel] dropped an unfinished upload from before the restart");
+  }
+  if (LittleFS.exists(kPanelPath) || !LittleFS.exists(kPanelBackupPath)) return;
+  if (LittleFS.rename(kPanelBackupPath, kPanelPath)) {
+    Serial.println("[panel] a swap was interrupted - the previous panel is back");
+  } else {
+    Serial.println("[panel] a swap was interrupted and the backup cannot be restored");
+  }
 }
 
 String WebController::mimeFor(const String& path) const {
@@ -819,14 +918,15 @@ void WebController::handleTestDrive(uint8_t client, JsonVariantConst doc) {
     sendError(client, "test time limit");
     return;
   }
-  // The panel sends -1..1 per side; the test ceiling scales it down, so a slider
-  // pushed to the end can never ask for full duty on the first run.
+  // The bench test is hold-to-run with the same 300 ms window, so it gets the same
+  // failsafe: a blocked loop must not leave a test spinning either.
   const float left = constrain(doc["left"] | 0.0f, -1.0f, 1.0f);
   const float right = constrain(doc["right"] | 0.0f, -1.0f, 1.0f);
   testLeft_ = left;
   testRight_ = right;
   drive_.setTargets(left * testMax_, right * testMax_);
   lastDriveMs_ = millis();
+  driveWatchdog().feed(lastDriveMs_);
   ++commands_;
 }
 
@@ -835,6 +935,7 @@ void WebController::stopTest(const char* reason) {
   const bool was = testArmed_;
   testArmed_ = false;
   testLeft_ = testRight_ = 0.0f;
+  driveWatchdog().disarm();
   drive_.stop();
   drive_.brake();
   drive_.cut();
@@ -1350,6 +1451,38 @@ void WebController::handleCommand(uint8_t client, const char* type,
     return;
   }
 
+  if (strcmp(type, "pca") == 0) {
+    // A bench diagnostic, like `lamps check` and `sonar`: this chip losing its
+    // register file is a real event on this rover - the lamps noticed it thirty
+    // times in one session - and until now the only way to watch the recovery was to
+    // wait for one to happen. Recovering switches every servo output off for a
+    // moment, so it is refused while the drive is armed.
+    if (armed_ || testArmed_) {
+      sendError(client, "disarm first");
+      return;
+    }
+    const char* what = doc["what"] | "recover";
+    if (strcmp(what, "recover") != 0) {
+      sendError(client, "unknown pca action");
+      return;
+    }
+    if (!pca9685().present()) {
+      sendError(client, "servo driver missing");
+      return;
+    }
+    const bool ok = pca9685().recover();
+    JsonDocument out;
+    out["type"] = "ack";
+    out["what"] = "pca recover";
+    out["ok"] = ok;
+    out["generation"] = pca9685().generation();
+    String frame;
+    serializeJson(out, frame);
+    queueFrame(client, frame, true);
+    pumpSends();
+    return;
+  }
+
   if (strcmp(type, "beacon") == 0) {
     // A wiring check: "on" and "off" hold the lamp, "auto" hands it back to the
     // servo logic. Nothing in the panel uses it; it is how a new light is proved
@@ -1561,6 +1694,10 @@ void WebController::broadcastTelemetry() {
   servoDriver["minUs"] = SERVO_MIN_US;
   servoDriver["maxUs"] = SERVO_MAX_US;
   servoDriver["slewPerSec"] = servoSlewPerSec_;
+  // How many times the chip has been set up: a jump here means it lost its register
+  // file and was rebuilt, which is exactly when "the value has not changed" stops
+  // being a safe reason to skip a write.
+  servoDriver["pcaGen"] = pca9685().generation();
   // Pulse widths read back from the chip itself for the six joints: this is the
   // only way to tell "the write was accepted" from "the chip is really
   // generating it" without a scope. The array is indexed by joint, not by channel,

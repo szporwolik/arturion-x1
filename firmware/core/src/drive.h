@@ -100,9 +100,15 @@ class Drive {
 };
 
 // The short brake, written straight to the pins by whoever must not wait for the
-// loop: four direction inputs high, both PWM channels zero. It touches no ramp
-// state on purpose - the control loop still believes whatever it believed, and
-// its next update overwrites these registers anyway. Called from the drive
-// watchdog task (src/safety.cpp) when the command window expires while the loop
+// loop: four direction inputs high, both PWM channels zero. It touches no ramp state
+// on purpose - the control loop still believes whatever it believed. Called from the
+// drive watchdog task (src/safety.cpp) when the command window expires while the loop
 // is stuck in a socket.
+//
+// It also *holds*: every later write to the bridge produces the brake instead of a
+// duty, so a loop that comes back cannot undo it between two passes of the failsafe.
+// driveReleaseBrake() is called for exactly one reason - a fresh command was
+// accepted, so the operator is demonstrably there again.
 void driveShortBrake();
+void driveReleaseBrake();
+bool driveBrakeHeld();
