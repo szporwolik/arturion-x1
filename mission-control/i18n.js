@@ -40,6 +40,8 @@ const I18N = {
     'buzzer.state.tune': 'Wlazł kotek',
     'buzzer.state.happy': 'wesoło',
     'buzzer.state.sad': 'smutno',
+    'buzzer.state.strain': 'ramię stawia opór',
+    'buzzer.state.battery': 'słaba bateria',
     'log.tune': 'Wlazł kotek na płotek — trzymaj D-pad w prawo, żeby grało',
 
     'power.title': 'Zasilanie',
@@ -273,8 +275,8 @@ const I18N = {
     'manip.gripper': 'Chwytak',
     'manip.pan': 'Obrót kamery',
     'manip.tilt': 'Pochylenie kamery',
-    'cam.posePan': 'obrót {value}',
-    'cam.poseTilt': 'pochylenie {value}',
+    'cam.posePan': 'obrót {value}°',
+    'cam.poseTilt': 'pochylenie {value}°',
 
     'log.title': 'Dziennik',
     'log.ready': 'panel gotowy',
@@ -478,6 +480,8 @@ const I18N = {
     'buzzer.state.tune': 'Wlazł kotek',
     'buzzer.state.happy': 'happy sound',
     'buzzer.state.sad': 'sad sound',
+    'buzzer.state.strain': 'arm straining',
+    'buzzer.state.battery': 'low battery',
     'log.tune': 'Wlazł kotek na płotek — hold the D-pad right to play it',
 
     'power.title': 'Power',
@@ -711,8 +715,8 @@ const I18N = {
     'manip.gripper': 'Gripper',
     'manip.pan': 'Camera pan',
     'manip.tilt': 'Camera tilt',
-    'cam.posePan': 'pan {value}',
-    'cam.poseTilt': 'tilt {value}',
+    'cam.posePan': 'pan {value}°',
+    'cam.poseTilt': 'tilt {value}°',
 
     'log.title': 'Log',
     'log.ready': 'panel ready',

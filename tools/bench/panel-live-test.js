@@ -125,6 +125,38 @@ async function main() {
     check(tm.health && tm.health.ok === true, 'the three power monitors answered');
     check(tm.env && typeof tm.env.present === 'boolean',
           `the air card has a verdict (present ${tm.env && tm.env.present})`);
+
+    // ------------------------------------------------- the picture's own warnings
+    // The pose reads in degrees, and the BAT plate exists only while the rover says
+    // the pack is low. Both are injected here because a healthy rover has no reason
+    // to show either one - the point is that the panel reacts to the verdict, not
+    // that the rover is persuaded to sag on cue.
+    const hud = await page.evaluate(() => {
+      if (state.ws) {
+        state.ws.onclose = null;
+        state.ws.close();
+        state.ws = null;
+      }
+      state.servos[4] = 0.75;
+      state.servos[5] = 0.25;
+      renderRover();
+      const pose = cameraPoseText();
+      applyPowerTelemetry({ battery: { low: true, critical: false, mv: 4620, warnMv: 4700 } });
+      const low = {
+        hidden: els.hudBat.hidden,
+        text: els.hudBatText.textContent,
+        fill: els.hudBat.style.getPropertyValue('--fill'),
+      };
+      applyPowerTelemetry({ battery: { low: false, critical: false, mv: 4920, warnMv: 4700 } });
+      return { pose, low, afterHidden: els.hudBat.hidden };
+    });
+    console.log(`  hud: pose ${hud.pose}, bat ${JSON.stringify(hud.low)}`);
+    check(hud.pose.includes('+45') && hud.pose.includes('-45'),
+          `the camera pose reads in degrees (${hud.pose})`);
+    check(hud.low.hidden === false && hud.low.text === 'BAT 4.62 V',
+          `a low pack puts BAT on the picture (${hud.low.text}, ${hud.low.fill})`);
+    check(hud.afterHidden === true, 'and a healthy pack takes it away again');
+
     check(errors.length === 0,
           `no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 

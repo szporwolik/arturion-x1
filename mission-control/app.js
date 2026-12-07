@@ -143,6 +143,8 @@ const els = {
   hudTime: el('hud-time'),
   hudCam: el('hud-cam'),
   hudLabel: el('hud-label'),
+  hudBat: el('hud-bat'),
+  hudBatText: el('hud-bat-text'),
   scope: el('cam-scope'), scopeImage: el('scope-image'), scopeFft: el('scope-fft'), scopeOsc: el('scope-osc'),
   cutHigh: el('cut-high'), cutLow: el('cut-low'),
   audioGainMode: el('audio-gain-mode'), audioFilter: el('audio-filter'),
@@ -402,8 +404,19 @@ const camAudioUrl = () => state.audioUrl || autoCamUrl('audio');
 // Short pan/tilt readout: it sits in the corner of the video and inside every
 // saved snapshot, so it has to stay one line.
 function cameraPoseText() {
-  return `${t('cam.posePan', { value: pct(state.servos[SERVO_PAN]) })}`
-    + ` · ${t('cam.poseTilt', { value: pct(state.servos[SERVO_TILT]) })}`;
+  return `${t('cam.posePan', { value: signedDeg(state.servos[SERVO_PAN]) })}`
+    + ` · ${t('cam.poseTilt', { value: signedDeg(state.servos[SERVO_TILT]) })}`;
+}
+
+// The camera axes are commanded as a normalised position, and the readout says what
+// that means in the unit an operator thinks in: -90..+90 degrees, with 0 in the
+// middle of the travel. It is the commanded range and not a measured mechanical
+// angle - nobody has put a protractor on this bracket - so the numbers are never
+// dressed up as a measurement, and the drawings use the same scale so the picture
+// and the label always agree.
+function signedDeg(value) {
+  const deg = Math.round((value - 0.5) * 180);
+  return deg > 0 ? `+${deg}` : `${deg}`;
 }
 
 /* ------------------------------------------------------------------- zoom */
@@ -2135,7 +2148,7 @@ function renderArmSide() {
   // The camera hangs on a mast behind the arm; its tilt is the one thing only
   // the side view can show.
   if (els.camSide) {
-    const tiltDeg = (state.servos[SERVO_TILT] - 0.5) * 100;
+    const tiltDeg = (state.servos[SERVO_TILT] - 0.5) * 180;
     els.camSide.setAttribute('transform', `rotate(${tiltDeg.toFixed(1)} 64 44)`);
   }
 }
@@ -2154,7 +2167,7 @@ function renderRover() {
 
   const pan = state.servos[SERVO_PAN];
   const tilt = state.servos[SERVO_TILT];
-  const panDeg = (pan - 0.5) * 120;                 // -60..60 deg, front is up
+  const panDeg = (pan - 0.5) * 180;                 // -90..90 deg, front is up
   els.cameraMarker.setAttribute('transform', `rotate(${panDeg.toFixed(1)} 160 218)`);
   if (els.hudCam) els.hudCam.textContent = cameraPoseText();
 
@@ -3014,6 +3027,35 @@ function decorateSnapshot(ctx, w, h, stamp) {
     left + camPlate.pad + lamp + lampGap,
     camY + camPlate.h / 2 + Math.round(s),
   );
+
+  // Low battery, one plate higher in the same corner - what a camera does, and the
+  // only warning somebody watching the picture is guaranteed to see. Drawn from the
+  // rover's own verdict, never from a number this canvas invented.
+  if (batteryView.low) {
+    const colour = batteryView.critical
+      ? 'rgba(255, 122, 106, 0.99)'
+      : 'rgba(245, 198, 128, 0.98)';
+    const batText = batteryText();
+    const cellW = Math.round(15 * s);
+    const cellH = Math.round(8 * s);
+    const cellGap = Math.round(6 * s);
+    const batW = cellW + cellGap + textWidth(batText);
+    const batY = camY - camPlate.h - Math.round(4 * s);
+    hudPlate(ctx, left, batY, batW + camPlate.pad * 2, camPlate.h, s);
+    // The cell: outline, nub, and a fill that says how much is left.
+    const cellX = left + camPlate.pad;
+    const cellY = batY + (camPlate.h - cellH) / 2;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = Math.max(1, Math.round(s));
+    ctx.strokeRect(cellX + 0.5, cellY + 0.5, cellW - 1, cellH - 1);
+    ctx.fillStyle = colour;
+    ctx.fillRect(cellX + cellW, cellY + cellH * 0.3, Math.max(1, Math.round(2 * s)),
+      Math.max(1, Math.round(cellH * 0.4)));
+    const inner = Math.max(0, Math.round((cellW - 3) * batteryLevel()));
+    if (inner > 0) ctx.fillRect(cellX + 1.5, cellY + 1.5, inner, cellH - 3);
+    ctx.fillStyle = colour;
+    ctx.fillText(batText, cellX + cellW + cellGap, batY + camPlate.h / 2 + Math.round(s));
+  }
   ctx.restore();
 }
 
@@ -4775,6 +4817,57 @@ const POWER_SECTIONS = [
   { key: 'arm', colour: '#5b9bd5', fill: 'rgba(91, 155, 213, 0.16)' },
   { key: 'navcam', colour: '#4fbf87', fill: 'rgba(79, 191, 135, 0.16)' },
 ];
+
+/* ------------------------------------------------------------------ battery
+ * The pack's verdict comes from the rover - it looks at the worst of its three
+ * rails - so the panel never guesses it from a single number. While it says the
+ * rail is low, the picture carries a BAT plate in its bottom-left corner, the way a
+ * camera shows its own battery: the operator flies this rover by looking at that
+ * picture, and a warning anywhere else is a warning in the wrong place.
+ */
+const BATTERY_EMPTY_MV = 4200;   // where the little bar is drawn empty
+
+const batteryView = {
+  low: false,
+  critical: false,
+  mv: null,
+  warnMv: 4700,
+};
+
+function applyBatteryTelemetry(power) {
+  const data = (power && power.battery) || null;
+  batteryView.low = !!(data && data.low);
+  batteryView.critical = !!(data && data.critical);
+  const mv = data ? Number(data.mv) : NaN;
+  batteryView.mv = Number.isFinite(mv) && mv > 0 ? mv : null;
+  const warn = data ? Number(data.warnMv) : NaN;
+  batteryView.warnMv = Number.isFinite(warn) && warn > 0 ? warn : 4700;
+  renderBattery();
+}
+
+// How much of the little bar is filled: the threshold is the top, 4.2 V the bottom,
+// so the bar is half full exactly when the pack is halfway into trouble.
+function batteryLevel() {
+  if (batteryView.mv === null) return 0;
+  const span = Math.max(1, batteryView.warnMv - BATTERY_EMPTY_MV);
+  return clamp((batteryView.mv - BATTERY_EMPTY_MV) / span, 0, 1);
+}
+
+// "BAT 4.62 V" - the word every camera uses and the number that says how bad it is.
+// Without a voltage to report it still says BAT, because the verdict is the point.
+function batteryText() {
+  if (batteryView.mv === null) return 'BAT';
+  return `BAT ${(batteryView.mv / 1000).toFixed(2)} V`;
+}
+
+function renderBattery() {
+  if (!els.hudBat) return;
+  els.hudBat.hidden = !batteryView.low;
+  if (!batteryView.low) return;
+  els.hudBat.dataset.critical = String(batteryView.critical);
+  els.hudBat.style.setProperty('--fill', `${Math.round(batteryLevel() * 100)}%`);
+  if (els.hudBatText) els.hudBatText.textContent = batteryText();
+}
 const POWER_RANGES = [15, 30, 60, 120];
 const POWER_HZ = 5;                  // the rover sends power every second frame
 const POWER_CAPACITY = 120 * POWER_HZ;
@@ -4871,6 +4964,7 @@ function powerStatusKey(section) {
 function applyPowerTelemetry(power) {
   const cells = powerCells();
   powerView.lastData = power || null;
+  applyBatteryTelemetry(power);
   if (!power) return;
 
   let present = 0;

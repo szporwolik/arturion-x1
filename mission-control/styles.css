@@ -1018,6 +1018,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hud-label,
 .hud-title,
 .hud-cam,
+.hud-bat,
 .hud-time {
   position: absolute;
   display: inline-flex;
@@ -1068,6 +1069,61 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   border-radius: 1px;
   background: rgba(232, 140, 80, 0.95);
   box-shadow: 0 0 6px rgba(232, 140, 80, 0.75);
+}
+/* Low battery, above the CAM plate: a camera's own convention, and the only place
+   a warning is seen by somebody who is looking at the picture and nothing else.
+   It exists only while the rover says the rail is low, so a healthy rover looks
+   exactly like a rover that never had a battery gauge. */
+.hud-bat {
+  left: 40px;
+  bottom: 31px;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: rgba(245, 198, 128, 0.98);
+  border-color: rgba(245, 178, 92, 0.62);
+}
+.hud-bat[hidden] { display: none; }
+.hud-bat b {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+/* The little cell: outline, nub, and a fill that follows --fill. */
+.hud-bat-icon {
+  position: relative;
+  width: 17px;
+  height: 9px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  opacity: 0.9;
+}
+.hud-bat-icon::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: -3px;
+  width: 2px;
+  height: 3px;
+  background: currentColor;
+  border-radius: 0 1px 1px 0;
+}
+.hud-bat-icon::before {
+  content: "";
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: 1px;
+  width: var(--fill, 40%);
+  background: currentColor;
+  border-radius: 1px;
+}
+.hud-bat[data-critical="true"] {
+  color: rgba(255, 122, 106, 0.99);
+  border-color: rgba(255, 122, 106, 0.7);
+  animation: hud-bat-pulse 1.4s ease-in-out infinite;
+}
+@keyframes hud-bat-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 .hud-time {
   right: 40px;
