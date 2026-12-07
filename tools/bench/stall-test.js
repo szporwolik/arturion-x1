@@ -148,10 +148,15 @@ async function main() {
 
   const safety = after.safety || {};
   const net = after.net || {};
+  // How long the panel heard nothing, whichever way it shows up: either the first
+  // frame after the marker was late (the block began before the next tick), or the
+  // gap between two frames swallowed it (a tick landed just before the block).
+  const deafFor = Math.max(firstFrameAfter, maxGap);
   log('');
   log(`blocked for        ${blockedFor} ms (asked ${BLOCK_MS})`);
-  log(`first frame after   ${firstFrameAfter} ms  <- how long the loop was deaf`);
-  log(`longest silence    ${maxGap} ms`);
+  log(`first frame after   ${firstFrameAfter} ms  <- a tick that landed before the block`);
+  log(`longest silence    ${maxGap} ms   <- between two frames after the marker`);
+  log(`deaf for           ${deafFor} ms  <- the larger of the two`);
   log(`safety.trips       ${tripsBefore} -> ${safety.trips}`);
   log(`safety.gapMs       ${safety.gapMs} ms   (the age of the last command when it braked)`);
   log(`safety.tripped     ${safety.tripped}`);
@@ -169,8 +174,8 @@ async function main() {
   check(safety.trips === tripsBefore + 1, 'the failsafe tripped exactly once');
   check(safety.gapMs >= 300 && safety.gapMs < 300 + 200,
         `it braked at the 300 ms window (${safety.gapMs} ms), not when the loop came back`);
-  check(firstFrameAfter >= BLOCK_MS - 500,
-        `the control loop really was deaf (${firstFrameAfter} ms before the next frame)`);
+  check(deafFor >= BLOCK_MS - 500,
+        `the control loop really was deaf (the panel heard nothing for ${deafFor} ms)`);
   check(after.bridge && after.bridge.rawLeft === 0 && after.bridge.rawRight === 0,
         'the drive is at zero duty afterwards');
 

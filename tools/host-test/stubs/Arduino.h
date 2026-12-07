@@ -24,11 +24,27 @@
 
 typedef uint8_t byte;
 
+// Only what a firmware header needs to compile: i2c_bus.h returns a String from
+// describe(). Nothing here builds strings, and ArduinoJson still sees no ARDUINO,
+// so its own String support stays off.
+class String {
+ public:
+  String() = default;
+  String(const char* text) : text_(text == nullptr ? "" : text) {}
+  const char* c_str() const { return text_.c_str(); }
+  size_t length() const { return text_.size(); }
+  bool isEmpty() const { return text_.empty(); }
+
+ private:
+  std::string text_;
+};
+
 // ---------------------------------------------------------------- test hooks
 
 struct PinWrite {
   int pin;
   int level;
+  bool held;   // was the failsafe holding the brake when this write happened?
 };
 
 struct PinLog {
@@ -81,11 +97,19 @@ typedef void* TaskHandle_t;
 typedef uint32_t TickType_t;
 
 #define pdMS_TO_TICKS(ms) (static_cast<TickType_t>(ms))
+#define portMAX_DELAY 0xFFFFFFFFUL
 
 // The test never runs the task; it calls one pass directly with made-up times.
 int xTaskCreatePinnedToCore(void (*fn)(void*), const char* name, uint32_t stack,
                             void* arg, int priority, TaskHandle_t* handle, int core);
 void vTaskDelay(TickType_t ticks);
+
+// A mutex, because the drive's output lock is one and it is the whole point of the
+// concurrency test. The host implementation wraps a std::mutex.
+typedef void* SemaphoreHandle_t;
+SemaphoreHandle_t xSemaphoreCreateMutex();
+bool xSemaphoreTake(SemaphoreHandle_t handle, TickType_t ticks);
+bool xSemaphoreGive(SemaphoreHandle_t handle);
 
 // --------------------------------------------------------------------- helpers
 

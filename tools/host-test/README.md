@@ -17,8 +17,10 @@
 
 | Test | Firmware under test |
 |---|---|
-| `safety_test.cpp` | `firmware/core/src/safety.cpp` + `drive.cpp`: the drive watchdog's decision, the short-brake levels, the brake being held every pass and released only by a command, `Drive::update()`/`setMode()`/`cut()` unable to restore a duty while it is held, a disarmed drive left alone, and the `millis()` wrap |
+| `safety_test.cpp` | `firmware/core/src/safety.cpp` + `drive.cpp`: the drive watchdog's decision, the short-brake levels, the brake being held every pass and released only by a command, `Drive::update()`/`setMode()`/`cut()` unable to restore a duty while it is held, a disarmed drive left alone, the output mutex under two threads (the drive loop preempted in the middle of a write must not restore a duty the failsafe has braked), and the `millis()` wrap |
 | `grab_test.cpp` | `firmware/navcam/src/grab_watch.h`: the camera's frame-grab watchdog rule, including the `millis() \| 1` arithmetic that used to point one millisecond into the future, both sides of the limit, and the `millis()` wrap |
+| `blank_test.cpp` | `firmware/core/src/blank_window.h`: the inrush window that used to be a stored deadline and came back to life 24.9 days later. Checks the window at its edges, the old rule printed next to the new answer, both sides of the wrap, a second window after an expired one, and a simulated month of polling |
+| `env_test.cpp` | `firmware/core/src/environment_sensor.cpp`: the AHT20 + BMP280 pair, with a scripted I²C bus so one chip can fail while the other answers. The BMP280 numbers are the datasheet's worked example (25.08 °C, 1006.53 hPa), and the freshness rule is checked chip by chip: a silent AHT20 costs the humidity and not the temperature, a silent BMP280 costs only the pressure, both silent means `null` everywhere, and a board without its AHT20 still reports a working module |
 
 ## Running
 

@@ -23,6 +23,11 @@ for (const arg of process.argv.slice(2)) {
 const HOST = args.host || 'arturion-x1.local';
 const PRESSURE_S = Number(args.pressure || 35);
 const RECOVER_S = Number(args.recover || 25);
+// How long B stops reading after each frame. A quarter of a second is not
+// pressure: the socket buffer swallows several frames and every one of them
+// completes, so the rover has nothing to report. Three seconds fills the buffer,
+// which is what a link that cannot drain actually looks like.
+const B_PAUSE_MS = Number(args['b-pause'] || 3000);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...p) => console.log(...p);
@@ -61,7 +66,7 @@ async function main() {
   // supposed to notice.
   b.on('message', () => {
     b._socket.pause();
-    setTimeout(() => { try { b._socket.resume(); } catch { /* closed */ } }, 250);
+    setTimeout(() => { try { b._socket.resume(); } catch { /* closed */ } }, B_PAUSE_MS);
   });
   await sleep(500);
 
@@ -70,7 +75,7 @@ async function main() {
   log(`rover answered, net ${JSON.stringify(first.net)}`);
 
   // B goes quiet for long stretches too, so the queue has to decide what to drop.
-  log(`B reads slowly for ${PRESSURE_S} s`);
+  log(`B reads slowly for ${PRESSURE_S} s (${B_PAUSE_MS} ms of silence after every frame)`);
   const pressureFrom = samples.length;
   await sleep(PRESSURE_S * 1000);
   const during = samples.slice(pressureFrom);

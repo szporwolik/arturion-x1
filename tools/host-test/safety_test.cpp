@@ -12,7 +12,11 @@
 // touched. What it cannot prove: that the task really runs while a socket blocks
 // - that is the on-board test in docs/review-2026-12-07.md.
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <mutex>
+#include <thread>
 
 #include "Arduino.h"
 #include "config.h"
@@ -21,30 +25,52 @@
 
 // ------------------------------------------------------------------- Arduino
 
-static unsigned long g_now = 0;
+static std::atomic<unsigned long> g_now{0};
+static std::mutex g_pinMutex;
 static PinLog g_pins;
 StubSerial Serial;
 
 PinLog& pinLog() { return g_pins; }
-void pinLogClear() { g_pins.clear(); }
-unsigned long millis() { return g_now; }
-void setMillis(unsigned long value) { g_now = value; }
-void delay(unsigned long ms) { g_now += ms; }
+void pinLogClear() {
+  std::lock_guard<std::mutex> lock(g_pinMutex);
+  g_pins.clear();
+}
+unsigned long millis() { return g_now.load(); }
+void setMillis(unsigned long value) { g_now.store(value); }
+void delay(unsigned long ms) {
+  g_now.store(g_now.load() + ms);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1));
+}
 
 void pinMode(uint8_t, uint8_t) {}
 
-void digitalWrite(uint8_t pin, uint8_t level) {
+// Widening the window a little: the race the concurrency test looks for happens
+// between a decision and a write, so a write that takes an instant is a race that
+// almost never shows. Ten microseconds is enough to let the other thread in.
+static void noteWrite(uint8_t pin, uint8_t level) {
+  const bool held = driveBrakeHeld();
+  std::lock_guard<std::mutex> lock(g_pinMutex);
   if (g_pins.count < static_cast<int>(sizeof(g_pins.writes) / sizeof(g_pins.writes[0]))) {
     g_pins.writes[g_pins.count].pin = pin;
     g_pins.writes[g_pins.count].level = level;
+    g_pins.writes[g_pins.count].held = held;
     g_pins.count += 1;
   }
+}
+
+void digitalWrite(uint8_t pin, uint8_t level) {
+  noteWrite(pin, level);
+  std::this_thread::sleep_for(std::chrono::microseconds(10));
 }
 
 int digitalRead(uint8_t) { return LOW; }
 bool ledcAttach(uint8_t, uint32_t, uint8_t) { return true; }
 bool ledcWrite(uint8_t pin, uint32_t duty) {
-  if (pin < 64) g_pins.pwmLedc[pin] = static_cast<int>(duty);
+  {
+    std::lock_guard<std::mutex> lock(g_pinMutex);
+    if (pin < 64) g_pins.pwmLedc[pin] = static_cast<int>(duty);
+  }
+  std::this_thread::sleep_for(std::chrono::microseconds(10));
   return true;
 }
 
@@ -53,6 +79,24 @@ int xTaskCreatePinnedToCore(void (*)(void*), const char*, uint32_t, void*, int,
   return 1;   // the task exists; the test drives tick() itself
 }
 void vTaskDelay(TickType_t) {}
+
+struct HostMutex {
+  std::mutex mutex;
+};
+
+SemaphoreHandle_t xSemaphoreCreateMutex() { return new HostMutex(); }
+
+bool xSemaphoreTake(SemaphoreHandle_t handle, TickType_t) {
+  if (handle == nullptr) return false;
+  static_cast<HostMutex*>(handle)->mutex.lock();
+  return true;
+}
+
+bool xSemaphoreGive(SemaphoreHandle_t handle) {
+  if (handle == nullptr) return false;
+  static_cast<HostMutex*>(handle)->mutex.unlock();
+  return true;
+}
 
 // ----------------------------------------------------------------------- test
 
@@ -186,6 +230,67 @@ int main() {
   drive.update();
   check(drive.leftRaw() > 0 && drive.rightRaw() > 0,
         "and the drive follows the command again");
+
+  // 10. The race the second review found (2026-12-07): checking the hold and writing
+  //     the pins is two operations, so a preemption between them let a brake be
+  //     overwritten by the duty it was meant to cancel - measured on the old code as
+  //     tripped=1, held=1, PWM 204/204. The fix puts both writers under one lock, so
+  //     every write made while the brake is held must be a brake write.
+  //     This runs the two paths on two threads, which is the only way to exercise it:
+  //     a single-threaded test only ever proves that the functions are called in order.
+  {
+    pinLogClear();
+    dog.feed(30000);
+    setMillis(30000);
+    drive.setTargets(0.8f, 0.8f);
+    drive.update();               // a little duty on the bridge to overwrite
+
+    std::atomic<bool> stop{false};
+    // The control loop, doing what it does every 20 ms.
+    std::thread loopThread([&]() {
+      uint32_t t = 30400;
+      while (!stop.load()) {
+        setMillis(++t);
+        drive.update();
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+      }
+    });
+    // The failsafe, with a feed that has gone stale (30000 + 400 ms), so every pass
+    // brakes.
+    std::thread failsafeThread([&]() {
+      while (!stop.load()) {
+        setMillis(30400);
+        dog.tick(30400);
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+      }
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    stop.store(true);
+    loopThread.join();
+    failsafeThread.join();
+
+    // Every write made while the hold was set has to be part of a brake: a direction
+    // input low, or a duty above zero, would be the old bug. The stub records each
+    // write with the hold as it was at that instant.
+    int violations = 0;
+    int heldWrites = 0;
+    for (int i = 0; i < g_pins.count; ++i) {
+      if (!g_pins.writes[i].held) continue;
+      heldWrites += 1;
+      const int pin = g_pins.writes[i].pin;
+      const int level = g_pins.writes[i].level;
+      if ((pin == PIN_AIN1 || pin == PIN_AIN2 || pin == PIN_BIN1 || pin == PIN_BIN2)
+          && level != HIGH) {
+        violations += 1;
+      }
+    }
+    check(dog.tripped() && driveBrakeHeld(), "the failsafe is holding the brake");
+    check(heldWrites > 0, "the held state was actually exercised");
+    check(violations == 0,
+          "no direction input was ever driven low while the brake was held");
+    check(drive.leftRaw() == 0 && drive.rightRaw() == 0,
+          "the loop thread could not leave a duty behind");
+  }
 
   std::printf("\n%s (%d failure%s)\n", g_failures == 0 ? "PASS" : "FAILED", g_failures,
               g_failures == 1 ? "" : "s");

@@ -56,9 +56,23 @@ $tests = @(
     sources = @(
       (Join-Path $here 'grab_test.cpp')
     )
+  },
+  @{
+    name = 'blank'
+    sources = @(
+      (Join-Path $here 'blank_test.cpp')
+    )
+  },
+  @{
+    name = 'env'
+    sources = @(
+      (Join-Path $here 'env_test.cpp'),
+      (Join-Path $core 'src\environment_sensor.cpp')
+    )
   }
 )
 
+$failed = $false
 foreach ($test in $tests) {
   # Everything goes into one batch file: inside a single cmd line `%INCLUDE%` would be
   # expanded before vcvars64.bat ever runs, which silently drops the MSVC paths.
@@ -80,5 +94,12 @@ foreach ($test in $tests) {
   if ($LASTEXITCODE -ne 0) { throw "compilation of $($test.name) failed" }
 
   & $exe
-  if ($LASTEXITCODE -ne 0) { throw "$($test.name) tests failed (exit $LASTEXITCODE)" }
+  if ($LASTEXITCODE -ne 0) {
+    # Keep going so one failure does not hide the state of the other programs, but
+    # do not let the last program's success be mistaken for all of them passing.
+    Write-Host "$($test.name) tests failed" -ForegroundColor Red
+    $failed = $true
+  }
 }
+
+if ($failed) { throw "at least one host test failed" }

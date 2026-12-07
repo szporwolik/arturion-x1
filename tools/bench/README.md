@@ -3,34 +3,38 @@
 Node.js and Python scripts that talk to the rover's WebSocket on port 81 (or to
 the camera's HTTP ports), hold the deadman the way the panel does, and record what
 the hardware reports. They are for the bench: on blocks, upside down, or on the
-dynamometer — never for driving. The four newest ones exist to prove a fix rather
-than to explore, and each says in its header what it is checking.
+dynamometer — never for driving. Most of them exist to prove a fix rather than to
+explore, and each says in its header what it is checking.
 
 ```powershell
 cd tools\bench
-npm install          # one dependency: ws
+npm install          # ws, and playwright-core for the panel harness
 node drive-test.js --minutes=20
 node duty-sweep.js --side=both --from=0.05 --to=1 --step=0.05 --hold=5
 node stall-test.js --via=http        # does the wheels' failsafe run while the loop is blocked?
 node servo-stop-test.js              # does STOP really stop the arm?
 node pca-recover-test.js             # does a held joint come back after the chip is rebuilt?
 node tx-pressure.js                  # does the rover notice a congested link?
+node audio-pump-test.js              # does the panel's sound stay bounded when the clock stops?
 python cam-stress.py --seconds 45    # streams, settings, stills and size changes at once
 python cam-settings.py               # does a photo change the picture?
 python cam-slow-viewer.py            # does one slow viewer block the camera for everybody?
+python cam-pending.py                # does a silent connection keep the picture from the next viewer?
 python panel-upload-test.py --host arturion-x1.local --password ... --bundle ../../firmware/core/data/index.html.gz
 ```
 
-## The four that check one thing each
+## The ten that check one thing each
 
 | Script | What it proves | How |
 |---|---|---|
-| `stall-test.js` | the 300 ms drive stop is not hostage to the network | sends a partial HTTP request, which holds `handleClient()` for its body wait; then asks the rover how late its own failsafe was (`safety.gapMs`) |
+| `stall-test.js` | the 300 ms drive stop is not hostage to the network | sends a partial HTTP request, which holds `handleClient()` for its body wait; then asks the rover how late its own failsafe was (`safety.gapMs`) and how long the panel heard nothing (`deaf for`, the larger of "first frame after the marker" and "longest gap between two frames") |
 | `servo-stop-test.js` | STOP cancels a servo ramp and `servo_us` obeys the latch | slows the ramp, stops the gripper mid-travel, watches the PCA readback for a second, then tries a raw pulse before and after `clear` |
-| `tx-pressure.js` | the telemetry governor sees a link that cannot drain | one client reads normally and carries the evidence, a second reads one frame per 250 ms; reports `net.slow`, `net.maxMs`, `net.skip`, `net.div` |
+| `tx-pressure.js` | the telemetry governor sees a link that cannot drain | one client reads normally and carries the evidence, a second reads one frame and then goes quiet for `--b-pause` ms (3 s by default: a quarter of a second is absorbed by the socket buffer and is not pressure); reports `net.slow`, `net.maxMs`, `net.skip`, `net.div` |
 | `cam-stress.py` | nothing in `/settings`, a still, a size change or a viewer hand-over can take the camera down | hammers all of them at once against a live stream and checks the uptime afterwards |
 | `cam-settings.py` | a still or a size change keeps the picture the operator chose | measures luma and chroma with PIL either side of the interruption, and uses an undisturbed pair as the noise floor |
 | `cam-slow-viewer.py` | one slow viewer must not block the sensor for everybody | a viewer that reads one kilobyte per 300 ms and one that stops reading entirely, while `/status`, `/settings` and `/capture` are timed |
+| `cam-pending.py` | a connection that opens the stream port and says nothing must not keep the picture from the next viewer | viewer A watches, B connects and stays silent, C asks for `/stream`; each reads in its own thread (a *stalled* current viewer is a different case, and reading only C hides exactly what is being measured); checks the takeover time, that A is told the stream ended, and that the camera did not restart |
+| `audio-pump-test.js` | the panel's planned sound has a ceiling | loads the real panel in headless Chromium with an `AudioContext` whose clock the test controls, streams an endless WAV at real time, then freezes the clock, suspends the context and stops the sound, checking the number of live sources and that nothing is created while the clock stands still |
 | `panel-upload-test.py` | a bad panel upload must not take the interface away | wrong password, a body that is not gzip, a body shorter than its `Content-Length`, then the real bundle; the panel is fetched after each |
 
 Results are in `docs/review-2026-12-07.md`; the software-only checks (the failsafe
@@ -44,6 +48,14 @@ stream counters as "not judged" instead of pretending they are wrong.
 `cam-settings.py` refuses to compare pictures in a dark room (luma below 8), because
 there the auto-exposure wanders further between two readings than any real setting
 would move it - run it with the lights on.
+
+`audio-pump-test.js` is the one harness that needs no rover and no camera: it serves
+the panel files from this folder and opens them in headless Chromium through
+`playwright-core` (`npm install` brings it in; the browser is looked for under
+`%LOCALAPPDATA%\ms-playwright`, or set `CHROMIUM` to a `chrome.exe`). It replaces
+`AudioContext` with a stub so the audio clock can be stopped on demand, which a real
+browser will not do; everything else - the pump, the scheduling, the stop path - is
+the code the rover serves.
 ## What the rover expects from any client
 
 - `{"type":"claim","name":"…"}` — the newest panel takes the sticks.
