@@ -1,0 +1,105 @@
+# Engineering notes
+
+How this project makes decisions, and the traps it has already fallen into. The
+README tells the story and the build; `docs/firmware-core.md`, `docs/arm-calibration.md`
+and `docs/bench-tests.md` hold the software detail and the measurements. This file is
+the part a person needs before changing something: which values are measured, which
+are still guesses, and what is not to be "tidied up" without knowing why it is there.
+
+## How decisions are made here
+
+- **Fun and learning come first.** ARTURION-X1 is a father-and-son project; the rover
+  exists so a child can drive it, break it and understand it. A wrong guess that is
+  found, explained and written down is a success, which is why this repository keeps
+  the mistakes as well as the fixes.
+- **Measured beats assumed.** Every number in these documents is either measured on
+  this machine (with the tool named next to it) or explicitly marked as a hypothesis.
+  A vendor's torque or runtime claim is not a measurement.
+- **Small, one-at-a-time changes.** One rule per change, proven by the smallest test
+  that can fail: a host test for logic, a bench script for hardware, the rover itself
+  for the feel of it.
+- **Safety is not a feature that can be postponed.** The drive has a deadman, a
+  300 ms window enforced outside the control loop, and an explicit physical power
+  switch. Software STOP is not a substitute for that switch.
+- **Nothing is changed quietly.** Pins, protocol, calibration and servo windows are
+  documented where they are used, and a change to them states its reason.
+
+## Mechanical
+
+- The chassis is 400 × 300 × 6 mm plywood, loaded through four wheels. Poplar keeps
+  the mass down; the species actually used is written in the material notes, not
+  assumed.
+- The deck layout is the one the panel drawings show: arm **forward** of centre, camera
+  **behind** the arm on a mast, sonar and bumpers on the nose, drive on the rear axle.
+  Re-check the centre of gravity once the arm carries a load.
+- Four wheels on fixed parallel axes, two driven (4×2). Skid steering needs lateral
+  slip even with unpowered wheels; a full second deck is not part of the baseline.
+- `mechanical/openscad/drive-assembly.scad` is parametric and carries the tyre
+  clearance (`tire_interference`). Print a small test piece before a whole assembly.
+- PETG for loaded mounts, PLA for prototypes, TPU for the tyre sleeves. M3 fasteners
+  everywhere, so parts come off again.
+
+## Electronics
+
+- The TB6612FNG needs **both** direction inputs per channel. This is the fault that
+  cost the most time: `AIN2` and `BIN1` were missing, one of them sitting on the same
+  pin the other wheel's PWM used, so a motor came alive only while the other wheel
+  moved. A direction input on a PWM pin is not a wiring detail, it is a fault that
+  hides.
+- Channel A drives the right wheel, channel B the left (see `config.h`). The drive
+  code keeps the rover's own left and right in the protocol and swaps only at the
+  bridge, so "left" means the same thing everywhere above the pins.
+- Three INA219 monitors are mandatory (drive 0x41, arm 0x44, camera 0x45). Without
+  them nothing knows what the motors draw, so arming is refused instead of pretending.
+  Everything else on the I²C bus is optional and absent modules simply hide their card.
+- Servo rail and motor rail are separate feeds from the same power bank, with motor
+  return currents going to distribution and never through the ESP32. Bulk capacitors
+  (470–1000 µF at VM, 1000–2200 µF at the servo rail) are part of the wiring, not an
+  optional extra.
+- A PCA9685 lies to you twice: a zero count means "never switch off", not "off", and
+  the chip can lose its register file on a brownout. Both are handled in `pca9685.cpp`
+  and both have been seen on this rover.
+
+## Firmware
+
+- `millis()` differences are unsigned and wrap after 49.7 days. A *stored* deadline
+  compared with a signed difference is correct only while the two are close: after
+  2³¹ ms (24.855 days) it reads as "still in the future" again. The inrush window
+  (`blank_window.h`) is state that clears itself for exactly that reason.
+- A failsafe checked inside a loop that is not running is not a failsafe. The 300 ms
+  drive window lives in its own FreeRTOS task, and the brake it applies is held by the
+  outputs themselves, under one mutex with the loop's writes.
+- Checking a flag and then writing pins is two operations. Whoever writes the bridge
+  owns it until the write is done.
+- Wi-Fi modem sleep is the default and it looks exactly like a weak link: 100–300 ms
+  per answer, TCP windows closing, a frame log full of gaps. Compare a ping against
+  the camera before blaming airtime.
+- One radio cannot serve two channels. An access point next to a router on another
+  channel halves both; this rover is a plain client for that reason and joins a phone
+  hotspot away from home.
+- Buzzer, drive and servo PWM each live on their own LEDC group/timer, so tuning one
+  cannot disturb another.
+
+## Camera
+
+- The OV3660 module is bolted to the mast upside down, so `vflip` on is the upright
+  picture. Mount it the other way up and the default in the firmware and the panel
+  must change together.
+- The sensor-window zoom was tried and disabled: `set_res_raw()` was accepted, the
+  stream ran for a few seconds and then `esp_camera_fb_get()` blocked for ever.
+  Zoom is a browser crop now, at the cost of resolution - which the panel states.
+- One viewer per stream. A newcomer takes the port when it asks for `/stream`, and a
+  socket that opens the port and says nothing is closed after 3 s, because an orphaned
+  connection from a phone that lost Wi-Fi would otherwise hold the picture for ever.
+- Everything the camera serves is read cross-origin by the panel, so every answer
+  carries CORS headers; `/capture` reopens the sensor at full resolution and is never
+  used for a live plot, which would freeze the video once a second.
+
+## Third-party ideas
+
+- The arm is inspired by [EEZYbotARM](https://www.instructables.com/EEZYbotARM/); its
+  licence and required hardware were checked before borrowing the geometry.
+- The camera enclosure started from a
+  [Printables model](https://www.printables.com/model/905838), as noted in
+  `mechanical/README.md`.
+- Everything else here is written for this project. MIT, see `LICENSE`.

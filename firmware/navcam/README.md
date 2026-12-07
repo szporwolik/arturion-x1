@@ -159,7 +159,7 @@ the level meter and the spectrum show the room, not the offset.
 
 ```sh
 cd firmware/navcam
-cp src/secrets.h.example src/secrets.h    # then edit: network name and password
+cp src/secrets.example.h src/secrets.h    # then edit: network name and password
 pio run                                   # build
 pio run -t upload                         # flash
 pio device monitor -b 115200              # prints the address it got from DHCP
@@ -308,6 +308,6 @@ another hundred lines of firmware.
   request line is checked before the port changes hands and a silent newcomer is
   closed after 3 s), and both ports drop a client that stops reading after two
   seconds so a closed tab cannot lock them.
-- Fixed address at home: a DHCP reservation in the router (`arturion-x1-cam01.local`), so the
+- Fixed address at home: a DHCP reservation in the router for the camera's MAC, so the
   IP does not move between boots. The panel still uses the name, so this is a
   fallback rather than something to configure.

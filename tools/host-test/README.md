@@ -10,8 +10,8 @@
 #
 # This is not a replacement for the on-board tests. It proves the rule and the
 # pins a rule writes; it cannot prove that a FreeRTOS task really keeps running
-# while lwIP blocks - that one is measured on the rover (see
-# `docs/review-2026-12-07.md`).
+# while lwIP blocks - that one is measured on the rover with
+# `tools/bench/stall-test.js`.
 
 ## What is tested
 

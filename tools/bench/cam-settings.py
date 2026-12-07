@@ -1,6 +1,6 @@
 """Does a photo quietly change the picture?
 
-Finding 4 in docs/review-2026-12-07.md: every driver rebuild re-applied a
+The bug this checks: every driver rebuild re-applied a
 hard-coded saturation for this sensor, and the exposure half of a preset (gain
 ceiling, AE level, AEC2) lived only in the sensor, so it was lost the moment the
 driver was rebuilt. A still rebuilds the camera twice, so pressing "snapshot"

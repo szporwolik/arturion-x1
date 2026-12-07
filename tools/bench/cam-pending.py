@@ -1,6 +1,6 @@
 """Does one silent connection keep the picture from everybody else?
 
-Finding 4 in docs/review-2026-12-07.md: while a viewer was streaming, a newcomer was
+The bug this checks: while a viewer was streaming, a newcomer was
 only put into a `pending` slot and nothing else happened with it until it sent
 something or hung up. There was no deadline on that slot, so a client that opened the
 port and stayed quiet held it for as long as it liked: viewer C could not take the

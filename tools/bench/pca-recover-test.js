@@ -1,6 +1,6 @@
 // Does a held joint come back after the servo driver is rebuilt?
 //
-// Finding 5 in docs/review-2026-12-07.md: Pca9685::recover() switches every output
+// The bug this checks: Pca9685::recover() switches every output
 // off, but WebController still remembered what it had applied, so the ramp skipped
 // the write - "the value has not changed" - and a joint the operator was holding
 // stayed dark for as long as they held it. The memory is invalidated by the chip's

@@ -1,6 +1,6 @@
 // Does the wheels' failsafe really run while the control loop is blocked?
 //
-// The claim under test (docs/review-2026-12-07.md, finding 1): the 300 ms command
+// The claim under test: the 300 ms command
 // window used to be checked inside the control loop, and a socket is able to hold
 // that loop for seconds - so a rover being driven could keep its duty far past
 // the window. The fix is a task outside the loop that brakes the bridge on its

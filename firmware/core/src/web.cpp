@@ -1578,7 +1578,7 @@ void WebController::grantControl(uint8_t client, const char* why) {
 
 // Tells every panel except the owner who holds the sticks. The name comes from
 // the panel itself, the address from the socket, so the notice can say
-// "Szymon-laptop (192.168.1.20)" instead of "somebody".
+// "Kitchen-laptop (192.168.1.20)" instead of "somebody".
 void WebController::tellOthersWhoHasControl(uint8_t newOwner) {
   JsonDocument doc;
   doc["type"] = "owner";

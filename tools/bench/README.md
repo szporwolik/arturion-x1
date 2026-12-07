@@ -39,9 +39,10 @@ python panel-upload-test.py --host arturion-x1.local --password ... --bundle ../
 | `panel-live-test.js` | the parts that only exist together still work together | opens the panel in Chromium the way the operator does: live picture, sound pumping with a bounded plan, the keyboard deadman commanding and releasing the wheels (`--no-drive` skips that), and one telemetry frame's `fw`, `net`, `health` and `env` |
 | `panel-upload-test.py` | a bad panel upload must not take the interface away | wrong password, a body that is not gzip, a body shorter than its `Content-Length`, then the real bundle; the panel is fetched after each |
 
-Results are in `docs/review-2026-12-07.md`; the software-only checks (the failsafe
-rule, the brake levels, the camera's grab watchdog arithmetic) live in
-`tools/host-test`.
+The numbers these scripts produced are recorded in `docs/bench-tests.md` and next to
+the rule they prove in `docs/firmware-core.md`; the software-only checks (the failsafe
+rule, the brake levels, the camera's grab watchdog arithmetic, the inrush window, the
+air sensor) live in `tools/host-test`.
 
 Two things to know before believing a result from these scripts. The camera serves
 **one stream viewer at a time**, and a browser panel is a viewer too: if a panel is

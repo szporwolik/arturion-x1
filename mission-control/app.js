@@ -523,7 +523,7 @@ let hostFellBack = false;    // already tried the address this page was loaded f
 let linkCheck = null;        // silent-socket watchdog
 
 // A rover on DHCP gets a new address whenever its lease changes (2026-12-03:
-// 192.168.1.50 saved, answering at arturion-x1.local; 2026-12-04: arturion-x1.local). The name it
+// an address saved months ago, answering at a different one today). The name it
 // advertises over mDNS survives that, so a saved IP that has never answered on
 // this page falls back to it instead of sitting on a dead address.
 const MDNS_NAME = 'arturion-x1.local';
@@ -561,7 +561,7 @@ const STATUS_PATH = '/api/status';
 // cross-origin request, and the rover answers without CORS headers, so the browser
 // blocks it and the settings card quietly stops working (seen in the console on
 // 2026-12-04: "Access to fetch at 'http://arturion-x1.local/api/config' from origin
-// 'http://arturion-x1.local' has been blocked by CORS policy").
+// 'http://192.168.1.50' has been blocked by CORS policy").
 function roverHttpBase() {
   return location.protocol === 'file:' ? `http://${state.host}` : '';
 }
@@ -809,8 +809,8 @@ function connect(host) {
     if (!suspended) {
       // The panel is served by a rover, so the address it was loaded from is a
       // rover by definition. A saved address that disagrees is almost always a
-      // stale lease (2026-12-03: 192.168.1.50 saved in the browser, the rover
-      // answering at arturion-x1.local) - try the page's own host once before settling
+      // stale lease (2026-12-03: an address saved in the browser, the rover
+      // answering at another) - try the page's own host once before settling
       // into the offline frame.
       const own = autoHost();
       if (!hostFellBack && own && own !== state.host) {

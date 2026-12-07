@@ -273,7 +273,7 @@ void wifiIdleRejoin(Stream& log, uint32_t lastInboundMs) {
   if (!g_status.connected) return;
   const uint32_t now = millis();
   // A link can be associated, carry beacons and move its RSSI while not carrying
-  // a single packet - 2026-12-03 the board printed a healthy ip=arturion-x1.local over
+  // a single packet - 2026-12-03 the board printed a healthy ip=192.168.1.50 over
   // the cable while ping, HTTP and OTA were all dead, and on 2026-12-04 the
   // router showed why: "Disassociated due to inactivity (4)", after which the
   // driver kept claiming the link. Silence has to be judged **without** asking

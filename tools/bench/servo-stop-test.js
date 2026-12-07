@@ -1,6 +1,6 @@
 // Does STOP really stop the arm, or does it only stop the wheels?
 //
-// The claim under test (docs/review-2026-12-07.md, finding 2): stopAll() latched
+// The claim under test: stopAll() latched
 // a fault and stopped the drive, but the servo targets and their ramps survived,
 // so rampServos() kept walking the joints towards the pose the operator had asked
 // for - for up to SERVO_HOLD_TIMEOUT_MS - and `servo_us` was not gated by the

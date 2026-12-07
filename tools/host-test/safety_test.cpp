@@ -8,9 +8,10 @@
 // made-up timestamps and looks at the pins the pass wrote.
 //
 // What it proves: the rule, the brake levels, that the brake is held on every
-// pass, that a fresh command takes it back, and that a disarmed drive is not
-// touched. What it cannot prove: that the task really runs while a socket blocks
-// - that is the on-board test in docs/review-2026-12-07.md.
+// pass, that a fresh command takes it back, that a disarmed drive is not
+// touched, and that the drive loop cannot restore a duty the failsafe braked.
+// What it cannot prove: that the task really runs while a socket blocks - that
+// is tools/bench/stall-test.js, on the rover.
 
 #include <atomic>
 #include <chrono>
@@ -231,7 +232,7 @@ int main() {
   check(drive.leftRaw() > 0 && drive.rightRaw() > 0,
         "and the drive follows the command again");
 
-  // 10. The race the second review found (2026-12-07): checking the hold and writing
+  // 10. The race found on 2026-12-07: checking the hold and writing
   //     the pins is two operations, so a preemption between them let a brake be
   //     overwritten by the duty it was meant to cancel - measured on the old code as
   //     tripped=1, held=1, PWM 204/204. The fix puts both writers under one lock, so

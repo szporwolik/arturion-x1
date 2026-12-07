@@ -90,7 +90,7 @@ assumed number, the comment beside that number says so.
 ## Related reading
 
 - The spool-wheel idea that came before the plywood discs, and the measurements
-  that decided it: the engineering notes, section 3.
+  that decided it: [docs/engineering-notes.md](../docs/engineering-notes.md).
 - What the drive actually draws and delivers on the bench:
   [docs/bench-tests.md](../docs/bench-tests.md).
 - The arm's measured workspace and the servo positions that came out of it:

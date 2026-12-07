@@ -1,6 +1,6 @@
 // Does the rover notice a congested link, or does it keep trying at full rate?
 //
-// The claim under test (docs/review-2026-12-07.md, finding 5): the governor was
+// The claim under test: the governor was
 // fed txSlow_ and txMaxMs_ measured from a clock that every successful write
 // refreshed, so a frame that took 120 ms to drain was recorded as taking zero and
 // the telemetry rate never stepped down. The other half was that replacing a

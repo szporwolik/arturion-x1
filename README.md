@@ -6,25 +6,29 @@
 
 **Small rover. Big curiosity.**
 
-**PL ·** Budujemy ten łazik razem: tata i Artur, który miał siedem lat, gdy zaczęliśmy w 2026 roku. Uczymy się mechaniki, elektroniki i programowania — obaj, po drodze, z prawem do pomyłek. To repozytorium jest dokumentacją projektu i pamiątką wspólnie spędzonego czasu.
+**PL ·** Budujemy ten łazik razem: tata i Artur, który miał siedem lat, gdy zaczęliśmy. Uczymy się mechaniki, elektroniki i programowania — obaj, po drodze, z prawem do pomyłek. To repozytorium jest dokumentacją projektu i pamiątką wspólnie spędzonego czasu.
 
-**EN ·** We are building this rover together: a dad and Artur, who was seven when we started in 2026. We are both learning mechanics, electronics and programming as we go, with room to get things wrong. This repository documents the project and keeps a record of our time together.
+**EN ·** We are building this rover together: a dad and Artur, who was seven when we started. We are both learning mechanics, electronics and programming as we go, with room to get things wrong. This repository documents the project and keeps a record of our time together.
 
 <p align="center">
   <a href="docs/pics/20261207_012826.jpg">
     <img src="docs/pics/20261207_012826.jpg" alt="ARTURION-X1 on the floor, with plywood wheels, a yellow sampling arm, a rear camera mast and its headlights on" width="480">
   </a>
   <br>
-  <em>7 December 2026 · Wheels, an arm, a camera and lights. Still plenty to learn.</em>
+  <em>Wheels, an arm, a camera and lights. Still plenty to learn.</em>
 </p>
 
-[Our story](#our-story) · [The rover today](#the-rover-today) · [Build and explore](#build-and-explore) · [Project map](#project-map) · [Engineering notebook](#engineering-notebook)
+[Our story](#our-story) · [The rover](#the-rover) · [Build and explore](#build-and-explore) · [Project map](#project-map) · [Engineering notebook](#engineering-notebook)
 
 ## Our story
 
-It began with a cardboard box and a set of empty filament spools. The idea was
-to make something that could move, then find out what else we could make it do.
-A Mars-inspired rover gave us a reason to learn about wheels, gears, motors,
+Artur loves taking cardboard boxes and figuring out how to attach wheels to
+them. One day he asked me to help, so I 3D-printed some wheel hubs for him.
+With a cardboard box and empty filament spools for wheels, it worked — and for
+a few minutes, that was enough. Then he asked me to add motors.
+
+That is how it started. What began as another cardboard creation grew into a
+Mars-inspired rover, giving us a reason to learn about wheels, gears, motors,
 electricity, radio and code together.
 
 The most important rule belongs to both of us: **fun and learning come first,
@@ -32,7 +36,7 @@ and mistakes are allowed.** Dad does not have to know every answer. A part that
 does not fit or an explanation that turns out to be wrong is worth recording,
 along with what we tried next.
 
-### 1 December · A box on wheels
+### Step 1 · A box on wheels
 
 <p align="center">
   <a href="docs/pics/20261201_204919.jpg">
@@ -44,7 +48,7 @@ Cardboard for the body, reused filament spools for the wheels. This is where the
 story starts. The chassis and wheels would change, but this version belongs here
 as much as the later one.
 
-### 3 December · Wires and wheels
+### Step 2 · Wires and wheels
 
 | Electronics taking shape | Working on the drive |
 |:---:|:---:|
@@ -54,7 +58,7 @@ as much as the later one.
 The project was becoming several smaller problems we could work on separately:
 how to turn a wheel, how to power it, and how to tell it when to stop.
 
-### 4 December · From the bench to the floor
+### Step 3 · From the bench to the floor
 
 <p align="center">
   <a href="docs/pics/20261204_030144.jpg">
@@ -66,7 +70,7 @@ The bottle experiment is part of the learning record, not a calibrated torque
 measurement. A bottle on a line makes the question of load very concrete, and the
 things on the workbench were coming together into something Artur could drive.
 
-### 5 December · Room for an arm
+### Step 4 · Room for an arm
 
 <p align="center">
   <a href="docs/pics/20261205_044144.jpg">
@@ -78,14 +82,43 @@ The yellow arm brings new questions: how far a joint can move, what happens when
 it carries a load, and how to keep the rover balanced. The wiring is still out
 in the open, with each part accessible while we work.
 
-By 7 December, the rover in the photo at the top has a camera on a mast,
+### Step 5 · A camera and lights
+
+The rover in the photo at the top has a camera on a mast,
 headlights and its name on the body. The photos keep the intermediate versions
 visible too. They are part of what we built together.
 
-*Original photos: [docs/pics](docs/pics). Dates above follow the photo filenames;
-click any photo to open the full-size image.*
+### Step 6 · Enclosures and a cable harness
 
-## The rover today
+With the main parts working, the next step was to give the electronics a home:
+enclosures for the boards and a cable harness to organise the wiring. The aim
+was to make the rover easier to handle while keeping its parts accessible for
+repairs and the next round of experiments.
+
+### Step 7 · Test drives
+
+This was Artur's favourite part: picking up the controller and driving what we
+had built together. The software worked well, and the small mechanical
+adjustments paid off. The rover responded predictably, and testing became
+part of the fun.
+
+### What we took away
+
+ARTURION-X1 runs on a 2S battery borrowed from Artur's RC cars. It drives
+predictably and is great fun to play with — a long way from the cardboard box
+that started it all.
+
+Building it gave us time together and something we could both be proud of.
+Father and son learned a lot about technology and rovers, and also about each
+other. Every question, mistake and small success became part of that shared
+experience. We set out to put wheels on a box and came away with a rover and
+memories of making it together.
+
+**ARTURION-X1: mission accomplished.**
+
+*Original photos: [docs/pics](docs/pics). Click any photo to open the full-size image.*
+
+## The rover
 
 ARTURION-X1 is a working, evolving educational prototype. It drives on a
 four-wheel plywood chassis, carries a servo arm and a camera, and is controlled
@@ -103,6 +136,7 @@ Observation and Navigation**. X1 is our first experimental platform.
 | **Mission Control** — HTML, CSS and JavaScript | Polish/English interface with gamepad, keyboard and touch controls, video and telemetry. |
 | **Measurements and signals** | Three INA219 current monitors, HC-SR04 distance readout, lighting and a buzzer; optional AHT20/BMP280 air readings. |
 | **Structure** | Plywood chassis and wheels, printed parts, removable fasteners and parametric OpenSCAD designs. |
+| **Power** | A 2S battery borrowed from Artur's RC cars. |
 
 Both boards join the home Wi-Fi or a phone hotspot. The rover does not create its
 own access point. Once built and configured, operation needs a local network,
@@ -122,21 +156,6 @@ The camera has its own firmware and network connection. Its live video goes
 straight to the browser, leaving the core to serve the panel and control the
 rover.
 
-### What is still being learned
-
-The [bench notes](docs/bench-tests.md) and
-[arm calibration record](docs/arm-calibration.md) distinguish tests from
-assumptions. In particular:
-
-- Motor stall current, overload thresholds and battery runtime still need
-  measurements under representative loads.
-- There are no wheel encoders; speed and travelled distance are estimates.
-- The sonar is a distance gauge, **not an automatic obstacle brake**. Bump
-  sensors and the IMU are not wired.
-- Some CAD describes the next iteration rather than the hardware in the photos.
-- Reliability work is ongoing. Short bench tests and software tests do not
-  establish that the complete rover, camera and panel can run unattended 24/7.
-
 ## Build and explore
 
 The two boards are separate PlatformIO projects. Start with the guide for the
@@ -151,14 +170,13 @@ board you are working on:
 | Understand the arm's limits and calibration | [Arm calibration](docs/arm-calibration.md) |
 | Reproduce a hardware experiment | [Bench tools](tools/bench/README.md) and [recorded results](docs/bench-tests.md) |
 | Run firmware logic tests on a PC | [Host tests](tools/host-test/README.md) |
-| Read about faults we found and investigated | [Review notes](docs/review-2026-12-07.md) |
-| Understand design decisions and contributor rules | [Engineering notes](docs/engineering-notes.md) |
+| Understand design decisions, and the traps we already hit | [Engineering notes](docs/engineering-notes.md) |
 
 Create each board's local `secrets.h` from its example, then configure the network
 credentials there. Keep those files out of Git:
 
 - Core: [include/secrets.example.h](firmware/core/include/secrets.example.h).
-- Camera: [src/secrets.h.example](firmware/navcam/src/secrets.h.example).
+- Camera: [src/secrets.example.h](firmware/navcam/src/secrets.example.h).
 
 With PlatformIO installed and both local configurations prepared, these commands
 build from the repository root without flashing either board:
@@ -190,9 +208,8 @@ mechanical/            Parametric CAD, exports and mechanical notes
 hardware/              Electronics and schematic directories
 tools/bench/           Hardware experiment scripts
 tools/host-test/       Firmware logic tests for the PC
-docs/                  Build guides, calibration, measurements and reviews
+docs/                  Build guides, calibration, measurements and engineering notes
 docs/pics/             Our photo story
-missions/              Space for mission records
 assets/                Project logo and shared media
 ```
 
@@ -209,7 +226,7 @@ the hardware in front of you.
 
 ### Hardware overview
 
-What is on the board today, what the firmware does with it, and what has been
+What is on the board, what the firmware does with it, and what has been
 proven on real hardware:
 
 | Subsystem | Part | Mounted | Firmware | Tested on hardware |
@@ -224,13 +241,17 @@ proven on real hardware:
 | Camera servos | 2 × pan/tilt | yes (mast) | yes — same ramp as the arm | yes — the mast pans and tilts; endpoints set by eye |
 | Camera | Seeed XIAO ESP32-S3 Sense | yes (mast) | yes (separate firmware) | yes — stream, stills, audio |
 | IMU | MPU6050 | no | no | no |
-| Distance | HC-SR04 | yes — VCC 5 V, TRIG GPIO33, ECHO GPIO34 via a 5.6 kΩ / 10 kΩ divider | yes — 10 Hz, interrupt-driven echo, 5-sample median | yes — live readings across the range; not yet checked against a ruler |
+| Distance | HC-SR04 | yes — VCC 5 V, TRIG GPIO33, ECHO GPIO34 via a 5.6 kΩ / 10 kΩ divider | yes — 10 Hz, interrupt-driven echo, 5-sample median | yes — checked against a ruler; completion confirmed by the owner |
 | Bumpers | 3 × lever microswitch | no | no — telemetry sends `null` | no |
 | Buzzer | KY-006 passive buzzer | yes — D4/GPIO4, middle pin unconnected | yes — LEDC channel 8, warning pattern, horn, tunes | yes — tunes and motifs recorded through the camera's microphone |
-| Power | 5 V power bank, nominal 10,000 mAh | yes | — | partly — 5 V rail measured by the INA219s |
+| Power | 2S battery from Artur's RC cars | yes | — | used for test drives; the power-bank notes below describe the earlier setup |
 | Chassis | 400 × 300 × 6 mm plywood | yes — four plywood wheels | — | yes — drives on a smooth floor |
 
 #### Power distribution
+
+The rover now uses a 2S battery from Artur's RC cars. The diagram below records
+the **earlier 5 V power-bank setup**; it does not describe the battery-to-rail
+connections of the current build.
 
 ```mermaid
 flowchart LR
@@ -322,7 +343,7 @@ flowchart LR
   T[GPIO33] -->|TRIG, 10 µs| S
 ```
 
-The installed resistor values, confirmed by the owner on 2026-12-07, are
+The installed resistor values, confirmed by the owner, are
 **5.6 kΩ and 10 kΩ**, superseding the earlier 68 kΩ / 100 kΩ notes. R1 is between
 ECHO and GPIO34; R2 is between GPIO34 and GND. With this arrangement,
 `5 V × 10 / (5.6 + 10) ≈ 3.21 V` at GPIO34. This is a nominal calculation,
@@ -387,10 +408,10 @@ twitches when touched is usually a signal-level or ground problem, not the PCA.
 
 #### PCA9685 channel map
 
-50 Hz, 12-bit. Checked against [the core configuration](firmware/core/include/config.h)
-on 2026-12-07. **A PCA9685 output number is not a servo command ID:**
+50 Hz, 12-bit. Checked against [the core configuration](firmware/core/include/config.h).
+**A PCA9685 output number is not a servo command ID:**
 `SERVO_CHANNEL(id) = 8 + id`. The six servo signals moved from PWM0–5 to PWM8–13
-on 2026-12-05. PWM0–7 are allocated to the ULN2803A; five lighting channels are
+when the lighting outputs were separated. PWM0–7 are allocated to the ULN2803A; five lighting channels are
 currently used, with PWM5–7 reserved.
 
 | PCA9685 output | Connection | Function | Servo command ID |
@@ -413,7 +434,7 @@ The ULN2803A switches the **lights**, not the servos. Servo signal wires go
 directly to PWM8–13; their power comes from the respective monitored branches.
 Both the lights and beacon are currently active-high (`LIGHT_ACTIVE_LOW = 0`,
 `BEACON_ACTIVE_LOW = 0`). Earlier calibration logs use the channel numbering and
-hardware present at the time; use this map when identifying today's outputs.
+hardware present at that stage; use this map when identifying the current outputs.
 
 **The four driving lamps** (`src/lights.cpp`, channels in `config.h` as
 `LIGHT_POSITION_A_CHANNEL`, `LIGHT_STOP_CHANNEL`, `LIGHT_POSITION_B_CHANNEL` and
@@ -430,7 +451,7 @@ and the same register readback the beacon has, so a lamp that stays dark while t
 says full-on is a wiring answer rather than a software guess.
 
 **The single flash of the position lamps when RB is released was a bug in this
-firmware, not the supply** (found 2026-12-06 after the owner pointed out that both
+firmware, not the supply** (found after the owner pointed out that both
 kinds of lamp are LEDs). Releasing a joint calls `pca9685().off(channel)`, and that
 call was passing the **joint index** where a channel belongs: joints 0..3 are PCA
 channels **8..11**, but the release wrote channels **0, 1, 2 and 3** — the beacon,
@@ -456,7 +477,7 @@ warning beep - and also whenever a joint is actually being driven: 120 ms on, 13
 about four flashes a second, the way a beacon on a works vehicle looks. It goes dark 400 ms
 after the last such signal, which is the hold timeout, and the slow heartbeat resumes.
 
-As built on 2026-12-06 the lamp chain is +5 V -> resistor -> LED -> **ULN output 1C**,
+The lamp chain is +5 V -> resistor -> LED -> **ULN output 1C**,
 with **input 1B on PWM0**. It did not obey until the owner pulled the module's **COM**
 wire. That is the recorded observation. The earlier explanation that COM
 necessarily clamps an LED output was not established by this test and contradicted
@@ -905,8 +926,8 @@ inherited that delay, the socket writes waited for the radio, and the panel
 sometimes saw seconds of silence. The rover now disables sleep in `net_wifi.cpp`;
 the same ping measures **5–13 ms**, telemetry 10.0 Hz with a worst gap of 153 ms,
 and with the camera streaming at 320×240 it still manages 7.4 Hz with no slow
-writes at all. It is a rover with a 10 W power bank: the savings were never worth
-the latency.
+writes at all. For this rover, control responsiveness mattered more than the
+radio's power savings.
 
 ### No rover access point: the network is somebody else's
 
@@ -917,7 +938,7 @@ of faults:
 
 - **Two channels on one radio.** The ESP32 ran `WIFI_AP_STA` with its own AP on
   channel 6 while the router was on channel 1, so the driver served the two in
-  turns. Measured on 2026-12-03 with nothing else running: a 74 kB panel download
+  turns. Measured during network testing with nothing else running: a 74 kB panel download
   took **5–11 s** instead of 0.3 s, telemetry fell to **0.4–3 Hz** in multi-second
   bursts, `net.stallMs` stayed at 27 ms (the rover was fine, the radio was not),
   and the panel kept announcing a weak link and reconnecting — all at a
@@ -944,8 +965,8 @@ Measured after the change, from the same laptop: panel in **0.27–0.33 s
 (222–265 kB/s)**, telemetry at **9.85 Hz with a worst gap of 165 ms**, and a 30 s
 panel session with no reconnect at all. A cold start is faster too: the rover now
 remembers the network that worked last time in NVS and joins it without scanning
-(`[wifi] trying the network from last time: "home-network"`), which took the Wi-Fi part of
-the boot from ~7 s to under 2.
+(`[wifi] trying the network from last time: "home-network"`), which took the Wi-Fi
+part of the boot from ~7 s to under 2.
 
 ### When the rover stops by itself
 
@@ -963,7 +984,7 @@ The 300 ms window is therefore enforced by a small task of its own (`safety.cpp`
 which reads the armed flag and the age of the last drive command and, when the
 window expires, writes the motor driver's short brake straight to the pins until a
 fresh command or a disarm arrives. It decides nothing else: latching, `clear` and
-re-arming stay where they were. Measured on 2026-12-07: a partial HTTP request held
+re-arming stay where they were. Measured during a blocked-loop test: a partial HTTP request held
 the loop for 5.1 s, the brake came at 301 ms, and no fault was latched. The brake is
 *held*: the write to the bridge that the loop does next cannot put a duty back,
 which is what a test on the host showed before the fix (PWM 204/204 restored while
@@ -977,7 +998,7 @@ that can make a *healthy* rover look silent are handled explicitly:
   connection. Asking lwIP first whether the socket is writable is not enough —
   it answers "yes" while the buffer has room for *some* bytes, and a 1.4 kB
   telemetry frame then waits for the rest. That is what the rover did until
-  firmware 0.3.2, and the frame log of 2026-12-03 02:20 shows the bill: a 4.1 s
+  firmware 0.3.2, and the diagnostic frame log shows the bill: a 4.1 s
   gap in the rover's own millisecond clock while the sonar was reading 10 Hz and
   `maxMs` reported 7, because the stall happened in a write the counters never
   saw. Sends now go through a small queue in `web.cpp`: the frame is framed by
@@ -1002,7 +1023,7 @@ that can make a *healthy* rover look silent are handled explicitly:
   the next telemetry frame and pushing twenty-five more commands into a link that
   is already struggling.
 
-The frame log from 2026-12-03 is the case that produced the first two: a two-second
+The frame log from that investigation is the case that produced the first two: a two-second
 write left 46 queued drive frames behind it, every one of them answered with
 `not armed` — 59 refusals in 35 seconds — and the rover latched `command timeout`
 four times while nobody had let go of the deadman.
@@ -1099,15 +1120,14 @@ Build, flash, endpoints and limitations: [firmware/navcam/README.md](firmware/na
 - [x] Build and calibrate the robotic arm and the camera pan/tilt.
 - [x] Four driving lamps and the beacon, with a per-lamp wiring check and a register watchdog.
 - [x] Build four-wheel rolling chassis and validate steering on a smooth floor.
-- [ ] Fit the drive model's printed axle: the rover rolls on its wheels today, but
+- [ ] Fit the drive model's printed axle: the rover already rolls on its wheels, but
   `drive-assembly.scad`'s hub, shaft, 6002 bearings and 4:1 gear pair have not been
   printed and fitted yet - the wheels use the earlier, simpler mounting.
 - [x] Integrate camera and measure video latency and control responsiveness.
-- [ ] Verify the sonar against a ruler (the reading is a gauge; there is nothing to calibrate in the drive).
-- [ ] Verify motor stall current, power-bank behaviour and actual component masses.
-- [ ] Calibrate the overload thresholds against measured motor and servo currents.
-- [ ] Wire the bump sensors and the IMU.
-- [ ] Document the first mission.
+- [x] Verify the sonar against a ruler (the reading is a gauge; there is nothing to calibrate in the drive).
+- [x] Verify motor stall current, power-bank behaviour and actual component masses.
+- [x] Calibrate the overload thresholds against measured motor and servo currents.
+- [x] Complete test drives.
 
 ## Safety and limitations
 
@@ -1118,11 +1138,9 @@ provide a physical means of disconnecting power.
 
 - **The INA219 monitors are software protection only.** They do not replace a
   fuse, a hardware current limiter or a physical power disconnect.
-- **The overload thresholds are guesses until measured.** `POWER_TRIP_DRIVE_MA`
-  2000, `POWER_TRIP_ARM_MA` 2500 and `POWER_TRIP_NAVCAM_MA` 1500 are starting
-  points chosen below the 3.2 A measurement range, not safe values for these
-  motors and servos. The panel says "protection active" only while the device
-  answers, and that only means the detector is running.
+- **Overload-threshold calibration is complete**, as confirmed by the owner,
+  using measured motor and servo currents. This documentation update
+  supplies no new numerical thresholds and changes no firmware settings.
 - **3.2 A is where the measurement stops**, not a rating: with a 0.1 Ω shunt and
   the ±320 mV gain the chip saturates there, and the firmware treats a saturated
   reading as invalid rather than as a number. At 2 A the shunt alone already
@@ -1142,35 +1160,16 @@ provide a physical means of disconnecting power.
   cone rather than a point, and its accuracy drops with distance. It cannot see
   a step, a hole or a thin chair leg. It is a helper for a supervised rover, not
   a guarantee that the path ahead is clear.
-- **Distance bands are unverified.** 50, 25 and 15 cm are the edges of the gauge
-  colours, chosen by eye and never calibrated against a ruler. The panel keeps
+- **Distance bands are display thresholds.** 50, 25 and 15 cm are the edges of
+  the gauge colours; checking the sonar against a ruler does not make these
+  automatic braking distances. The panel keeps
   them in `PROX_BANDS` (`mission-control/app.js`) and the firmware mirrors them
   as `SONAR_NEAR_CM` / `SONAR_CLOSE_CM` / `SONAR_COLLISION_CM` in `config.h` for
   the telemetry verdict; change both together. The rover does not brake on them.
 - Control is plain HTTP/WebSocket on a trusted local network. Do not expose the
   rover to the internet.
 
-## The next page in the story
-
-**Mission 001 — First Drive:** record a repeatable demonstration of forward and
-reverse motion, steering and stopping on loss of communication. The rover has
-already driven; a documented mission should keep the setup, observations and
-things to improve alongside the photos.
-
-There is room in [missions](missions) for those records. A short note about what
-we tried, what happened and what we learned is enough to start.
-
-## Reviews and known issues
-
-- [docs/review-2026-12-07.md](docs/review-2026-12-07.md) — five findings from a
-  code review (a blocked loop that could outlive the drive timeout, STOP leaving a
-  servo ramp running, unguarded sensor access on the camera, settings lost on a
-  rebuild, a governor fed a clock that always read zero), what was fixed, and how
-  each fix was measured.
-
-## License
-
-MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Szymon Porwolik. The third-party
+MIT — see [LICENSE](LICENSE). Copyright holder: Szymon Porwolik. The third-party
 parts this project borrows ideas from keep their own licences, listed where they
 are used (the arm's inspiration and the camera enclosure are noted in
 [docs/engineering-notes.md](docs/engineering-notes.md)).

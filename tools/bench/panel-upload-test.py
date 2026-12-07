@@ -1,6 +1,6 @@
 """Can a bad panel upload take the interface away?
 
-Finding 3 in docs/review-2026-12-07.md: POST /api/panel counted bytes *written*, so
+The bug this checks: POST /api/panel counted bytes *written*, so
 a short write shrank the file and the expectation together and the completeness
 check passed; and the running panel was deleted before the new one was renamed into
 place, so a failed rename left the rover with no interface at all.

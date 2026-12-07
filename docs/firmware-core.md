@@ -162,7 +162,7 @@ refused or accepted connect proves the IP path works; two probes that run out
 their 500 ms timeout in a row mean the association is a **zombie** — the driver
 reports `WL_CONNECTED`, RSSI keeps moving with the beacons, and nothing gets
 through — so the rover rejoins by itself instead of waiting to be power cycled
-(2026-12-03: exactly that, `[stat]` printing a healthy arturion-x1.local over the cable
+(2026-12-03: exactly that, `[stat]` printing a healthy address over the cable
 while ping, HTTP and OTA were all dead).
 
 The ESP32 cannot see 5 GHz networks. An SSID that only exists on the 5 GHz

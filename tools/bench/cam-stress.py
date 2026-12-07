@@ -1,6 +1,6 @@
 """Hammer the camera with everything the panel can do at once.
 
-Finding 3 in docs/review-2026-12-07.md: frames and driver rebuilds shared a mutex,
+The bug this checks: frames and driver rebuilds shared a mutex,
 but /settings and the end-of-stream quality restore touched the sensor outside it,
 so a rebuild could free the driver under those calls. This script is the
 "everything at once" case that would expose it: a live stream, a second viewer

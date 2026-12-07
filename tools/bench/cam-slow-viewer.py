@@ -1,6 +1,6 @@
 """Does one slow viewer block everybody else?
 
-Finding 4 in docs/review-2026-12-07.md: the stream held the sensor mutex for the
+The bug this checks: the stream held the sensor mutex for the
 whole socket write of a frame, so a viewer that read slowly (or stopped reading)
 kept /settings, /preview and /capture waiting for as long as the socket took -
 seconds per frame. The frame is copied out of the driver into a PSRAM buffer now,
