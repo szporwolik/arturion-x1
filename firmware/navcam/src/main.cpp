@@ -34,6 +34,7 @@
 #include "esp_camera.h"
 
 #include "config.h"
+#include "grab_watch.h"
 
 // Wi-Fi credentials live in src/secrets.h, which is git-ignored. Copy
 // secrets.h.example and fill it in. The camera is a client of the same network
@@ -425,12 +426,21 @@ static volatile uint32_t g_cameraRecoveries = 0;
 // window written into its registers and then left esp_camera_fb_get() waiting
 // inside the driver. So every grab is stamped here and a watchdog tears the
 // driver down when one has been in flight for too long.
-static volatile uint32_t g_grabSince = 0;    // millis() at grab start, 0 when idle
+//
+// The "in flight" mark is a flag of its own, not a bit smuggled into the timestamp.
+// It used to be `millis() | 1`, which for an even millisecond pointed one
+// millisecond into the future: a watchdog reading it in that same millisecond got an
+// age of about 4.29e9 ms and restarted a camera that was working perfectly well.
+static volatile uint32_t g_grabSince = 0;    // millis() at the start of the grab
+static volatile bool g_grabActive = false;   // a grab is inside the driver right now
 
 static camera_fb_t *camGrab() {
-  g_grabSince = millis() | 1;   // never 0, so "in flight" is unambiguous
+  // Timestamp first, flag second: a reader that sees the flag set knows the stamp
+  // already belongs to this grab.
+  g_grabSince = millis();
+  g_grabActive = true;
   camera_fb_t *fb = esp_camera_fb_get();
-  g_grabSince = 0;
+  g_grabActive = false;
   return fb;
 }
 
@@ -492,13 +502,19 @@ static void cameraWatchdogTask(void *) {
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(500));
     const uint32_t since = g_grabSince;
-    if (since == 0 || millis() - since < CAM_GRAB_TIMEOUT_MS || g_otaActive) continue;
+    const bool active = g_grabActive;
+    if (g_otaActive || !grabLooksStuck(active, since, millis(), CAM_GRAB_TIMEOUT_MS)) continue;
+    // Confirm it is the *same* grab still in flight before restarting: a grab that
+    // finished while this task was waking up, or a new one that has just started,
+    // must not cost the board a reboot.
+    delay(50);
+    if (!g_grabActive || g_grabSince != since) continue;
     // esp_camera_deinit() here would trip a FreeRTOS assert: a task is blocked
     // inside the driver, and removing a task from an event list in that state is
     // exactly what the kernel refuses to do (xTaskRemoveFromEventList). A reboot
     // is the only recovery that is known to bring the camera back.
-    Serial.println("camera: the frame grab is wedged - restarting the board");
-    g_grabSince = 0;
+    Serial.printf("camera: the frame grab has been in flight for %lu ms - restarting the board\n",
+                  static_cast<unsigned long>(millis() - since));
     g_zoomBroken = true;
     delay(100);
     ESP.restart();
@@ -652,6 +668,12 @@ static void handleStatus() {
 //   /settings?brightness=1&sharpness=2&effect=2
 static void handleSettings() {
   bool touched = false;
+  // What the state was, so a change that cannot be applied can be undone instead of
+  // being reported as if it had happened. The panel repeats nothing, so an answer
+  // that says "sure" for a setting the sensor never took is a lie the operator only
+  // notices as a picture that does not match the sliders.
+  const ViewSettings viewBefore = g_view;
+  const StreamSettings streamBefore = g_stream;
 
   if (pagesServer.hasArg("preset")) {
     applyViewPreset(pagesServer.arg("preset").c_str());
@@ -705,13 +727,16 @@ static void handleSettings() {
     }
   }
 
-  if (touched) applyView();
-  if (geometry) {
-    // The change is applied and answered at once; whether it really produced
-    // pictures is the watchdog's business. Waiting here for a frame that may
-    // never come would hold the panel's request open for half a minute, and the
-    // panel already reads /status once a second.
-    applyStreamGeometry();
+  bool applied = true;
+  if (touched) applied = applyView() && applied;
+  if (geometry) applied = applyStreamGeometry() && applied;
+  if (!applied) {
+    // Put the stored state back the way it was: an unapplied setting that stays in
+    // the struct is one the panel shows, believes and cannot repeat, because the
+    // next request that carries the same value finds "nothing changed".
+    g_view = viewBefore;
+    g_stream = streamBefore;
+    Serial.println("settings: not applied (camera busy) - kept the previous values");
   }
 
   String j = F("{\"preset\":\"");
@@ -736,6 +761,8 @@ static void handleSettings() {
   j += String(g_stream.zoom);
   j += F(",\"zoomOk\":");
   j += g_zoomOk ? F("true") : F("false");
+  j += F(",\"applied\":");
+  j += applied ? F("true") : F("false");
   j += F("}");
   sendText(pagesServer, 200, "application/json", j);
 }
@@ -887,6 +914,27 @@ static bool readStreamRequest(WiFiClient &client, String &path) {
   return path.length() > 0;
 }
 
+// One frame held in PSRAM, reused for every frame of a session. It is what lets
+// the sensor gate go before the socket write: a viewer that reads slowly used to
+// keep the camera for the whole send, and /settings and /capture queued behind it
+// for no reason that has anything to do with the camera.
+static uint8_t *g_frameCopy = nullptr;
+static size_t g_frameCopySize = 0;
+
+static bool ensureFrameCopy(size_t bytes) {
+  if (g_frameCopy != nullptr && g_frameCopySize >= bytes) return true;
+  uint8_t *bigger = static_cast<uint8_t *>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM));
+  if (bigger == nullptr) bigger = static_cast<uint8_t *>(malloc(bytes));
+  if (bigger == nullptr) {
+    Serial.printf("stream: no room for a %u byte frame copy\n", static_cast<unsigned>(bytes));
+    return false;
+  }
+  if (g_frameCopy != nullptr) free(g_frameCopy);
+  g_frameCopy = bigger;
+  g_frameCopySize = bytes;
+  return true;
+}
+
 // A response that never ends cannot go through WebServer::send(), which would
 // want a length first, so the status line and headers are written by hand.
 static void serveStream(WiFiClient &client, WiFiClient &newcomer) {
@@ -923,6 +971,7 @@ static void serveStream(WiFiClient &client, WiFiClient &newcomer) {
   const char *endReason = "client closed the socket";
   uint8_t streamQuality = CAM_JPEG_QUALITY;
   uint16_t calmFrames = 0;
+  uint32_t lastBodyMs = 0;   // the previous frame's write time, for the quality step
   // A connection that has not spoken yet. The panel probes more than one address
   // before it settles on one, and a probe is a socket that connects and is dropped
   // without a request: taking over on the bare connection would let a probe kill
@@ -982,19 +1031,6 @@ static void serveStream(WiFiClient &client, WiFiClient &newcomer) {
     }
     cameraNoteResult(true);
 
-    // One write for the boundary and the headers, one for the JPEG. The
-    // trailing CRLF belongs to the next boundary, so a frame costs two writes
-    // instead of three.
-    char header[128];
-    const int headerLen = snprintf(header, sizeof(header),
-                                   "%s--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
-                                   firstPart ? "" : "\r\n", static_cast<unsigned>(fb->len));
-    firstPart = false;
-    client.write(reinterpret_cast<const uint8_t *>(header), headerLen);
-
-    const uint32_t bodyStart = micros();
-    const size_t bodyWritten = client.write(fb->buf, fb->len);
-    const uint32_t bodyMs = (micros() - bodyStart) / 1000;
     // The driver reports the size it was asked for, which is not the size a
     // cropped window produces, so the numbers behind the frame come from the
     // JPEG itself.
@@ -1004,18 +1040,29 @@ static void serveStream(WiFiClient &client, WiFiClient &newcomer) {
       g_streamW = frameW;
       g_streamH = frameH;
     }
+
+    // Copy the frame out of the driver buffer before letting go of it. The socket
+    // write below takes as long as the viewer's link takes, and holding the sensor
+    // for that long made a slow viewer block /settings and /capture for seconds -
+    // the gate is for the camera, not for the network.
+    const bool copied = ensureFrameCopy(frameBytes);
+    if (copied) memcpy(g_frameCopy, fb->buf, frameBytes);
     esp_camera_fb_return(fb);
+
     // The quality step happens while the gate is still held: set_quality() goes into
     // the same driver state that a size change rebuilds, and touching it from this
-    // task without the gate is how a stream and a rebuild collide.
-    if (bodyMs > STREAM_CONGESTED_MS) {
+    // task without the gate is how a stream and a rebuild collide. It is decided
+    // from the previous frame's write time, because this frame has not been written
+    // yet - one frame of lag on a slow-moving adjustment, and the write is what the
+    // adjustment is about.
+    if (lastBodyMs > STREAM_CONGESTED_MS) {
       calmFrames = 0;
       if (streamQuality < STREAM_QUALITY_MAX) {
         streamQuality += 2;
         if (streamQuality > STREAM_QUALITY_MAX) streamQuality = STREAM_QUALITY_MAX;
         sensor_t *sensor = esp_camera_sensor_get();
         if (sensor != nullptr) sensor->set_quality(sensor, streamQuality);
-        Serial.printf("stream: %u ms per frame, quality -> %u\n", (unsigned)bodyMs,
+        Serial.printf("stream: %u ms per frame, quality -> %u\n", (unsigned)lastBodyMs,
                       (unsigned)streamQuality);
       }
     } else if (streamQuality > CAM_JPEG_QUALITY) {
@@ -1030,6 +1077,28 @@ static void serveStream(WiFiClient &client, WiFiClient &newcomer) {
       }
     }
     xSemaphoreGive(g_camGate);
+
+    if (!copied) {
+      // No buffer to hand the socket: dropping the frame is the honest answer, and
+      // the sensor is already back in other people's hands.
+      endReason = "no room to copy a frame";
+      break;
+    }
+
+    // One write for the boundary and the headers, one for the JPEG. The
+    // trailing CRLF belongs to the next boundary, so a frame costs two writes
+    // instead of three.
+    char header[128];
+    const int headerLen = snprintf(header, sizeof(header),
+                                   "%s--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
+                                   firstPart ? "" : "\r\n", static_cast<unsigned>(frameBytes));
+    firstPart = false;
+    client.write(reinterpret_cast<const uint8_t *>(header), headerLen);
+
+    const uint32_t bodyStart = micros();
+    const size_t bodyWritten = client.write(g_frameCopy, frameBytes);
+    const uint32_t bodyMs = (micros() - bodyStart) / 1000;
+    lastBodyMs = bodyMs;
     if (bodyWritten != frameBytes) {
       endReason = "client left mid-frame";
       break;
