@@ -939,6 +939,16 @@ drives, the parent wants to watch. Exactly one panel holds the sticks:
   they declare the same window. Measured on 2026-12-07: a partial HTTP request held
   the loop for 5.1 s and the brake came at 301–310 ms, with telemetry reporting
   `safety.trips`, `safety.gapMs` and `net.stall`/`net.stallMs` afterwards.
+- **The hold flag and the pin writes are one operation.** Checking the flag and then
+  writing four direction inputs and two PWMs leaves a gap in which the failsafe task
+  can run, set the hold and brake — and the loop then finishes its write with the old
+  duty. That was reproduced on the host by yielding at the first pin write
+  (`tripped=1`, `held=1`, PWM 204/204). `drive.cpp` now owns an output mutex:
+  `applyOutputs()` takes it, asks the hold, and either brakes or calls
+  `writeOutputsLocked()`, while `driveShortBrake()`/`driveReleaseBrake()` take the same
+  mutex. `tools/host-test/safety_test.cpp` runs the drive loop and the failsafe in two
+  threads and fails with the mutex removed, which is the only way to know that test
+  is not decorative.
 - Releasing the deadman brakes the rover where it is instead of letting it coast:
   the wheels must be stopped by the time the operator's thumb is off the button,
   which is what "I am not controlling it any more" has to mean for a machine that
@@ -1530,6 +1540,16 @@ reading pinned at full scale is counted as invalid instead of integrated, and
   peak that caused it. Alarms need an explicit `power`/`alarm` reset; clearing a
   DRIVE alarm also clears the drive fault it latched. A stale or missing reading
   never trips an alarm — the status pill already says the number is not live.
+- **The blanking window is a state, not a deadline** (`src/blank_window.h`). It
+  used to be `nowMs - blankUntilMs_ < 0` on a stamp that stayed in memory for the
+  life of the board, which is correct for 400 ms and wrong again 2³¹ ms later
+  (about 24.855 days), when the signed difference turns negative a second time and
+  overload detection switches itself off for a window that ended a month ago. That
+  is a fault nobody can see and no 24-hour test can find. `BlankWindow::running()`
+  answers false and forgets the deadline the first time it is asked after the
+  window, so no arithmetic over an old timestamp exists at all. Telemetry carries
+  `limit.blank` (this is an inrush window, not dead protection) and
+  `limit.active = protectionActive && !inrush`.
 - **DRIVE trip** puts the bridge in standby (`STBY` low) and latches the fault.
   ARM and NAVCAM trips latch and are reported, but no power switch exists yet.
 
@@ -1543,7 +1563,7 @@ Telemetry shape, per section, at 10 Hz:
     "peakMa": 1840, "mah": 12.4, "wh": 0.062, "ageMs": 18,
     "err": 0, "bad": 0, "ovf": 0,
     "limit": {"warnMa": 1600, "tripMa": 2000, "tripMs": 250,
-              "rangeMa": 3276, "active": true},
+              "rangeMa": 3276, "active": true, "blank": false},
     "alarm": {"active": false, "reason": "", "peakMa": 0, "ms": 0}
   },
   "arm": {"...": "same"},
@@ -1554,8 +1574,8 @@ Telemetry shape, per section, at 10 Hz:
 
 `ma`, `mv`, `mw` and `shunt` are `null` whenever the section is offline or
 stale, so the panel shows a dash instead of a remembered number. `active` on
-`limit` means the device answers and a threshold is set — nothing more than
-that.
+`limit` means the device answers, a threshold is set **and** no inrush window is
+running; `blank` says which of the two is missing.
 
 ## Motor test mode
 
@@ -1601,8 +1621,17 @@ for every optional sensor after it.
   found.
 - **Which value comes from which chip**: temperature and humidity from the AHT20
   when it is present (one die, one pair), temperature from the BMP280 only when
-  the AHT20 is missing, pressure always from the BMP280. A null field means "this
-  chip is not there", never zero.
+  the AHT20 is missing *or has gone quiet*, pressure always from the BMP280. A
+  null field means "no chip is giving me this, now", never zero.
+- **Each chip has its own freshness.** They are two chips on one board with
+  separate lives, so they keep separate readings and separate timestamps
+  (`ahtOkMs_`, `bmpOkMs_`) and `publishFresh()` decides what may be published. A
+  field is sent only while its own chip answered within `kStaleMs` (three poll
+  periods, 6 s); after that it is `NaN` in the driver and `null` in telemetry, and
+  the panel draws a dash and a gap. One shared "last good" stamp used to let a
+  working BMP280 make a silent AHT20 look current — the humidity then sat on the
+  card and in the chart for hours, reading like a new measurement. `ageMs` is the
+  age of the *youngest* section and is never used to claim a field is fresh.
 - **Altitude is not computed here.** It needs the operator's reference pressure,
   so telemetry carries `hPa` and the panel does the arithmetic.
 
@@ -1618,7 +1647,9 @@ Telemetry block:
 
 `present` is what the panel keys on. With no module it is `false` and the card
 does not exist; with half the module it is `true`, the missing quantity is `null`
-and the card's tag names the chips that did answer.
+and the card's tag names the chips that did answer. A chip that was found at boot
+and then stopped answering turns its own fields `null` after 6 s, one at a time —
+which is why the card can lose the humidity without losing the pressure.
 
 ## Distance sensor
 
