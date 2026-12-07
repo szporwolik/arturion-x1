@@ -23,9 +23,16 @@
 //                  four bright shapes with LB held, four drooping ones with RB held.
 //   HORN         - a steady 2 kHz at half duty, which wins over both patterns; when
 //                  it is released the pattern that stands resumes where it left off
+//   BATTERY      - two soft notes (660, 520 Hz) at quarter duty, played once each
+//                  time the rail stays under the low-battery threshold long enough.
+//                  A shape rather than a pitch, and the quietest thing here, because
+//                  it repeats for the rest of the mission and must not compete with
+//                  the alarms: it sits below the horn and the strain alarm and above
+//                  the music, so it is heard whatever else is going on.
 //
-// Priority is horn, then strain, then the tune, then the warning beep: the two
-// alarms outrank the music, and the music outranks the "engines live" reminder.
+// Priority is horn, then strain, then battery, then the tune, then the warning beep:
+// the two alarms outrank everything, a flat pack outranks a song, and the music
+// outranks the "engines live" reminder.
 //
 // 2 kHz is the loud one on this element: measured by ear on 2026-12-04 with both
 // tones at half duty, so the horn gets the pitch that carries and the beep the
@@ -36,7 +43,7 @@
 // its timer is not the one driving the motors.
 class Buzzer {
  public:
-  enum class State : uint8_t { Silent, WarningBeep, Strain, Tune, Happy, Sad, Horn };
+  enum class State : uint8_t { Silent, WarningBeep, Strain, Battery, Tune, Happy, Sad, Horn };
 
   // One melody step: a pitch and how long it lasts. 0 Hz is a rest.
   struct Note {
@@ -63,6 +70,9 @@ class Buzzer {
   // Not a request: the rover's own measurement of its arm. It has no timeout,
   // because the current that raised it is also what drops it.
   void requestStrain(bool on, uint32_t nowMs);
+  // One soft two-note chirp, played once and then forgotten. The low-battery watch
+  // decides how often; this only makes the sound.
+  void requestBattery();
 
   // Failsafe: everything off now, and nothing comes back until asked again.
   void silence(const char* reason);
@@ -91,6 +101,7 @@ class Buzzer {
   bool horn_ = false;
   bool tune_ = false;
   bool strain_ = false;
+  bool battery_ = false;
   // 0 = nothing, 1 = happy, 2 = sad; sayDir_ picks which of the four motifs.
   uint8_t say_ = 0;
   uint8_t sayDir_ = 0;
@@ -102,6 +113,7 @@ class Buzzer {
   uint32_t hornSeenMs_ = 0;
   uint32_t tuneSeenMs_ = 0;
   uint8_t strainStep_ = 0;
+  uint8_t batteryStep_ = 0;
   uint8_t tuneStep_ = 0;
   uint8_t sayStep_ = 0;
   uint16_t beeps_ = 0;

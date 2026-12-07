@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity ------------------------------------------------------------------
-#define FW_VERSION "0.4.77"
+#define FW_VERSION "0.4.78"
 #define HOSTNAME "arturion-x1"  // mDNS: http://arturion-x1.local/
 
 // Network -------------------------------------------------------------------
@@ -413,6 +413,25 @@
 #define ARM_STRAIN_MA 1000.0f
 #define ARM_STRAIN_CONFIRM_MS 300UL
 #define ARM_STRAIN_RELEASE_MA 700.0f
+
+// Low battery ---------------------------------------------------------------
+// The pack feeds the ESP32 through its own converter and the three rails through
+// the step-downs, so what these thresholds watch is the worst of the three INA219
+// readings: whichever rail is sagging first is the one telling the truth.
+//
+// 4.70 V is a guess with a reason, not a measured discharge curve: the bench runs
+// on 2026-12-04 measured the drive rail at 4.94 V idle and 4.86-4.90 V at full
+// duty, so 4.70 V is the first level that a healthy pack never reaches and a
+// struggling one does. Clearing at 4.80 V keeps a rail sitting on the line from
+// flickering, 2 s of confirmation keeps motor inrush out of it, and 4.50 V is the
+// point where the panel stops being polite about it.
+#define LOW_BATTERY_MV 4700
+#define LOW_BATTERY_CLEAR_MV 4800
+#define LOW_BATTERY_CRITICAL_MV 4500
+#define LOW_BATTERY_CONFIRM_MS 2000UL
+// One soft chirp every fifteen seconds while it stays low: often enough to notice,
+// rare enough to live with for the rest of a mission.
+#define LOW_BATTERY_CHIRP_MS 15000UL
 
 // Status LED ----------------------------------------------------------------
 // The blue LED most of these boards carry on D2: it says whether anybody is

@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 
+#include "battery_watch.h"
 #include "blank_window.h"
 #include "config.h"
 #include "ina219.h"
@@ -58,6 +59,14 @@ class PowerMonitor {
   bool blanked(Section section, uint32_t nowMs) const;
   bool driveTripLatched() const { return alarms_[0].active; }
 
+  // The battery verdict rides on the same readings: the worst of the sections that
+  // are actually answering. `evaluate()` feeds it, so nothing else has to poll.
+  bool batteryLow() const { return battery_.low(); }
+  // One soft beep per interval while it stays low; true once, then the buzzer
+  // plays it and forgets about it.
+  bool takeBatteryChirp(uint32_t nowMs) { return battery_.takeChirp(nowMs); }
+  const BatteryWatch& battery() const { return battery_; }
+
   // The three monitors are not optional: they are the only thing that knows how
   // much current the motors and servos are pulling, so a rover without them has
   // no overload protection at all. `missingMask()` says which ones are absent
@@ -89,6 +98,8 @@ class PowerMonitor {
   // `mutable` because asking "is it still running" is also the moment it forgets, and
   // telemetry asks from a const method.
   mutable BlankWindow blanks_[3];
+  // The battery verdict, fed from the same readings: the worst rail wins.
+  BatteryWatch battery_;
 };
 
 // The one instance, defined in main.cpp. WebController gets it by reference;

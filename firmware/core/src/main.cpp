@@ -195,6 +195,9 @@ void loop() {
   // The buzzer pattern is a timestamp and two durations: no delay, no matter
   // which state it is in.
   g_buzzer.requestStrain(armStraining(now), now);
+  // The pack's own verdict, asked once per loop pass and answered rarely: one soft
+  // two-note chirp every fifteen seconds while the rail stays low.
+  if (g_power.takeBatteryChirp(now)) g_buzzer.requestBattery();
   g_buzzer.loop(now);
   g_web.loop();
   // The yellow beacon blinks while any joint is being driven - the same

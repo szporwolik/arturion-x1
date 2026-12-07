@@ -89,6 +89,16 @@ const Motif& motifFor(bool happy, uint8_t dir) {
   return happy ? kHappy[dir & 3] : kSad[dir & 3];
 }
 
+// The low-battery chirp: two soft notes falling, 110 ms and 170 ms. Quiet and
+// short on purpose - this repeats every fifteen seconds for as long as the pack
+// lasts, so it has to be something the operator can live with, and it must be
+// recognisable without competing with the alarms above it.
+const Buzzer::Note kBattery[] = {
+    {660, 110}, {520, 170},
+};
+
+constexpr uint8_t kBatteryNotes = sizeof(kBattery) / sizeof(kBattery[0]);
+
 }  // namespace
 
 void Buzzer::begin() {
@@ -123,6 +133,7 @@ const char* Buzzer::stateName(State state) {
   switch (state) {
     case State::WarningBeep: return "warning";
     case State::Strain: return "strain";
+    case State::Battery: return "battery";
     case State::Tune: return "tune";
     case State::Happy: return "happy";
     case State::Sad: return "sad";
@@ -134,6 +145,7 @@ const char* Buzzer::stateName(State state) {
 Buzzer::State Buzzer::wantedState() const {
   if (horn_) return State::Horn;
   if (strain_) return State::Strain;
+  if (battery_) return State::Battery;
   if (say_ == 1) return State::Happy;
   if (say_ == 2) return State::Sad;
   if (tune_) return State::Tune;
@@ -153,9 +165,10 @@ bool Buzzer::applyTone(uint16_t hz) {
 void Buzzer::gate(bool on) {
   if (!attached_) return;
   // The reversing beep is deliberately quieter than the horn: same element, so
-  // the only lever is duty, and a quarter duty is roughly 6 dB down.
-  const uint32_t duty = state_ == State::WarningBeep ? kQuietDuty : kHalfDuty;
-  ledcWrite(PIN_BUZZER, on ? duty : 0);
+  // the only lever is duty, and a quarter duty is roughly 6 dB down. The battery
+  // chirp uses the same quiet duty for the same reason - it repeats all mission.
+  const bool quiet = state_ == State::WarningBeep || state_ == State::Battery;
+  ledcWrite(PIN_BUZZER, on ? (quiet ? kQuietDuty : kHalfDuty) : 0);
   toneOn_ = on;
 }
 
@@ -183,6 +196,14 @@ void Buzzer::setState(State next, uint32_t nowMs) {
       // not a resume somewhere in the middle.
       tuneStep_ = 0;
       if (kTune[0].hz != 0 && applyTone(kTune[0].hz)) gate(true);
+      break;
+    case State::Battery:
+      // Two soft notes, then the state falls back to whatever was standing.
+      batteryStep_ = 0;
+      if (applyTone(kBattery[0].hz)) {
+        gate(true);
+        beeps_ += 1;
+      }
       break;
     case State::Happy:
     case State::Sad: {
@@ -251,12 +272,19 @@ void Buzzer::requestStrain(bool on, uint32_t nowMs) {
   if (on) Serial.println("[buzzer] arm over an amp - strain alarm");
 }
 
+void Buzzer::requestBattery() {
+  if (battery_) return;   // already playing; a second ask must not restart it
+  battery_ = true;
+  Serial.println("[buzzer] low battery - soft chirp");
+}
+
 void Buzzer::silence(const char* reason) {
   const bool wasLoud = toneOn_ || warning_ || horn_ || tune_ || strain_ || say_ != 0;
   warning_ = false;
   horn_ = false;
   tune_ = false;
   strain_ = false;
+  battery_ = false;
   say_ = 0;
   state_ = State::Silent;
   gate(false);
@@ -299,6 +327,23 @@ void Buzzer::loop(uint32_t nowMs) {
       } else if (applyTone(motif.notes[sayStep_].hz)) {
         gate(true);
       }
+    }
+    return;
+  }
+
+  if (state_ == State::Battery) {
+    // Two notes and done: the chirp is a shape, not a pattern, so it ends by itself
+    // and the state falls back to whatever was standing underneath it. The battery
+    // watch asks again in fifteen seconds if the pack is still low.
+    if (nowMs - phaseMs_ >= kBattery[batteryStep_].ms) {
+      if (static_cast<uint8_t>(batteryStep_ + 1) >= kBatteryNotes) {
+        battery_ = false;
+        setState(wantedState(), nowMs);
+        return;
+      }
+      batteryStep_ = static_cast<uint8_t>(batteryStep_ + 1);
+      phaseMs_ = nowMs;
+      if (applyTone(kBattery[batteryStep_].hz)) gate(true);
     }
     return;
   }
@@ -365,6 +410,7 @@ void Buzzer::fillJson(JsonObject out, uint32_t nowMs) const {
   out["tune"] = tune_;
   out["say"] = say_ == 0 ? "" : motifFor(say_ == 1, sayDir_).name;
   out["strain"] = strain_;
+  out["battery"] = battery_;
   out["hz"] = toneHz_;
   out["beeps"] = beeps_;
   out["attached"] = attached_;

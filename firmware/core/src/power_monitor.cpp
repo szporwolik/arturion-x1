@@ -110,6 +110,19 @@ bool PowerMonitor::protectionActive(Section section, uint32_t nowMs) const {
 }
 
 void PowerMonitor::evaluate(uint32_t nowMs) {
+  // The battery question is asked of the worst rail that is actually reporting.
+  // One INA219 per circuit means three opinions about the same pack, and the
+  // lowest one is the one with the least headroom left.
+  bool anyValid = false;
+  float worstMv = 0.0f;
+  for (uint8_t i = 0; i < 3; i += 1) {
+    if (devices_[i].status(nowMs, POWER_STALE_MS) != Ina219::Status::Ok) continue;
+    const float mv = devices_[i].busVoltage() * 1000.0f;
+    if (!anyValid || mv < worstMv) worstMv = mv;
+    anyValid = true;
+  }
+  battery_.update(nowMs, worstMv, anyValid);
+
   for (uint8_t i = 0; i < 3; i += 1) {
     Alarm& alarm = alarms_[i];
     if (alarm.active) continue;  // latched until the operator resets it
@@ -235,6 +248,11 @@ void PowerMonitor::fillJson(JsonObject root, uint32_t nowMs) const {
     a["peakMa"] = alarm.peakMa;
     a["ms"] = alarm.ms;
   }
+
+  // One verdict for the whole pack, next to the three sections it is made of: the
+  // panel draws its BAT plate from this, and the buzzer chirps because of it.
+  JsonObject battery = root["battery"].to<JsonObject>();
+  battery_.fillJson(battery, nowMs);
 
   JsonObject bus = root["bus"].to<JsonObject>();
   bus["devices"] = static_cast<uint32_t>(i2cBus().transfers());

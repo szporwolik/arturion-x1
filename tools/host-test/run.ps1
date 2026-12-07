@@ -69,6 +69,12 @@ $tests = @(
       (Join-Path $here 'env_test.cpp'),
       (Join-Path $core 'src\environment_sensor.cpp')
     )
+  },
+  @{
+    name = 'battery'
+    sources = @(
+      (Join-Path $here 'battery_test.cpp')
+    )
   }
 )
 

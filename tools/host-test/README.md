@@ -21,6 +21,7 @@
 | `grab_test.cpp` | `firmware/navcam/src/grab_watch.h`: the camera's frame-grab watchdog rule, including the `millis() \| 1` arithmetic that used to point one millisecond into the future, both sides of the limit, and the `millis()` wrap |
 | `blank_test.cpp` | `firmware/core/src/blank_window.h`: the inrush window that used to be a stored deadline and came back to life 24.9 days later. Checks the window at its edges, the old rule printed next to the new answer, both sides of the wrap, a second window after an expired one, and a simulated month of polling |
 | `env_test.cpp` | `firmware/core/src/environment_sensor.cpp`: the AHT20 + BMP280 pair, with a scripted I²C bus so one chip can fail while the other answers. The BMP280 numbers are the datasheet's worked example (25.08 °C, 1006.53 hPa), and the freshness rule is checked chip by chip: a silent AHT20 costs the humidity and not the temperature, a silent BMP280 costs only the pressure, both silent means `null` everywhere, and a board without its AHT20 still reports a working module |
+| `battery_test.cpp` | `firmware/core/src/battery_watch.h`: the pack's verdict, with time simulated. A 600 ms sag is not a flat battery, two seconds under the threshold is, clearing needs the higher level for as long, a missing reading changes nothing, and the chirp comes once when it latches and then every fifteen seconds |
 
 ## Running
 
