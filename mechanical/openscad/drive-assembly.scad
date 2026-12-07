@@ -1,4 +1,4 @@
-// ARTURION-X1 DRIVE V4.9 -- mm -- OpenSCAD 2021+
+// ARTURION-X1 DRIVE V5.0 -- mm -- OpenSCAD 2021+
 // Select part; F6; Export STL. Individual parts oriented for printing.
 /* [Part] */
 part="assembly"; // [assembly,shaft,bearing_mount,bearing_cap,inner_spacer,retainer_spacer,gear_large,gear_motor,drive_spacer,motor_mount,motor_clamp,fit_test,wheel,bushing,bushing_test,front_assembly,front_single_assembly,front_single_shaft,front_single_mount,front_single_retainer,front_shaft,front_dual_assembly,front_dual_shaft,tire,tire_fit_test,wheel_tpu_assembly]
@@ -17,7 +17,7 @@ bushing_bore_clearance=0.45; // relative to nominal bearing ID
 bushing_od_clearance=0.10; // relative to nominal bearing OD
 /* [TPU tire - retrofit for original wheel] */
 tire_skin=1.5; // radial TPU thickness over existing lug tips
-tire_interference=0.4; // diametral interference on 121 mm rim
+tire_interference=1.15; // V5.0: 0.75 mm smaller bore diameter than V4.9; lug pockets unchanged
 tire_lug_clearance=0.3; // diametral clearance on 125 mm lug tips
 tire_lug_width_clearance=0.5;
 tire_lip=0.8; // radial retention of side lips
@@ -368,8 +368,7 @@ module front_single_assembly(){
  echo(front_single_shaft_length=front_single_shaft_len,front_single_bearings=1,front_single_axial_play=front_single_axial_play,front_single_mount_hole_z=housing_l/2,front_single_wheel_overhang=bearing_z+bearing_w/2-wheel_width/2);
 }
 
-if(part=="assembly")assembly(true);
-else if(part=="shaft")shaft();
+if(part=="shaft")shaft();
 else if(part=="bearing_mount")bearing_mount();
 else if(part=="bearing_cap")bearing_cap();
 else if(part=="inner_spacer")ring_spacer(bearing_gap);
