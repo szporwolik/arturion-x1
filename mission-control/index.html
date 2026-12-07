@@ -170,54 +170,77 @@
       </div>
     </section>
 
-    <section class="card cam" id="card-cam" aria-labelledby="h-cam" data-live="false">
+    <section class="card proximity" id="card-prox" aria-labelledby="h-prox">
       <header class="card-head">
-        <span class="live-dot" aria-hidden="true"></span>
-        <h2 id="h-cam" data-i18n="cam.title">Kamera</h2>
+        <h2 id="h-prox" data-i18n="prox.title">Odległość</h2>
+        <span class="tag" id="prox-status" data-i18n="prox.state.offline">—</span>
       </header>
 
-      <div class="sliders">
-        <label class="slider">
-          <span data-i18n="manip.pan">Obrót kamery</span>
-          <input type="range" id="servo-4" min="0" max="100" value="50">
-          <output id="servo-4-val">50</output>
-        </label>
-        <label class="slider">
-          <span data-i18n="manip.tilt">Pochylenie kamery</span>
-          <input type="range" id="servo-5" min="0" max="100" value="50">
-          <output id="servo-5-val">50</output>
-        </label>
+      <div class="prox-main">
+        <div class="prox-reading">
+          <output id="prox-cm">—</output><span class="prox-unit" data-i18n="prox.cm">cm</span>
+        </div>
+        <div class="prox-gauge" id="prox-gauge" data-zone="none" aria-hidden="true">
+          <span class="prox-band" data-band="stop"></span>
+          <span class="prox-band" data-band="close"></span>
+          <span class="prox-band" data-band="near"></span>
+          <span class="prox-band" data-band="clear"></span>
+          <span class="prox-mark" id="prox-mark" hidden></span>
+        </div>
+        <p class="prox-verdict" id="prox-verdict">—</p>
       </div>
+
+      <figure class="scope prox-scope"
+              title="Odległość od przeszkody w ostatniej minucie. Kreski pokazują umowne pasma 50, 25 i 15 cm."
+              data-i18n-title="prox.plotHelp">
+        <canvas id="scope-sonar" role="img" aria-label="Odległość" data-i18n-aria="prox.plotAria"></canvas>
+        <figcaption id="cap-sonar">—</figcaption>
+      </figure>
+
+      <p class="prox-note" data-i18n="prox.note">Pomiar jest tylko odczytem — łazik nie hamuje i nie blokuje jazdy na podstawie tego czujnika.</p>
     </section>
 
-    <section class="card manip" id="card-manip" aria-labelledby="h-manip" data-live="false">
+    <section class="card env" id="card-env" aria-labelledby="h-env" hidden>
       <header class="card-head">
-        <span class="live-dot" aria-hidden="true"></span>
-        <h2 id="h-manip" data-i18n="manip.title">Manipulator</h2>
+        <h2 id="h-env" data-i18n="env.title">Powietrze</h2>
+        <span class="tag" id="env-status">—</span>
       </header>
 
-      <div class="sliders">
-        <label class="slider">
-          <span data-i18n="manip.base">Baza</span>
-          <input type="range" id="servo-0" min="0" max="100" value="50">
-          <output id="servo-0-val">50</output>
-        </label>
-        <label class="slider">
-          <span data-i18n="manip.shoulder">Bark</span>
-          <input type="range" id="servo-1" min="0" max="100" value="50">
-          <output id="servo-1-val">50</output>
-        </label>
-        <label class="slider">
-          <span data-i18n="manip.elbow">Łokieć</span>
-          <input type="range" id="servo-2" min="0" max="100" value="50">
-          <output id="servo-2-val">50</output>
-        </label>
-        <label class="slider">
-          <span data-i18n="manip.gripper">Chwytak</span>
-          <input type="range" id="servo-3" min="0" max="100" value="50">
-          <output id="servo-3-val">50</output>
-        </label>
+      <div class="env-grid">
+        <div class="env-cell">
+          <span class="env-label" data-i18n="env.temp">Temperatura</span>
+          <span class="env-value"><output id="env-temp">—</output><span class="env-unit">°C</span></span>
+        </div>
+        <div class="env-cell">
+          <span class="env-label" data-i18n="env.hum">Wilgotność</span>
+          <span class="env-value"><output id="env-hum">—</output><span class="env-unit">%</span></span>
+        </div>
+        <div class="env-cell">
+          <span class="env-label" data-i18n="env.press">Ciśnienie</span>
+          <span class="env-value"><output id="env-press">—</output><span class="env-unit">hPa</span></span>
+        </div>
+        <div class="env-cell">
+          <span class="env-label" data-i18n="env.alt">Wysokość</span>
+          <span class="env-value"><output id="env-alt">—</output><span class="env-unit">m</span></span>
+        </div>
       </div>
+
+      <figure class="scope env-scope"
+              title="Temperatura (pomarańczowa) i wilgotność (niebieska) z ostatniej minuty, każda w swojej skali."
+              data-i18n-title="env.plotHelp">
+        <canvas id="scope-env" role="img" aria-label="Temperatura i wilgotność" data-i18n-aria="env.plotAria"></canvas>
+        <figcaption id="cap-env">—</figcaption>
+      </figure>
+
+      <div class="env-ref">
+        <label for="env-p0" data-i18n="env.refLabel">Ciśnienie odniesienia</label>
+        <span class="env-ref-input">
+          <input id="env-p0" type="number" inputmode="decimal" step="0.1" min="900" max="1080" value="1013.25">
+          <span class="env-unit">hPa</span>
+        </span>
+        <button class="chip" id="env-p0-std" type="button" data-i18n="env.refStd">Standard 1013,25</button>
+      </div>
+      <p class="env-note" data-i18n="env.refNote">Wysokość liczy się z różnicy ciśnienia względem odniesienia: 1013,25 hPa to poziom morza w atmosferze wzorcowej, a lokalną wartość podaje najbliższa stacja meteo.</p>
     </section>
 
     <section class="card logcard" aria-labelledby="h-log">
@@ -478,78 +501,6 @@
     </div>
     </section>
 
-    <section class="card proximity" id="card-prox" aria-labelledby="h-prox">
-      <header class="card-head">
-        <h2 id="h-prox" data-i18n="prox.title">Odległość</h2>
-        <span class="tag" id="prox-status" data-i18n="prox.state.offline">—</span>
-      </header>
-
-      <div class="prox-main">
-        <div class="prox-reading">
-          <output id="prox-cm">—</output><span class="prox-unit" data-i18n="prox.cm">cm</span>
-        </div>
-        <div class="prox-gauge" id="prox-gauge" data-zone="none" aria-hidden="true">
-          <span class="prox-band" data-band="stop"></span>
-          <span class="prox-band" data-band="close"></span>
-          <span class="prox-band" data-band="near"></span>
-          <span class="prox-band" data-band="clear"></span>
-          <span class="prox-mark" id="prox-mark" hidden></span>
-        </div>
-        <p class="prox-verdict" id="prox-verdict">—</p>
-      </div>
-
-      <figure class="scope prox-scope"
-              title="Odległość od przeszkody w ostatniej minucie. Kreski pokazują umowne pasma 50, 25 i 15 cm."
-              data-i18n-title="prox.plotHelp">
-        <canvas id="scope-sonar" role="img" aria-label="Odległość" data-i18n-aria="prox.plotAria"></canvas>
-        <figcaption id="cap-sonar">—</figcaption>
-      </figure>
-
-      <p class="prox-note" data-i18n="prox.note">Pomiar jest tylko odczytem — łazik nie hamuje i nie blokuje jazdy na podstawie tego czujnika.</p>
-    </section>
-
-    <section class="card env" id="card-env" aria-labelledby="h-env" hidden>
-      <header class="card-head">
-        <h2 id="h-env" data-i18n="env.title">Powietrze</h2>
-        <span class="tag" id="env-status">—</span>
-      </header>
-
-      <div class="env-grid">
-        <div class="env-cell">
-          <span class="env-label" data-i18n="env.temp">Temperatura</span>
-          <span class="env-value"><output id="env-temp">—</output><span class="env-unit">°C</span></span>
-        </div>
-        <div class="env-cell">
-          <span class="env-label" data-i18n="env.hum">Wilgotność</span>
-          <span class="env-value"><output id="env-hum">—</output><span class="env-unit">%</span></span>
-        </div>
-        <div class="env-cell">
-          <span class="env-label" data-i18n="env.press">Ciśnienie</span>
-          <span class="env-value"><output id="env-press">—</output><span class="env-unit">hPa</span></span>
-        </div>
-        <div class="env-cell">
-          <span class="env-label" data-i18n="env.alt">Wysokość</span>
-          <span class="env-value"><output id="env-alt">—</output><span class="env-unit">m</span></span>
-        </div>
-      </div>
-
-      <figure class="scope env-scope"
-              title="Temperatura (pomarańczowa) i wilgotność (niebieska) z ostatniej minuty, każda w swojej skali."
-              data-i18n-title="env.plotHelp">
-        <canvas id="scope-env" role="img" aria-label="Temperatura i wilgotność" data-i18n-aria="env.plotAria"></canvas>
-        <figcaption id="cap-env">—</figcaption>
-      </figure>
-
-      <div class="env-ref">
-        <label for="env-p0" data-i18n="env.refLabel">Ciśnienie odniesienia</label>
-        <span class="env-ref-input">
-          <input id="env-p0" type="number" inputmode="decimal" step="0.1" min="900" max="1080" value="1013.25">
-          <span class="env-unit">hPa</span>
-        </span>
-        <button class="chip" id="env-p0-std" type="button" data-i18n="env.refStd">Standard 1013,25</button>
-      </div>
-      <p class="env-note" data-i18n="env.refNote">Wysokość liczy się z różnicy ciśnienia względem odniesienia: 1013,25 hPa to poziom morza w atmosferze wzorcowej, a lokalną wartość podaje najbliższa stacja meteo.</p>
-    </section>
   </div>
 
   <!-- RIGHT: rover top view + telemetry ----------------------------------- -->
@@ -660,14 +611,19 @@
               <rect id="arm-side-jaw" x="0" y="2" width="9" height="4" rx="1.5"/>
             </g>
           </svg>
-          <figcaption data-i18n="rover.armSide">ramię i kamera z boku</figcaption>
+          <figcaption data-i18n="rover.sideShort">z boku</figcaption>
         </figure>
       </div>
     </section>
 
-    <section class="card power" id="card-power" aria-labelledby="h-power">
+    <section class="card power" id="card-power" data-mode="compact" aria-labelledby="h-power">
       <header class="card-head">
         <h2 id="h-power" data-i18n="power.title">Zasilanie</h2>
+        <div class="chips chips-mini" id="power-mode" role="group" data-i18n-aria="power.mode"
+             aria-label="Ile pokazać">
+          <button class="chip on" type="button" data-power-mode="compact" data-i18n="power.modeCompact">Kompakt</button>
+          <button class="chip" type="button" data-power-mode="detail" data-i18n="power.modeDetail">Szczegóły</button>
+        </div>
         <span class="tag" id="power-bus" title="Co odpowiada na magistrali I²C. Trzy INA219 to trzy mierzone obwody." data-i18n-title="power.busHelp">—</span>
       </header>
 
@@ -818,6 +774,15 @@
     </section>
   </div>
 </main>
+
+<footer class="credit">
+  <span data-i18n="credit.by">By Artur and Szymon</span>
+  <span class="credit-sep" aria-hidden="true">·</span>
+  <a class="credit-link" href="https://github.com/szporwolik/arturion-x1" target="_blank" rel="noopener noreferrer">
+    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+    <span data-i18n="credit.source">see source code</span>
+  </a>
+</footer>
 
 <dialog id="settings-dialog">
   <div class="settings">

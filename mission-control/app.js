@@ -115,6 +115,7 @@ const els = {
   clear: el('btn-clear'),
   // Power monitoring: three measured circuits and their own controls.
   powerGrid: el('power-grid'), powerBus: el('power-bus'), powerRange: el('power-range'),
+  powerMode: el('power-mode'), cardPower: el('card-power'),
   powerPause: el('power-pause'), powerAlarm: el('power-alarm'),
   powerAlarmText: el('power-alarm-text'), powerAlarmReset: el('power-alarm-reset'),
   // Proximity: the HC-SR04 and its card. A measurement, never a brake.
@@ -2042,8 +2043,8 @@ function renderStatus() {
   if (els.statusEngines.textContent !== enginesText) els.statusEngines.textContent = enginesText;
   els.statusEngines.dataset.live = enginesLive ? 'true' : 'false';
   els.cardDrive.dataset.live = driveLive ? 'true' : 'false';
-  els.cardCam.dataset.live = driveLive ? 'true' : 'false';
-  els.cardManip.dataset.live = armLive ? 'true' : 'false';
+  if (els.cardCam) els.cardCam.dataset.live = driveLive ? 'true' : 'false';
+  if (els.cardManip) els.cardManip.dataset.live = armLive ? 'true' : 'false';
   els.cardRover.dataset.live = armLive ? 'arm' : (driveLive ? 'drive' : 'none');
 }
 
@@ -5188,6 +5189,20 @@ function setPowerRange(seconds) {
   schedulePowerDraw();
 }
 
+function setPowerMode(mode, save) {
+  const value = mode === 'detail' ? 'detail' : 'compact';
+  if (els.cardPower) els.cardPower.dataset.mode = value;
+  if (els.powerMode) {
+    for (const chip of els.powerMode.querySelectorAll('[data-power-mode]')) {
+      chip.classList.toggle('on', chip.dataset.powerMode === value);
+    }
+  }
+  if (save) store.set('power.mode', value);
+  // The card just changed height, so the canvases have a new box to fill. The
+  // ResizeObserver on the grid does it too, but not in the same frame.
+  schedulePowerDraw();
+}
+
 function setPowerPaused(paused) {
   powerView.paused = paused;
   powerView.frozenAt = paused ? Date.now() / 1000 : 0;
@@ -5200,6 +5215,13 @@ function setPowerPaused(paused) {
 
 function setupPower() {
   const cells = powerCells();
+  setPowerMode(store.get('power.mode'), false);
+  if (els.powerMode) {
+    els.powerMode.addEventListener('click', (event) => {
+      const chip = event.target.closest('[data-power-mode]');
+      if (chip) setPowerMode(chip.dataset.powerMode, true);
+    });
+  }
   if (els.powerRange) {
     els.powerRange.addEventListener('click', (event) => {
       const chip = event.target.closest('[data-range]');
@@ -6795,6 +6817,7 @@ function setupActions() {
   });
 
   els.servos.forEach((slider, id) => {
+    if (!slider) return;
     slider.addEventListener('input', () => {
       if (Number.isFinite(id)) setServo(id, Number(slider.value) / 100, { fromSlider: true });
       // Show what the rover accepted, not what the thumb asked for: while a

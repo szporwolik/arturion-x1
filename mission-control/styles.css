@@ -517,6 +517,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   border-color: #8d4a2a;
   font-weight: 700;
 }
+/* A chip row that lives inside a card header: the same control, small enough
+ * not to compete with the title it sits next to. */
+.chips-mini { display: inline-flex; gap: 4px; }
+.chips-mini .chip {
+  padding: 2px 6px;
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border-radius: 7px;
+}
 
 /* Layout ------------------------------------------------------------------- */
 
@@ -532,9 +542,39 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .col { display: grid; gap: 16px; align-content: start; }
 
+/* Credit line under everything: the two builders and a way back to the source.
+   Kept quiet so it never competes with the instruments above it. */
+.credit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 0 16px 18px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #5d7086;
+}
+.credit-sep { color: #33445a; }
+.credit-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  padding-bottom: 1px;
+}
+.credit-link:hover { color: var(--accent); border-bottom-color: currentColor; }
+.credit-link svg { width: 13px; height: 13px; fill: currentColor; flex: none; }
+
 /* The left column stretches to the height of the tallest column so the log card
-   can grow into the space the drive, camera and manipulator cards leave over,
-   instead of ending in a hole above the footer. */
+   can grow into the space the cards above it leave over, instead of ending in a
+   hole above the credit line. */
 .col-left {
   display: flex;
   flex-direction: column;
@@ -546,9 +586,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .card.logcard .log { flex: 1 1 auto; min-height: 0; max-height: none; align-content: start; }
 
 /* Keep drive controls readable in the narrow left column. */
-.card.drive .stick,
-.card.cam .sliders,
-.card.manip .sliders { max-width: none; }
+.card.drive .stick { max-width: none; }
 
 .card {
   background: linear-gradient(180deg, rgba(17, 26, 37, 0.92), rgba(10, 15, 22, 0.95));
@@ -1355,25 +1393,36 @@ input[type="text"]:focus, select:focus {
 }
 
 /* Rover views -------------------------------------------------------------- */
-.views { display: grid; gap: 10px; }
-.view { margin: 0; display: grid; gap: 4px; }
+/* Both drawings side by side and small: they are a glanceable status panel, not
+ * a poster, and the right column has a power card and telemetry underneath that
+ * matter more on a 1080p screen. Bottom-aligned so the two captions line up. */
+.views {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+.view { margin: 0; display: grid; gap: 3px; min-width: 0; }
 .view figcaption {
   font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: #6b7f95;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rover-view {
   display: block;
   width: 100%;
-  max-height: 262px;
+  max-height: 168px;
   margin: 0 auto;
 }
 .arm-view {
   display: block;
   width: 100%;
-  max-height: 154px;
+  max-height: 112px;
 }
 .arm-ground { stroke: #243244; stroke-width: 1.5; stroke-dasharray: 6 4; }
 .arm-body { fill: #101b26; stroke: #2b3d54; stroke-width: 1.5; }
@@ -1785,6 +1834,18 @@ dialog::backdrop { background: rgba(3, 6, 10, 0.72); backdrop-filter: blur(3px);
 
 .power-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .power-limit { font-size: 9.5px; color: var(--dim); margin-right: auto; }
+
+/* Two sizes for the same card: compact is the number and the trend, which is
+ * what fits a 1080p screen next to everything else; detail adds the facts and
+ * the reset controls. Hiding rows resizes the canvases, and the ResizeObserver
+ * on the grid redraws them, so no chart is left squashed into the old box. */
+.card.power[data-mode="compact"] .power-facts,
+.card.power[data-mode="compact"] .power-foot,
+.card.power[data-mode="compact"] .power-scope figcaption { display: none; }
+.card.power[data-mode="compact"] .power-grid { gap: 6px; margin-bottom: 8px; }
+.card.power[data-mode="compact"] .power-cell { gap: 4px; padding: 7px 9px 6px; }
+.card.power[data-mode="compact"] .power-reading output { font-size: 17px; }
+.card.power[data-mode="compact"] .power-scope canvas { height: 38px; }
 .linkish {
   background: none;
   border: 0;
