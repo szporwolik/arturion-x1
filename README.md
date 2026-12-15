@@ -58,6 +58,11 @@ as much as the later one.
 The project was becoming several smaller problems we could work on separately:
 how to turn a wheel, how to power it, and how to tell it when to stop.
 
+| Rear drive — current CAD render | Front wheel — current CAD render |
+|:---:|:---:|
+| <a href="docs/renders/drive-rear-wheel.png"><img src="docs/renders/drive-rear-wheel.png" alt="CAD render of the rear driven wheel with the 72-tooth gear, 18-tooth pinion, N20 motor and TPU-shod wheel" width="400" loading="lazy"></a> | <a href="docs/renders/drive-front-wheel.png"><img src="docs/renders/drive-front-wheel.png" alt="CAD render of the front undriven wheel with its single 6002 bearing mount" width="400" loading="lazy"></a> |
+| 72T/18T gear pair, N20 motor, bearing housing and TPU-shod wheel in its mounted orientation. | Undriven front axle with a single 6002 bearing mount, washer and M3 screw. |
+
 ### Step 3 · From the bench to the floor
 
 <p align="center">
@@ -97,6 +102,19 @@ With the main parts working, the next step was to give the electronics a home:
 enclosures for the boards and a cable harness to organise the wiring. The aim
 was to make the rover easier to handle while keeping its parts accessible for
 repairs and the next round of experiments.
+
+<p align="center">
+  <a href="docs/renders/enclosure-main.png">
+    <img src="docs/renders/enclosure-main.png" alt="CAD render of the main controller enclosure with the ESP32, power carrier and second-floor battery board visible through the open front" width="560" loading="lazy">
+  </a>
+  <br>
+  <em>Main controller enclosure (CAD render) — frame, ESP32, power carrier and second-floor battery board, shown open.</em>
+</p>
+
+| Front panel — sonar and headlights | Rear panel — tail lights and plate |
+|:---:|:---:|
+| <a href="docs/renders/panel-front-sonar-led.png"><img src="docs/renders/panel-front-sonar-led.png" alt="CAD render of the front panel with two HC-SR04 sonar transducers and five headlight LEDs" width="400" loading="lazy"></a> | <a href="docs/renders/panel-rear-led.png"><img src="docs/renders/panel-rear-led.png" alt="CAD render of the rear panel with four red tail LEDs and the ARTURION-X1 registration plate" width="400" loading="lazy"></a> |
+| HC-SR04 sonar window, two straight and two angled headlights, and a downward LED. | Four red tail LEDs and the ARTURION-X1 PL registration plate. |
 
 ### Step 7 · Test drives
 
@@ -159,6 +177,20 @@ The camera has its own firmware and network connection. Its live video goes
 straight to the browser, leaving the core to serve the panel and control the
 rover.
 
+### Deck accessories
+
+The parametric accessory models also give the rover its general cargo basket
+and a three-slot Nerf dart holder. Both renders are in their mounted orientation
+on the plywood deck:
+
+| Cargo basket | Nerf dart holder |
+|:---:|:---:|
+| <a href="docs/renders/cargo-basket.png"><img src="docs/renders/cargo-basket.png" alt="CAD render of the teal-and-gold cargo basket with the engraved motto Small rover. Big curiosity." width="400" loading="lazy"></a> | <a href="docs/renders/nerf-dart-holder.png"><img src="docs/renders/nerf-dart-holder.png" alt="CAD render of the three-slot Nerf dart holder with front vents and mounting ears" width="400" loading="lazy"></a> |
+| General cargo basket with the engraved motto. | Three open-bottom guide sockets for Nerf darts, ready for the arm to pick up. |
+
+All 4K renders, their OpenSCAD wrappers and the render script live in
+[docs/renders](docs/renders).
+
 ## Build and explore
 
 The two boards are separate PlatformIO projects. Start with the guide for the
@@ -169,7 +201,7 @@ board you are working on:
 | Build or flash the main controller, understand commands and telemetry | [Core firmware guide](docs/firmware-core.md) |
 | Build or flash the camera, inspect video and audio endpoints | [Navcam guide](firmware/navcam/README.md) |
 | Change the browser panel | [mission-control](mission-control) and the [web asset pipeline](docs/firmware-core.md#web-asset-pipeline) |
-| Print or adapt a mechanical part | [Mechanical models and measurements](mechanical/README.md) |
+| Print or adapt a mechanical part | [Mechanical models and measurements](mechanical/README.md) · [CAD renders](docs/renders) |
 | Understand the arm's limits and calibration | [Arm calibration](docs/arm-calibration.md) |
 | Reproduce a hardware experiment | [Bench tools](tools/bench/README.md) and [recorded results](docs/bench-tests.md) |
 | Run firmware logic tests on a PC | [Host tests](tools/host-test/README.md) |
@@ -214,6 +246,7 @@ tools/bench/           Hardware experiment scripts
 tools/host-test/       Firmware logic tests for the PC
 docs/                  Build guides, calibration, measurements and engineering notes
 docs/pics/             Our photo story
+docs/renders/          4K CAD renders and their render sources
 assets/                Project logo and shared media
 THIRD-PARTY.md         Third-party designs and their licences
 ```
