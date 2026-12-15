@@ -253,7 +253,7 @@ hardware/              Electronics and schematic directories
 tools/bench/           Hardware experiment scripts
 tools/host-test/       Firmware logic tests for the PC
 docs/                  Build guides, calibration, measurements and engineering notes
-docs/pics/             Our photo story
+docs/pics/             Our photo story and the Mission Control screenshot
 docs/renders/          4K CAD renders and their render sources
 assets/                Project logo and shared media
 THIRD-PARTY.md         Third-party designs and their licences
@@ -661,6 +661,14 @@ The `mission-control/` panel is served directly by the core ESP32: it joins the
 at 10 Hz. The browser links an optional MJPEG camera by address, so a missing
 camera never blocks driving or telemetry, and it drives from a gamepad,
 keyboard or touch pad with a 300 ms command watchdog on the rover.
+
+<p align="center">
+  <a href="docs/pics/mission-control.png">
+    <img src="docs/pics/mission-control.png" alt="Mission Control in English: function, distance, air and log cards on the left, the signal plot and the image-and-sound card in the middle, the rover drawings, power card and telemetry on the right" width="680" loading="lazy">
+  </a>
+  <br>
+  <em>Mission Control in English, the whole rover on one page. The network name and the two LAN addresses are placeholders.</em>
+</p>
 
 The panel speaks Polish and English (switch in the top bar). The drive is armed
 only while a deadman input is held — LB on the gamepad or Shift on the keyboard —
