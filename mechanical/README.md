@@ -87,6 +87,18 @@ assumed number, the comment beside that number says so.
   source and never edited.
 - `3mf/` - slicer projects when a part needs specific settings.
 
+## Provenance and licences
+
+All four files are our own work under MIT, with one exception: the `camera_hook`
+module in `openscad/navcam-01-assembly.scad` is a fork derived from the hinge STL
+of the *XIAO Sense Case (Seeed Studio ESP32S3 Sense) with Bracket* by Greg Thomas
+([Printables model 905838](https://www.printables.com/model/905838-xiao-sense-case-seeed-studio-esp32s3-sense-with-br),
+CC BY-NC 4.0) and stays under the same attribution and non-commercial terms.
+The arm is not modelled here: it is the **EEZYbotARM MK1** by theGHIZmo
+([Instructables](https://www.instructables.com/EEZYbotARM/),
+[Thingiverse](https://www.thingiverse.com/thing:1015238)), printed 1:1 as
+published and licensed CC BY-NC-SA 4.0. Full terms: [THIRD-PARTY.md](../THIRD-PARTY.md).
+
 ## Related reading
 
 - The spool-wheel idea that came before the plywood discs, and the measurements

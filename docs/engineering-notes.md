@@ -113,9 +113,23 @@ are still guesses, and what is not to be "tidied up" without knowing why it is t
 
 ## Third-party ideas
 
-- The arm is inspired by [EEZYbotARM](https://www.instructables.com/EEZYbotARM/); its
-  licence and required hardware were checked before borrowing the geometry.
-- The camera enclosure started from a
-  [Printables model](https://www.printables.com/model/905838), as noted in
-  `mechanical/README.md`.
-- Everything else here is written for this project. MIT, see `LICENSE`.
+- **The arm is EEZYbotARM MK1, printed 1:1.** The mechanical design is
+  [EEZYbotARM](https://www.instructables.com/EEZYbotARM/) by **theGHIZmo**
+  ([STL files on Thingiverse](https://www.thingiverse.com/thing:1015238)),
+  licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/):
+  attribution, non-commercial, share-alike. Nothing about its geometry was
+  changed here and none of its model files are in this repository. **The
+  software is ours** — the kinematics, the servo calibration, the firmware and
+  the panel were written for this project and are MIT.
+- **The camera enclosure is a Printables model printed as published:**
+  [XIAO Sense Case (Seeed Studio ESP32S3 Sense) with Bracket](https://www.printables.com/model/905838-xiao-sense-case-seeed-studio-esp32s3-sense-with-br)
+  by **Greg Thomas**, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
+  The `camera_hook` fork in `mechanical/openscad/navcam-01-assembly.scad` is
+  **derived from that model's hinge STL** and carries the same attribution and
+  non-commercial terms — it is not MIT; the rest of the file is our own.
+- **Everything else here is written for this project** — firmware, panel, drive,
+  enclosures, panels, wheels, basket — MIT, see `LICENSE`. Libraries fetched at
+  build time keep their own licences and are never vendored (WebSockets LGPL-2.1,
+  ArduinoJson MIT, the Arduino ESP32 core LGPL-2.1, ws MIT, playwright-core
+  Apache-2.0); the full list and the one historical Apache-2.0 example are in
+  [THIRD-PARTY.md](../THIRD-PARTY.md).

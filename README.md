@@ -79,8 +79,11 @@ things on the workbench were coming together into something Artur could drive.
 </p>
 
 The yellow arm brings new questions: how far a joint can move, what happens when
-it carries a load, and how to keep the rover balanced. The wiring is still out
-in the open, with each part accessible while we work.
+it carries a load, and how to keep the rover balanced. The arm itself is the
+EEZYbotARM MK1 design, printed 1:1 from the published files — the credit and its
+licence are in [THIRD-PARTY.md](THIRD-PARTY.md); the software that moves it is
+our own. The wiring is still out in the open, with each part accessible while we
+work.
 
 ### Step 5 · A camera and lights
 
@@ -131,7 +134,7 @@ Observation and Navigation**. X1 is our first experimental platform.
 |---|---|
 | **Core** — ESP32-WROOM-32D | Hosts Mission Control, handles commands, drive control, sensors and telemetry. |
 | **Drive** — two GA12-N20 motors and TB6612FNG | Powers the rear wheels independently for differential steering. |
-| **Arm and camera mount** — six servos, PCA9685 | Four joints for the arm; pan and tilt for the camera. |
+| **Arm and camera mount** — six servos, PCA9685 | Four joints for the arm (the EEZYbotARM MK1, printed 1:1 — see [third-party notes](THIRD-PARTY.md)); pan and tilt for the camera. |
 | **Navcam** — XIAO ESP32-S3 Sense | Sends live video, snapshots and microphone audio directly to the browser. |
 | **Mission Control** — HTML, CSS and JavaScript | Polish/English interface with gamepad, keyboard and touch controls, video and telemetry. |
 | **Measurements and signals** | Three INA219 current monitors, HC-SR04 distance readout, lighting and a buzzer; optional AHT20/BMP280 air readings. |
@@ -171,6 +174,7 @@ board you are working on:
 | Reproduce a hardware experiment | [Bench tools](tools/bench/README.md) and [recorded results](docs/bench-tests.md) |
 | Run firmware logic tests on a PC | [Host tests](tools/host-test/README.md) |
 | Understand design decisions, and the traps we already hit | [Engineering notes](docs/engineering-notes.md) |
+| Check what is third-party and under which licence | [Third-party work](THIRD-PARTY.md) |
 
 Create each board's local `secrets.h` from its example, then configure the network
 credentials there. Keep those files out of Git:
@@ -211,6 +215,7 @@ tools/host-test/       Firmware logic tests for the PC
 docs/                  Build guides, calibration, measurements and engineering notes
 docs/pics/             Our photo story
 assets/                Project logo and shared media
+THIRD-PARTY.md         Third-party designs and their licences
 ```
 
 ## Engineering notebook
@@ -942,12 +947,17 @@ same code gave 14.8 fps at −77 dBm and 18.2 fps at −54 dBm.
 #### Camera mount and enclosure
 
 The camera rides in a **printed case published on Printables**:
-[Xiao Sense case, Seeed Studio ESP32S3 Sense with bracket](https://www.printables.com/model/905838-xiao-sense-case-seeed-studio-esp32s3-sense-with-br/files).
-It is printed as published; no third-party model files are copied into this
-repository, only the link — so the licence on that page stays the licence of the
-case, and anyone reprinting it reads the terms there rather than here. If the case
-ever needs changing, the change goes in `mechanical/openscad/` with a note saying
-what was derived from what, because a derived model owes the original its licence.
+[XIAO Sense Case (Seeed Studio ESP32S3 Sense) with Bracket](https://www.printables.com/model/905838-xiao-sense-case-seeed-studio-esp32s3-sense-with-br)
+by **Greg Thomas**, under
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) — attribution,
+non-commercial. It is printed as published and its STL files are not copied into
+this repository. The `camera_hook` fork in
+`mechanical/openscad/navcam-01-assembly.scad` **is derived from that model's
+hinge STL**, so that part stays under the same attribution and non-commercial
+terms and is **not** MIT; the rest of the file is our own. If the case ever needs
+changing, the change goes in `mechanical/openscad/` with a note saying what was
+derived from what, because a derived model owes the original its licence — see
+[THIRD-PARTY.md](THIRD-PARTY.md).
 
 The case is bolted to a **mast at the rear of the deck, behind the arm and higher
 than it**, so the camera can look over the arm instead of into its back. Pan and
@@ -1228,7 +1238,10 @@ provide a physical means of disconnecting power.
 - Control is plain HTTP/WebSocket on a trusted local network. Do not expose the
   rover to the internet.
 
-MIT — see [LICENSE](LICENSE). Copyright holder: Szymon Porwolik. The third-party
-parts this project borrows ideas from keep their own licences, listed where they
-are used (the arm's inspiration and the camera enclosure are noted in
-[docs/engineering-notes.md](docs/engineering-notes.md)).
+MIT — see [LICENSE](LICENSE). Copyright holder: Szymon Porwolik. That covers our
+own code, documentation and models. Two third-party mechanical designs are used
+as published and keep their own licences: the **EEZYbotARM MK1** arm (theGHIZmo,
+CC BY-NC-SA 4.0) and the **XIAO Sense Case** camera enclosure (Greg Thomas,
+CC BY-NC 4.0), whose hinge the mast's `camera_hook` fork is derived from. The
+exact terms, what is derived from what, and the build-time libraries are listed
+in [THIRD-PARTY.md](THIRD-PARTY.md).

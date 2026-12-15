@@ -1,4 +1,8 @@
 // ARTURION NAVCAM V7 - mm. No original Heavy Duty parts needed.
+// Our own work under MIT, except camera_hook: a fork derived from the hinge STL of
+// "XIAO Sense Case (Seeed Studio ESP32S3 Sense) with Bracket" by Greg Thomas
+// (Printables model 905838, CC BY-NC 4.0), which stays under the same attribution
+// and non-commercial terms. See THIRD-PARTY.md.
 /* [Part] */
 part = "layout"; // [layout,mast_base,pan_mount,pan_tilt,camera_hook,beacon_cap,horn_test,assembly]
 /* [Mast] */
@@ -80,6 +84,8 @@ module pan_tilt() {difference() {union() {plate(34,32,horn_plate);for (y=[-1,1])
     if (lighten)for (y=[-1,1])translate([-9,y*10-3,horn_plate+5])cube([17,6,12]);
 }}
 // Fork replaces the original hinge. Axis parallel to TILT shaft.
+// Derived from the hinge STL of the Printables XIAO Sense Case by Greg Thomas
+// (model 905838, CC BY-NC 4.0): this module is an adaptation and not MIT.
 // Two ears each 5 mm; original camera tab approx 6.4 mm, clearance added.
 // Print with supports under upper ear. M3 through both ears and original tab.
 
