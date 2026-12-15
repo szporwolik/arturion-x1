@@ -116,6 +116,14 @@ repairs and the next round of experiments.
 | <a href="docs/renders/panel-front-sonar-led.png"><img src="docs/renders/panel-front-sonar-led.png" alt="CAD render of the front panel with two HC-SR04 sonar transducers and five headlight LEDs" width="400" loading="lazy"></a> | <a href="docs/renders/panel-rear-led.png"><img src="docs/renders/panel-rear-led.png" alt="CAD render of the rear panel with four red tail LEDs and the ARTURION-X1 registration plate" width="400" loading="lazy"></a> |
 | HC-SR04 sonar window, two straight and two angled headlights, and a downward LED. | Four red tail LEDs and the ARTURION-X1 PL registration plate. |
 
+<p align="center">
+  <a href="docs/renders/servo-connector-box.png">
+    <img src="docs/renders/servo-connector-box.png" alt="CAD render of the small servo connector box with eight 3-pin servo headers on its PCB, mounting ears and the lid beside it" width="560" loading="lazy">
+  </a>
+  <br>
+  <em>Servo connector box (CAD render) — the printed housing with its 8-channel 3-pin connector board, mounting ears and lid.</em>
+</p>
+
 ### Step 7 · Test drives
 
 This was Artur's favourite part: picking up the controller and driving what we

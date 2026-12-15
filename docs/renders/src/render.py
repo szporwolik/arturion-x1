@@ -103,6 +103,17 @@ SCENES = [
         "accent2": "#f0a92e",
         "bloom": 0.15,
     },
+    {
+        "name": "servo-connector-box",
+        "source": "docs/renders/src/servo_box.scad",
+        "extra": [],
+        "center": (0, 10, 18),
+        "dir": (0.48, -0.8, 1.35),
+        "dist": 385,
+        "accent": "#2f8cff",
+        "accent2": "#25c9b0",
+        "bloom": 0.3,
+    },
 ]
 
 

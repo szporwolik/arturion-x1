@@ -14,6 +14,7 @@ artefacts, like STL exports.
 | [`panel-rear-led.png`](panel-rear-led.png) | [`accessories.scad`](../../mechanical/openscad/accessories.scad) | Rear panel housing with four red tail LEDs and the ARTURION-X1 registration plate |
 | [`nerf-dart-holder.png`](nerf-dart-holder.png) | [`accessories.scad`](../../mechanical/openscad/accessories.scad) | Three-slot Nerf dart holder |
 | [`cargo-basket.png`](cargo-basket.png) | [`accessories.scad`](../../mechanical/openscad/accessories.scad) | General cargo basket with the engraved motto |
+| [`servo-connector-box.png`](servo-connector-box.png) | [`enclosures.scad`](../../mechanical/openscad/enclosures.scad) | Small servo connector box: housing, connector PCB with 8 illustrative 3-pin servo headers, mounting ears and lid |
 
 ## Rendering again
 
@@ -33,6 +34,6 @@ The `src/` wrappers include `use <...>` for the CAD modules and mirror only the
 derived parameter values they need, because OpenSCAD's `use` does not export
 top-level variables. Keep those mirrored values in sync if a CAD file's
 parameters change. Illustrative hardware (LED lenses, sonar cans, the N20 motor
-body, the TPU sleeve on the front wheel and the coloured plate layers) is drawn
-from dimensions already defined in the CAD files; no geometry is edited in
-`mechanical/`.
+body, the TPU sleeve on the front wheel, the coloured plate layers and the
+servo header pins) is drawn from dimensions already defined in the CAD files;
+no geometry is edited in `mechanical/`.
